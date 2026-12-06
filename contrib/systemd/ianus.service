@@ -1,0 +1,66 @@
+# Copyright (c) 2026, David Uhden Collado <david@uhden.dev>
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License
+# as published by the Free Software Foundation, version 3.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+# See the GNU Affero General Public License for more details.
+#
+# You should have received a copy of the
+# GNU Affero General Public License along with this program.
+# If not, see <https://www.gnu.org/licenses/>.
+[Unit]
+Description=Ianus SimpleX group invitation gateway
+After=network.target
+StartLimitIntervalSec=1min
+StartLimitBurst=5
+
+[Service]
+Type=notify
+NotifyAccess=main
+User=ianus
+Group=ianus
+ExecStart=/usr/local/bin/ianus run
+LoadCredential=db-key:/etc/ianus/db-key
+StateDirectory=ianus
+StateDirectoryMode=0700
+RuntimeDirectory=ianus
+RuntimeDirectoryMode=0700
+UMask=0077
+Restart=on-failure
+RestartSec=10s
+RestartSteps=5
+RestartMaxDelaySec=5min
+TimeoutStartSec=15min
+TimeoutStopSec=45s
+LimitCORE=0
+LimitNOFILE=4096
+CPUQuota=100%
+MemoryMax=1G
+TasksMax=128
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

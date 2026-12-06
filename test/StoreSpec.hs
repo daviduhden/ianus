@@ -1,0 +1,172 @@
+-- Copyright (c) 2026, David Uhden Collado <david@uhden.dev>
+--
+-- This program is free software: you can redistribute it and/or modify
+-- it under the terms of the GNU Affero General Public License
+-- as published by the Free Software Foundation, version 3.
+--
+-- This program is distributed in the hope that it will be useful,
+-- but WITHOUT ANY WARRANTY; without even the implied warranty of
+-- MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+-- See the GNU Affero General Public License for more details.
+--
+-- You should have received a copy of the
+-- GNU Affero General Public License along with this program.
+-- If not, see <https://www.gnu.org/licenses/>.
+{-# LANGUAGE OverloadedStrings #-}
+module StoreSpec (storeTests) where
+
+import Control.Exception (bracket, try)
+import Control.Monad (unless)
+import qualified Data.ByteString as B
+import Ianus.Security (AdminError)
+import Ianus.Storage
+import qualified Simplex.Messaging.Agent.Store.DB as DB
+import Simplex.Messaging.Agent.Store.SQLite.DB (TrackQueries (TQOff))
+import System.Directory (removeDirectoryRecursive, removeFile)
+import System.Posix.Files (createLink, createSymbolicLink, setFileMode)
+import System.Posix.Temp (mkdtemp)
+
+-- The provider check is memory-only. The path fixtures below are never opened as databases.
+storeTests :: IO ()
+storeTests = bracket (mkdtemp "/tmp/ianus-store-XXXXXX") removeDirectoryRecursive $ \dir -> do
+  requireEncryptionBackend
+  importedTransfers
+  let prefix = databasePrefix dir
+      chat = prefix <> "_chat.db"
+      agent = prefix <> "_agent.db"
+      writePrivate path bytes = B.writeFile path bytes >> setFileMode path 0o600
+      state expected = inspectStores prefix >>= \actual ->
+        unless (actual == expected) $ fail "Unexpected database preflight result."
+      refused = do
+        result <- try (inspectStores prefix) :: IO (Either AdminError StoreState)
+        case result of
+          Left _ -> pure ()
+          Right _ -> fail "Unsafe database state was admitted."
+  state FreshStores
+  issued <- addressWasPublished prefix
+  unless (not issued) $ fail "Fresh state carried an issued-address marker."
+  markAddressPublished prefix
+  addressWasPublished prefix >>= \exists -> unless exists $ fail "Lost issued-address marker."
+  refused
+  otherPrefix <- inspectStores (dir <> "/other")
+  unless (otherPrefix == FreshStores) $ fail "Issued address affected a different database prefix."
+  setFileMode (prefix <> ".address-issued") 0o640
+  refused
+  removeFile (prefix <> ".address-issued")
+  withDirectoryLock dir (pure ())
+  let lock = dir <> "/.ianus.lock"
+      alias = dir <> "/extra-lock-link"
+  withDirectoryLock dir $ do
+    -- An input opened and closed during the session must not unlock the
+    -- storage directory. A second open description in-process must conflict.
+    _ <- B.readFile lock
+    nested <- try (withDirectoryLock dir $ pure ()) :: IO (Either AdminError ())
+    case nested of
+      Left _ -> pure ()
+      Right () -> fail "Closing an unrelated descriptor released instance exclusion."
+  withDirectoryLock dir (pure ())
+  createLink lock alias
+  unsafeLock <- try (withDirectoryLock dir (pure ())) :: IO (Either AdminError ())
+  case unsafeLock of
+    Left _ -> pure ()
+    Right () -> fail "The process locked a multiply linked file."
+  removeFile alias
+  recordRevocation dir
+  refused
+  other <- inspectStores (dir <> "/peer")
+  unless (other == FreshStores) $ fail "Revocation affected a different database prefix."
+  clearRevocation dir
+  createSymbolicLink (dir <> "/gone") chat
+  refused
+  removeFile chat
+  writePrivate (agent <> "-wal") B.empty
+  refused
+  removeFile (agent <> "-wal")
+  writePrivate chat (B.singleton 1)
+  refused
+  createLink chat agent
+  refused
+  removeFile agent
+  writePrivate agent B.empty
+  refused
+  writePrivate agent (B.singleton 1)
+  state ExistingStores
+  setFileMode chat 0o640
+  refused
+  setFileMode chat 0o600
+  writePrivate (agent <> "-wal") B.empty
+  setFileMode (agent <> "-wal") 0o620
+  refused
+  removeFile (agent <> "-wal")
+  let otherFile = dir <> "/unrelated"
+  writePrivate otherFile B.empty
+  createLink otherFile (dir <> "/address.revoked")
+  refused
+  removeFile (dir <> "/address.revoked")
+  state ExistingStores
+  recordRevocation dir
+  state EstablishedStores
+  clearRevocation dir
+  state ExistingStores
+  createLink chat (agent <> ".bak")
+  refused
+  removeFile (agent <> ".bak")
+  createSymbolicLink (dir <> "/gone") (chat <> ".bak")
+  refused
+  removeFile (chat <> ".bak")
+  markAddressPublished prefix
+  state EstablishedStores
+  clearRevocation dir
+  state EstablishedStores
+  let scoped = dir <> "/scoped"
+  recordGroupLinkAttempt scoped 41
+  attempted <- groupLinkAttempted scoped 41
+  different <- groupLinkAttempted scoped 42
+  otherIdentity <- groupLinkAttempted prefix 41
+  unless (attempted && not different && not otherIdentity) $
+    fail "Group link intent crossed group or identity boundaries."
+  orphan <- try (inspectStores scoped) :: IO (Either AdminError StoreState)
+  case orphan of
+    Left _ -> pure ()
+    Right _ -> fail "An orphaned group link history was treated as a fresh identity."
+  markEstablished prefix
+  state EstablishedStores
+  removeFile chat
+  removeFile agent
+  refused
+
+-- Isolate the preflight predicates from on-disk identities and credentials.
+importedTransfers :: IO ()
+importedTransfers = memory $ \chat -> memory $ \agent -> do
+  DB.execute_ chat "CREATE TABLE files (file_id INTEGER PRIMARY KEY, cancelled INTEGER)"
+  DB.execute_ chat "CREATE TABLE rcv_files (file_id INTEGER, file_status TEXT NOT NULL, to_receive INTEGER)"
+  DB.execute_ chat "CREATE TABLE snd_files (file_id INTEGER, file_status TEXT NOT NULL)"
+  DB.execute_ agent "CREATE TABLE rcv_files (deleted INTEGER NOT NULL, status TEXT NOT NULL)"
+  DB.execute_ agent "CREATE TABLE snd_files (deleted INTEGER NOT NULL, status TEXT NOT NULL)"
+  DB.execute_ agent "CREATE TABLE deleted_snd_chunk_replicas (id INTEGER)"
+  let inspect = requireQuiescentTransfers chat agent
+      deny = do
+        result <- try inspect :: IO (Either AdminError ())
+        unless (either (const True) (const False) result) $ fail "Imported work escaped transfer preflight."
+  DB.execute_ chat "INSERT INTO files VALUES (1,NULL)"
+  DB.execute_ chat "INSERT INTO rcv_files VALUES (1,'new',NULL)"
+  DB.execute_ agent "INSERT INTO snd_files VALUES (0,'complete'),(0,'error'),(1,'uploading')"
+  inspect
+  DB.execute_ chat "UPDATE rcv_files SET to_receive=1"
+  deny
+  DB.execute_ chat "UPDATE files SET cancelled=1"
+  deny
+  DB.execute_ chat "UPDATE files SET cancelled=NULL"
+  DB.execute_ chat "UPDATE rcv_files SET file_status='cancelled'"
+  DB.execute_ chat "INSERT INTO snd_files VALUES (1,'accepted')"
+  deny
+  DB.execute_ chat "UPDATE snd_files SET file_status='complete'"
+  DB.execute_ agent "INSERT INTO rcv_files VALUES (0,'receiving')"
+  deny
+  DB.execute_ agent "UPDATE rcv_files SET status='complete'"
+  DB.execute_ agent "INSERT INTO snd_files VALUES (0,'new')"
+  deny
+  DB.execute_ agent "UPDATE snd_files SET deleted=1"
+  DB.execute_ agent "INSERT INTO deleted_snd_chunk_replicas VALUES (1)"
+  deny
+  where memory = bracket (DB.open ":memory:" TQOff) DB.close

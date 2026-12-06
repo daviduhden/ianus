@@ -1,0 +1,45 @@
+# Copyright (c) 2026, David Uhden Collado <david@uhden.dev>
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License
+# as published by the Free Software Foundation, version 3.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+# See the GNU Affero General Public License for more details.
+#
+# You should have received a copy of the
+# GNU Affero General Public License along with this program.
+# If not, see <https://www.gnu.org/licenses/>.
+# Initial Debian policy for the supplied installation paths.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile ianus /usr/local/bin/ianus {
+  include <abstractions/base>
+  include <abstractions/nameservice>
+  include <abstractions/ssl_certs>
+
+  # The controller uses stream transports; raw IP and packet sockets are unnecessary.
+  deny network inet raw,
+  deny network inet6 raw,
+  deny network packet,
+  network inet stream,
+  network inet6 stream,
+  network unix stream,
+  network unix dgram,
+  /usr/local/bin/ianus mr,
+  /etc/ianus/ianus.toml r,
+  /etc/ianus/profile.{png,jpg,jpeg} r,
+  /run/credentials/ianus.service/db-key r,
+  /run/credentials/ianus.service/server-* r,
+  owner /var/lib/ianus/ rwk,
+  owner /var/lib/ianus/** rwk,
+  owner /run/ianus/ rwk,
+  owner /run/ianus/** rwk,
+  /run/systemd/notify w,
+  /dev/null rw,
+  /dev/urandom r,
+  include if exists <local/usr.local.bin.ianus>
+}

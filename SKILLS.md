@@ -1,0 +1,73 @@
+<!--
+Copyright (c) 2026, David Uhden Collado <david@uhden.dev>
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License
+as published by the Free Software Foundation, version 3.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+See the GNU Affero General Public License for more details.
+
+You should have received a copy of the
+GNU Affero General Public License along with this program.
+If not, see <https://www.gnu.org/licenses/>.
+-->
+
+# Maintenance playbook
+
+## Controller and schema review
+
+Compare each constructor, exported module, record label, migration, SQL column
+and response case against the revisions in cabal.project and scripts/prepare-sources.
+Inspect Simplex.Chat, Library.Commands, Library.Subscriber and Store.Profiles.
+Trace new and restored profiles separately. Check exception paths between opening
+each store, starting workers and entering the administration loop.
+
+## Transport review
+
+Trace getProtocolClient, getXFTPClient and getSMPProxyClient to their socket or
+forwarding call. Check the actual host, port, protocol and CA before lookup.
+Inspect the hs-socks fork with a numeric listener and a named destination.
+Review alternate agents, notifications, directory lookup, badge services and
+link previews when updating either dependency. Keep the upstream short-link
+index stable; peer rendering and local authorization are different operations.
+
+## Supervision and packaging
+
+Review both lock lifetimes, file descriptors, Unix socket permissions, queue
+bounds, signal cleanup and the revocation marker ordering. Compare systemd paths
+with AppArmor and nftables. A change to the proxy listener requires an equivalent
+firewall change. Operations under an untrusted or shared service UID are outside
+the security model.
+
+## Validation handoff
+
+The unit suite, real local-relay suite and manual network/failure matrix are
+distinct. Record exact versions, environment and observed outcomes separately.
+Static inspection cannot establish compilability, leak freedom or crash safety.
+
+## Administrative changes
+
+Review both CLI and daemon validation. Count wire lengths in UTF-8 bytes. Check that callers waiting in the listen backlog cannot submit an operation after abandoning the connection.
+Inspect the official command response for partial success. Verify that a
+lost acknowledgement cannot trigger automatic resubmission. When updating
+profile fields, check both upstream Profile and LocalProfile plus their
+conversion, and cover reloading an existing identity.
+
+For invitation changes, check capacity against both established contacts and
+persisted outbound reservations. Exercise an interrupted export and a restart
+with outstanding invitations. Compare the aliases in the emitted SMP queue
+with the configured relay, including its fingerprint and effective port.
+
+## Group reconciliation
+
+Trace the active user's own membership and its local group ID across invitation,
+promotion, demotion and restore. Check both kinds of incoming invitation.
+Use the store and typed controller responses to resolve delayed signals.
+Distinguish a missing local link from a failed lookup or a changed relay.
+Administrators on other clients have separate stores and capabilities.
+A link or QR that a recipient has already copied is outside local control.
+When adding a controller operation, trace it through Library.Commands to the
+mutation and the response. Review partial success before permitting retries.

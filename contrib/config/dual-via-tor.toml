@@ -1,0 +1,84 @@
+# Copyright (c) 2026, David Uhden Collado <david@uhden.dev>
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License
+# as published by the Free Software Foundation, version 3.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+# See the GNU Affero General Public License for more details.
+#
+# You should have received a copy of the
+# GNU Affero General Public License along with this program.
+# If not, see <https://www.gnu.org/licenses/>.
+[profile]
+display_name = "Ianus"
+full_name = "Ianus SimpleX Gateway"
+# Short public description (up to 160 characters).
+description = "Self-hosted SimpleX gateway"
+# Long public description (up to 2048 characters). TOML multiline strings are supported.
+biography = ""
+# Absolute path to a local avatar image, or "" to omit.
+image = ""
+
+[contact]
+permanent_address = true
+auto_accept = true
+allow_incognito = true
+welcome_message = "Welcome."
+
+[network]
+strict_servers = true
+# Required aliases of every SMP relay available for new invitations.
+# auto accepts any combination. clearnet and onion each require that
+# kind of host. dual requires both aliases in each individual server URI.
+invitation_hosts = "dual"
+connect_timeout = 30
+reconnect = true
+retry_initial = 2
+retry_max = 180
+ipv4 = true
+ipv6 = true
+
+[servers]
+# Replace both fingerprints and all hostnames with your own relay details.
+# Use the actual 56-character onion service name supplied by the SMP operator.
+# For a creation password, use e.g. smp = ["credential:server-smp-primary"]
+# and supply the full authenticated URI as that systemd credential.
+smp = ["smp://SMP_FINGERPRINT@smp.example.org,ONION_SERVICE_NAME.onion"]
+xftp = ["xftp://XFTP_FINGERPRINT@xftp.example.org"]
+chat_relays = []
+notifications = []
+
+[proxy]
+enabled = true
+# The pinned SOCKS client requires a numeric IPv4 listener.
+address = "127.0.0.1"
+port = 9050
+# Send per-session credentials for Tor circuit isolation. Use false for a
+# trusted generic SOCKS5 server supporting only the no-auth method.
+isolate = true
+remote_dns = true
+fail_closed = true
+
+[storage]
+directory = "/var/lib/ianus"
+encrypted = true
+retention_seconds = 3600
+
+[limits]
+max_contacts = 10000
+max_groups = 100
+max_pending_group_invitations = 100
+# A larger snapshot is indeterminate and suspends link operations.
+max_group_connections = 256
+max_pending_requests = 100
+# Administrative and admission mutations are serialized.
+max_concurrent_operations = 1
+connection_requests_per_minute = 30
+
+[logging]
+level = "info"
+log_messages = false
+log_sensitive_data = false

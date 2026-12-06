@@ -1,0 +1,212 @@
+-- Copyright (c) 2026, David Uhden Collado <david@uhden.dev>
+--
+-- This program is free software: you can redistribute it and/or modify
+-- it under the terms of the GNU Affero General Public License
+-- as published by the Free Software Foundation, version 3.
+--
+-- This program is distributed in the hope that it will be useful,
+-- but WITHOUT ANY WARRANTY; without even the implied warranty of
+-- MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+-- See the GNU Affero General Public License for more details.
+--
+-- You should have received a copy of the
+-- GNU Affero General Public License along with this program.
+-- If not, see <https://www.gnu.org/licenses/>.
+{-# LANGUAGE OverloadedStrings #-}
+module Ianus.Protocol
+  ( Command (..), ProfileField (..), encodeRequest, parseCommand, parseContactId
+  , requestLimit, mutating, allowedInGroupMode
+  ) where
+
+import Control.Monad (guard)
+import qualified Data.ByteString as B
+import qualified Data.ByteString.Char8 as C
+import Data.Int (Int64)
+import Data.Text (Text)
+import qualified Data.Text.Encoding as TE
+import Text.Read (readMaybe)
+
+data ProfileField = Name | FullName | Description | Biography | Image deriving (Eq, Enum, Bounded, Show)
+data Command = Status | Address | GroupLink | GroupLinkFor Int64 | Groups | GroupsAfter Int64 | CreateInvitation | Invitations | InvitationsAfter Int64 | RevokeInvitation Int64 | Revoke | Regenerate | Contacts | LegacyContacts | Remove Int64
+  | GroupStatus Int64 | GroupInvitations | GroupInvitationsAfter Int64
+  | GroupAccept Int64 | GroupReject Int64 | GroupReconcile Int64 | GroupLeave Int64
+  | ProfileShow | ProfileUpdate | ProfileSet ProfileField Text
+  | ContactShow Int64 | ContactsAfter Int64 | PendingAfter Int64 | Recent Int64 | Pending | Accept Int64 | RejectRequest Int64 | SendText Int64 Text
+  deriving Eq
+
+-- Opt in each operation explicitly: future direct operations stay unavailable
+-- on a group gateway until their scope has been reviewed.
+allowedInGroupMode :: Command -> Bool
+allowedInGroupMode cmd = case cmd of
+  Status -> True
+  Address -> True
+  Contacts -> True
+  ContactsAfter _ -> True
+  ContactShow _ -> True
+  Remove _ -> True
+  Revoke -> True
+  Regenerate -> True
+  Pending -> True
+  PendingAfter _ -> True
+  Accept _ -> True
+  RejectRequest _ -> True
+  GroupLinkFor _ -> True
+  Groups -> True
+  GroupsAfter _ -> True
+  GroupStatus _ -> True
+  GroupInvitations -> True
+  GroupInvitationsAfter _ -> True
+  GroupAccept _ -> True
+  GroupReject _ -> True
+  GroupReconcile _ -> True
+  GroupLeave _ -> True
+  GroupLink -> True
+  ProfileShow -> True
+  ProfileUpdate -> True
+  ProfileSet _ _ -> True
+  _ -> False
+
+-- A command can contain private text. Never derive Show for this type.
+mutating :: Command -> Bool
+mutating cmd = case cmd of
+  Status -> False
+  Address -> False
+  GroupLinkFor _ -> False
+  Groups -> False
+  GroupsAfter _ -> False
+  GroupStatus _ -> False
+  GroupInvitations -> False
+  GroupInvitationsAfter _ -> False
+  GroupLink -> False
+  Invitations -> False
+  InvitationsAfter _ -> False
+  Contacts -> False
+  LegacyContacts -> False
+  ProfileShow -> False
+  ContactShow _ -> False
+  ContactsAfter _ -> False
+  PendingAfter _ -> False
+  Recent _ -> False
+  Pending -> False
+  _ -> True
+
+fieldName :: ProfileField -> B.ByteString
+fieldName f = case f of
+  Name -> "name"
+  FullName -> "full-name"
+  Description -> "description"
+  Biography -> "biography"
+  Image -> "image"
+
+requestLimit :: Int
+requestLimit = 64 * 1024
+
+encodeRequest :: Command -> B.ByteString
+encodeRequest cmd = "IANUS/1 " <> decimal (B.length body) <> "\n" <> body
+  where
+    decimal :: Show a => a -> B.ByteString
+    decimal = C.pack . show
+    body = case cmd of
+      Status -> "status"
+      Address -> "address"
+      GroupStatus gid -> "group-status " <> decimal gid
+      GroupInvitations -> "group-invitations"
+      GroupInvitationsAfter gid -> "group-invitations-after " <> decimal gid
+      GroupAccept gid -> "group-accept " <> decimal gid
+      GroupReject gid -> "group-reject-confirmed " <> decimal gid
+      GroupReconcile gid -> "group-reconcile-confirmed " <> decimal gid
+      GroupLeave gid -> "group-leave-confirmed " <> decimal gid
+      GroupLink -> "group-link"
+      GroupLinkFor n -> "group-link " <> decimal n
+      Groups -> "groups"
+      GroupsAfter n -> "groups-after " <> decimal n
+      CreateInvitation -> "create-invitation"
+      Invitations -> "invitations"
+      InvitationsAfter n -> "invitations-after " <> decimal n
+      RevokeInvitation n -> "invitation-revoke-confirmed " <> decimal n
+      Revoke -> "revoke-confirmed"
+      Regenerate -> "regenerate-confirmed"
+      Contacts -> "contacts-page"
+      LegacyContacts -> "contacts"
+      Remove n -> "remove-confirmed " <> decimal n
+      ProfileShow -> "profile-show"
+      ProfileUpdate -> "profile-update"
+      ProfileSet f t -> "profile-set " <> fieldName f <> " " <> TE.encodeUtf8 t
+      ContactShow n -> "contact-show " <> decimal n
+      ContactsAfter n -> "contacts-after " <> decimal n
+      PendingAfter n -> "pending-after " <> decimal n
+      Recent n -> "recent " <> decimal n
+      Pending -> "pending"
+      Accept n -> "accept " <> decimal n
+      RejectRequest n -> "reject-confirmed " <> decimal n
+      SendText n t -> "send " <> decimal n <> " " <> TE.encodeUtf8 t
+parseCommand :: B.ByteString -> Maybe Command
+parseCommand input = do
+  guard (B.length input <= requestLimit)
+  case B.stripPrefix "IANUS/1 " input of
+    Nothing -> do
+      cmd <- legacy input
+      guard (not $ mutating cmd)
+      pure cmd
+    Just frame -> do
+      let (count, rest) = C.break (== '\n') frame
+      body <- B.stripPrefix "\n" rest
+      guard (count == C.pack (show $ B.length body))
+      case C.break (== ' ') body of
+        ("group-status",arg) -> GroupStatus <$> ident arg
+        ("group-invitations","") -> Just GroupInvitations
+        ("group-invitations-after",arg) -> GroupInvitationsAfter <$> ident arg
+        ("group-accept",arg) -> GroupAccept <$> ident arg
+        ("group-reject-confirmed",arg) -> GroupReject <$> ident arg
+        ("group-reconcile-confirmed",arg) -> GroupReconcile <$> ident arg
+        ("group-leave-confirmed",arg) -> GroupLeave <$> ident arg
+        ("group-link","") -> Just GroupLink
+        ("group-link",arg) -> GroupLinkFor <$> ident arg
+        ("groups","") -> Just Groups
+        ("groups-after",arg) -> GroupsAfter <$> ident arg
+        ("invitations","") -> Just Invitations
+        ("invitations-after",arg) -> InvitationsAfter <$> ident arg
+        ("invitation-revoke-confirmed",arg) -> RevokeInvitation <$> ident arg
+        ("create-invitation","") -> Just CreateInvitation
+        ("profile-show","") -> Just ProfileShow
+        ("profile-update","") -> Just ProfileUpdate
+        ("contacts-page","") -> Just Contacts
+        ("pending","") -> Just Pending
+        ("contacts-after",arg) -> ContactsAfter <$> ident arg
+        ("pending-after",arg) -> PendingAfter <$> ident arg
+        ("contact-show",arg) -> ContactShow <$> ident arg
+        ("recent",arg) -> Recent <$> ident arg
+        ("accept",arg) -> Accept <$> ident arg
+        ("reject-confirmed",arg) -> RejectRequest <$> ident arg
+        ("send",arg) -> do
+          (key,msg) <- arguments arg
+          SendText <$> parseContactId key <*> utf8 msg
+        ("profile-set",arg) -> do
+          (key,value) <- arguments arg
+          ProfileSet <$> lookup key [(fieldName f, f) | f <- [minBound .. maxBound]] <*> utf8 value
+        _ -> legacy body
+  where
+    ident arg = B.stripPrefix " " arg >>= parseContactId
+    utf8 = either (const Nothing) Just . TE.decodeUtf8'
+    arguments arg = do
+      raw <- B.stripPrefix " " arg
+      let (key,rest) = C.break (== ' ') raw
+      value <- B.stripPrefix " " rest
+      pure (key,value)
+    legacy bytes = case bytes of
+      "status" -> Just Status
+      "address" -> Just Address
+      "revoke-confirmed" -> Just Revoke
+      "regenerate-confirmed" -> Just Regenerate
+      "contacts" -> Just LegacyContacts
+      _ -> Remove <$> (B.stripPrefix "remove-confirmed " bytes >>= parseContactId)
+
+parseContactId :: B.ByteString -> Maybe Int64
+parseContactId raw = do
+  guard (B.length raw <= 19)
+  (first, _) <- B.uncons raw
+  guard (first /= 48 && B.all (\digit -> digit >= 48 && digit <= 57) raw)
+  value <- readMaybe (C.unpack raw) :: Maybe Integer
+  guard (value <= toInteger (maxBound :: Int64))
+  pure (fromInteger value)
+

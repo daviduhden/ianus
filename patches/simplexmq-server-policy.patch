@@ -1,0 +1,178 @@
+# Copyright (c) 2026, David Uhden Collado <david@uhden.dev>
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License
+# as published by the Free Software Foundation, version 3.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+# See the GNU Affero General Public License for more details.
+#
+# You should have received a copy of the
+# GNU Affero General Public License along with this program.
+# If not, see <https://www.gnu.org/licenses/>.
+--- a/src/Simplex/Messaging/Client.hs
++++ b/src/Simplex/Messaging/Client.hs
+@@ -105,6 +105,10 @@
+     transportClientConfig,
+     clientSocksCredentials,
+     chooseTransportHost,
++    ServerEndpoint,
++    serverEndpoints,
++    canonicalServerHost,
++    serverAllowed,
+     temporaryClientError,
+     smpClientServiceError,
+     smpProxyError,
+@@ -146,6 +150,7 @@
+ import Data.ByteString.Char8 (ByteString)
+ import qualified Data.ByteString.Char8 as B
+ import qualified Data.ByteString.Base64 as B64
++import Data.Char (isAsciiUpper, toLower)
+ import Data.Functor (($>))
+ import Data.Int (Int64)
+ import Data.List (find, isSuffixOf)
+@@ -305,6 +310,8 @@
+ data NetworkConfig = NetworkConfig
+   { -- | use SOCKS5 proxy
+     socksProxy :: Maybe SocksProxyWithAuth,
++    -- | Optional egress policy, checked before DNS, SOCKS, TLS or relay forwarding.
++    allowedServerEndpoints :: Maybe [ServerEndpoint],
+     -- | when to use SOCKS proxy
+     socksMode :: SocksMode,
+     -- | determines critera which host is chosen from the list
+@@ -424,6 +431,7 @@
+ defaultNetworkConfig =
+   NetworkConfig
+     { socksProxy = Nothing,
++      allowedServerEndpoints = Nothing,
+       socksMode = SMAlways,
+       hostMode = HMOnionViaSocks,
+       requiredHostMode = False,
+@@ -528,6 +536,24 @@
+     response :: Either (ProtocolClientError err) msg
+   }
+ 
++-- Keep protocol, host, actual destination port and pinned CA identity together.
++type ServerEndpoint = (String, TransportHost, ServiceName, C.KeyHash)
++
++serverEndpoints :: ProtocolTypeI p => ProtocolServer p -> ServiceName -> [ServerEndpoint]
++serverEndpoints ProtocolServer {scheme, host, keyHash} actualPort =
++  [(B.unpack $ strEncode scheme, canonicalServerHost h, actualPort, keyHash) | h <- L.toList host]
++
++-- Only ASCII DNS letters have case-insensitive endpoint identity. Keep the
++-- original host for DNS, SOCKS and TLS and leave onion validation to policy.
++canonicalServerHost :: TransportHost -> TransportHost
++canonicalServerHost (THDomainName dns) = THDomainName $ map lower dns
++  where lower c = if isAsciiUpper c then toLower c else c
++canonicalServerHost other = other
++
++serverAllowed :: ProtocolTypeI p => NetworkConfig -> ProtocolServer p -> ServiceName -> Bool
++serverAllowed NetworkConfig {allowedServerEndpoints} srv actualPort =
++  maybe True (\allowed -> all (`elem` allowed) $ serverEndpoints srv actualPort) allowedServerEndpoints
++
+ chooseTransportHost :: NetworkConfig -> NonEmpty TransportHost -> Either (ProtocolClientError err) TransportHost
+ chooseTransportHost NetworkConfig {socksProxy, hostMode, requiredHostMode} hosts =
+   firstOrError $ case hostMode of
+@@ -575,7 +601,7 @@
+ -- as 'SMPServerTransmission' includes server information.
+ getProtocolClient :: forall v err msg. Protocol v err msg => TVar ChaChaDRG -> NetworkRequestMode -> TransportSession msg -> ProtocolClientConfig v -> [HostName] -> Maybe (TBQueue (ServerTransmissionBatch v err msg)) -> UTCTime -> (ProtocolClient v err msg -> IO ()) -> IO (Either (ProtocolClientError err) (ProtocolClient v err msg))
+ getProtocolClient g nm transportSession@(_, srv, _) cfg@ProtocolClientConfig {qSize, networkConfig, clientALPN, serviceCredentials, serverVRange, proxiedRelayVRange, agreeSecret, proxyServer, useSNI} presetDomains msgQ proxySessTs disconnected = do
+-  case chooseTransportHost networkConfig (host srv) of
++  case if serverAllowed networkConfig srv (fst useTransport) then chooseTransportHost networkConfig (host srv) else Left PCEIncompatibleHost of
+     Right useHost ->
+       (getCurrentTime >>= mkProtocolClient useHost >>= runClient useTransport useHost)
+         `E.catches` clientHandlers
+--- a/src/Simplex/FileTransfer/Client.hs
++++ b/src/Simplex/FileTransfer/Client.hs
+@@ -66,6 +66,7 @@
+     ProtocolClientError (..),
+     TransportSession,
+     chooseTransportHost,
++    serverAllowed,
+     clientSocksCredentials,
+     defaultNetworkConfig,
+     netTimeoutInt,
+@@ -134,12 +135,13 @@
+   let socksCreds = clientSocksCredentials xftpNetworkConfig proxySessTs transportSession
+       ProtocolServer _ host port keyHash = srv
+       useALPN = if useWebPort xftpNetworkConfig presetDomains srv then Just [httpALPN11] else clientALPN
++  let usePort = if null port then "443" else port
++  unless (serverAllowed xftpNetworkConfig srv usePort) $ throwE PCEIncompatibleHost
+   useHost <- liftEither $ chooseTransportHost xftpNetworkConfig host
+   let tcConfig = transportClientConfig xftpNetworkConfig NRMBackground useHost False useALPN
+       http2Config = xftpHTTP2Config tcConfig config
+   clientVar <- newTVarIO Nothing
+-  let usePort = if null port then "443" else port
+-      clientDisconnected = readTVarIO clientVar >>= mapM_ disconnected
++  let clientDisconnected = readTVarIO clientVar >>= mapM_ disconnected
+   http2Client <- liftError' xftpClientError $ getVerifiedHTTP2Client socksCreds useHost usePort (Just keyHash) Nothing http2Config clientDisconnected
+   let HTTP2Client {sessionId, sessionALPN} = http2Client
+       v = VersionXFTP 1
+--- a/src/Simplex/Messaging/Agent/Client.hs
++++ b/src/Simplex/Messaging/Agent/Client.hs
+@@ -703,6 +703,10 @@
+ getSMPProxyClient :: AgentClient -> NetworkRequestMode -> Maybe SMPServerWithAuth -> SMPTransportSession -> AM (SMPConnectedClient, Either AgentErrorType ProxiedRelay)
+ getSMPProxyClient c@AgentClient {active, smpClients, smpProxiedRelays, workerSeq} nm proxySrv_ destSess@(userId, destSrv, qId) = do
+   unlessM (readTVarIO active) $ throwE INACTIVE
++  cfg <- getNetworkConfig c
++  -- The exit relay performs host selection for PRXY. Reject any unlisted alias.
++  let destPort = case destSrv of ProtocolServer {port} -> if null port then "5223" else port
++  unless (serverAllowed cfg destSrv destPort) $ throwE $ BROKER "" HOST
+   proxySrv <- maybe (getNextServer c userId proxySrvs [destSrv]) pure proxySrv_
+   ts <- liftIO getCurrentTime
+   (tSess, auth) <- liftIO $ proxiedTransportSession proxySrv
+--- a/src/Simplex/Messaging/Agent/RetryInterval.hs
++++ b/src/Simplex/Messaging/Agent/RetryInterval.hs
+@@ -17,12 +17,13 @@
+   )
+ where
+ 
+-import Control.Concurrent (forkIO)
+ import Control.Concurrent.STM (retry)
+-import Control.Monad (void)
++import Control.Monad (when)
+ import Control.Monad.IO.Class (MonadIO, liftIO)
+ import Data.Int (Int64)
+-import Simplex.Messaging.Util (threadDelay', unlessM, whenM)
++import Simplex.Messaging.Util (threadDelay', unlessM)
++import System.Random (randomRIO)
++import qualified System.Timeout as Timeout
+ import UnliftIO.STM
+ 
+ data RetryInterval = RetryInterval
+@@ -74,7 +75,9 @@
+       where
+         loop = do
+           -- limit delay to max Int value (~36 minutes on for 32 bit architectures)
+-          d <- registerDelay $ fromIntegral $ min delay (fromIntegral (maxBound :: Int))
++          -- Spread concurrent relay resubscriptions without increasing the cap.
++          actualDelay <- liftIO $ randomRIO (max 1 (delay - delay `div` 4), max 1 delay)
++          d <- registerDelay $ fromIntegral $ min actualDelay (fromIntegral (maxBound :: Int))
+           (wasForeground, wasOnline) <- atomically $ (,) <$> isForeground <*> isOnline
+           reset <- atomically $ do
+             foreground <- isForeground
+@@ -94,14 +97,14 @@
+ withRetryLock2 :: forall m. MonadIO m => RetryInterval2 -> TMVar () -> (RI2State -> (RetryIntervalMode -> m ()) -> m ()) -> m ()
+ withRetryLock2 ri lock = withRetryWait2 wait ri
+   where
+-    wait delay = do
+-      waiting <- newTVarIO True
+-      _ <- liftIO . forkIO $ do
+-        threadDelay' delay
+-        atomically $ whenM (readTVar waiting) $ void $ tryPutTMVar lock ()
+-      atomically $ do
+-        takeTMVar lock
+-        writeTVar waiting False
++    -- Early wake-ups and worker cancellation must release the timer.
++    -- Chunk Int64 durations on platforms with a smaller timeout Int.
++    wait remaining
++      | remaining <= 0 = pure ()
++      | otherwise = do
++          let chunk = min remaining (fromIntegral (maxBound :: Int))
++          woke <- liftIO $ Timeout.timeout (fromIntegral chunk) (atomically $ takeTMVar lock)
++          when (woke == Nothing) $ wait (remaining - chunk)
+ 
+ withRetryWait2 :: forall m. Monad m => (Int64 -> m ()) -> RetryInterval2 -> (RI2State -> (RetryIntervalMode -> m ()) -> m ()) -> m ()
+ withRetryWait2 wait RetryInterval2 {riSlow, riFast} action =

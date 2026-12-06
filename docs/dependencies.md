@@ -1,0 +1,163 @@
+<!--
+Copyright (c) 2026, David Uhden Collado <david@uhden.dev>
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License
+as published by the Free Software Foundation, version 3.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+See the GNU Affero General Public License for more details.
+
+You should have received a copy of the
+GNU Affero General Public License along with this program.
+If not, see <https://www.gnu.org/licenses/>.
+-->
+
+# Dependency and API audit
+
+| Component | Source examined | Use |
+|---|---|---|
+| SimpleX Chat 7.1.6.0 | tag v7.1.6, commit f01bfa84e2963e5218639406bbeddded5682a521 | Controller, typed commands, profile, address, subscriptions, migrations |
+| SimpleXMQ 7.1.1.1 | 30d3edf0e272c2da0af64f83dce9b7d53a5f1eb2 with patches/simplexmq-server-policy.patch | Agent, encryption, retry engine, SMP/XFTP transports, store handles |
+| hs-socks | a30cc7a79a08d8108316094f8f2f82a0c5e1ac51 | Upstream SOCKS path |
+| direct-sqlcipher / sqlcipher-simple | 2330df3dc8c4b660674d3c02d76bb86f66c2abee / a46bd361a19376c5211f1058908fc0ae6bf42446 | Encrypted SQLite with OpenSSL; schema-specific read-only request census |
+| blst / libbbs | db3defd0d501cc2bb1cdd59cb955d1a421821441 / 5a51a4307e7983d76165e654f34507def5ed409f | Required C/assembly in MQ's library, even with server build disabled |
+| aeson / text-iso8601 | SimpleX fork 2.2.1.0 at aab7b5a14d6c5ea64c64dcaee418de1bb00dcc2b with numeric bounds backport, text-iso8601 0.1.1.2 | JSON decoding in the controller and agent, date parsing and CLI JSON output |
+| toml-parser / qrcode-core | 1.3.x / 0.9.9 series | Strict schema decoder and offline QR generation |
+
+The Chat v7.1.6 tag retains the Haskell source tree from v7.1.5
+(Git tree 57508ea136e87d52903f853df0da6b5653349bc5). Its project selects
+the MQ revision above. The MQ revision changes the Cabal package version
+and the native libbbs gitlink. The Ianus transport and retry patch targets
+unchanged Haskell sources. Native linkage and behavior still require
+validation with the updated submodule.
+
+The client_library flags omit the terminal/bot executables and server-only
+modules. Ianus uses execChatCommand' in the official controller's ReaderT.
+It does not call the interactive terminal parser for administration. It
+uses the upstream parser's pure defaults for ChatOpts and overwrites network
+options before constructing the controller. SimpleX Chat's terminal bot
+helper is an alternative starting point, but it couples startup to terminal
+behavior and supplies less control over admission and resource ownership.
+The agent protocol alone lacks the chat identity, address and request model.
+
+Trace profile and controller creation in Simplex.Chat and Library.Commands;
+trace incoming requests in Library.Subscriber and Store; trace reconnect and
+transport selection in the pinned MQ Agent.Client, Messaging.Client,
+FileTransfer.Client and Transport.Client. Address commands are APICreateMyAddress,
+APIShowMyAddress, APIDeleteMyAddress and APISetAddressSettings. Each call
+specifies the gateway user ID. They operate on user contact links distinct
+from one-time invitations and server URIs. Files under docs are supplementary;
+the Cabal manifests, source preparation script and source code define pins.
+The index state and fork list come from the upstream Chat project. A solver has
+not verified the full native or Haskell dependency closure.
+
+## Native components and reproducibility
+
+The direct-sqlcipher fork compiles its bundled SQLite/SQLCipher amalgamation
+(SQLCipher 4.5.2 community, SQLite 3.39.2 in the pinned C source)
+with SQLITE_HAS_CODEC and SQLCIPHER_CRYPTO_OPENSSL when openssl is selected
+and systemlib is disabled. SQLite alone accepts unknown pragmas silently.
+Ianus checks cipher_version on an in-memory connection before opening an
+encrypted database pair. MQ links libcrypto and uses portable blst C and
+assembly. OpenSSL development headers must match the target architecture.
+
+The pinned JPEG and PNG bindings include mozjpeg at 08265790774cd0714832c9e675522acbe5581437,
+libspng at fb768002d4288590083a476af628e51c3f1d47cd and miniz at
+77d0dce8627735138c51770d1799a1ef48f2117d. The resize binding includes stb
+at 1ee679ca2ef753a528db5ba6801e1067b40481b8. Preserve these gitlinks with
+their parent revisions. Cabal 3.10.3.0's git backend synchronizes and fetches
+submodules recursively. The MQ archive requires explicit preparation because
+source archives omit submodule contents.
+[Image bindings](https://github.com/simplex-chat/hs-jpeg-turbo/tree/d0a4d954038ee5bcb5c4dc9372a6fb0b05fed77c)
+and [Cabal git driver](https://github.com/haskell/cabal/blob/cabal-install-v3.10.3.0/cabal-install/src/Distribution/Client/VCS.hs).
+
+For the first authorized build, retain the compiler and Cabal versions, OS and
+architecture, compiler toolchain and native package versions, verified source
+archive digests, applied patch digest and dist-newstyle/cache/plan.json.
+Resolve and freeze the plan on each target before comparing it with the other
+architecture. Repeat offline from a populated local package cache in a clean
+checkout. Keep the two resulting binaries and hashes with their build records.
+The pins alone establish neither a complete dependency lock nor byte-for-byte
+reproducibility.
+
+## Security advisory review
+
+The December 2026 review identified advisories relevant to the ranges
+allowed by the upstream manifests. Reassess the exact resolved plan including
+native code and vendor backports before releasing a binary.
+
+| Package | Static scope and remaining check |
+|---|---|
+| aeson 2.2.1.0 and text-iso8601 | The SimpleX fork has a one-sided exponent check in withBoundedScientific. The backport bounds negative exponents before conversion and preserves the fork's encoding behavior. Upstream text-iso8601 0.1.1.2 adds a year-length bound. Both packages are local solver inputs. [HSEC-2026-0007](https://haskell.github.io/security-advisories/advisory/HSEC-2026-0007.html) and [upstream Aeson fix](https://github.com/haskell/aeson/commit/42775f45ff8dad934d44617f6f38ee874e1c9df1). |
+| crypton 0.34.* | The version range is affected. MQ's sign' derives the Ed25519 public key from the private key for each signature. Review callers in the complete TLS and certificate dependency closure. [HSEC-2025-0002](https://github.com/haskell/security-advisories/blob/main/advisories/published/2025/HSEC-2025-0002.md) |
+| http2 4.2.* | The advisory concerns validation of incoming HTTP CONNECT requests by a server. The XFTP path inspected here opens an HTTP/2 client and the local admin socket uses its own framing. Check the final component set before enabling any server features. [HSEC-2026-0015](https://github.com/haskell/security-advisories/blob/main/advisories/published/2026/HSEC-2026-0015.md) |
+| JuicyPixels 3.3.* | Versions before 3.3.10 include affected BMP/TIFF decoders. SimpleX.Image dispatches the avatar to the JPEG or PNG binding. Keep BMP/TIFF outside this path and verify any new image consumer. [HSEC-2026-0017](https://github.com/haskell/security-advisories/blob/main/advisories/published/2026/HSEC-2026-0017.md) |
+
+Track newer SQLite and SQLCipher fixes against the bundled C source. System
+sqlite3 package updates do not replace this copy. The admin protocol accepts
+typed operations and restoration assumes authenticated offline snapshots.
+Evaluate upstream database fixes and test migration compatibility before
+changing the amalgamation. [SQLCipher release notes](https://discuss.zetetic.net/t/sqlcipher-4-5-2-release/5502)
+and [SQLite vulnerability assessments](https://www.sqlite.org/cves.html).
+
+The index state predates the text-iso8601 fix. Preparing the exact upstream
+release separately keeps the historical index for other packages. Its
+library depends on base, time, time-compat, text and integer-conversion in
+ranges compatible on paper with the pinned fork. Check the first build plan
+for aeson 2.2.1.0 from the patched directory and text-iso8601 0.1.1.2
+from its own directory. The old text-iso8601 subdirectory inside the Aeson
+repository is not a project package. Preserve the BSD license notices in the
+dependency archives. [text-iso8601 release history](https://hackage-content.haskell.org/package/text-iso8601-0.1.1.2/src/changelog.md).
+
+The SOCKS proxy and allowlist do not mitigate a defect in a reachable native
+decoder or TLS library. Revisit upstream advisories and release notes before
+each deployment. The upstream policy describes delayed public disclosure of
+some security fixes. [SimpleX security policy](https://github.com/simplex-chat/simplex-chat/security).
+
+## Platform boundaries
+
+Linux amd64 and arm64 are the first build targets. Both require the matching
+GHC 9.6.3 toolchain, SQLCipher/OpenSSL linkage, image libraries and native
+assembler support. OpenBSD uses rc.d and the POSIX credential mode checks.
+Check SQLCipher linking with the installed OpenSSL-compatible provider, C
+assembly and directory fsync on the target filesystem before qualification.
+The source uses CPP to restrict Linux credential ACL access to Linux builds.
+Other BSD systems have no maintained supervisor integration or build result.
+
+## Retry implementation
+
+The MQ patch adds bounded jitter to the pinned agent's SMP resubscription
+timer. Each wait uses 75 to 100 percent of the current interval. The
+geometric progression remains capped by the configured maximum. A foreground
+transition or a network-online event may still wake the worker early. The
+agent keeps retrying outstanding subscriptions while active. Other message,
+quota and connection retry policies belong to the controller and agent.
+An early wake-up of a queue retry lock now cancels its timeout with the worker.
+This avoids accumulating detached sleeping threads on repeated wakes.
+Inspect both timer paths when rebasing the patch.
+
+## License decision
+
+Ianus uses AGPL-3.0-only. The SimpleX Chat Cabal package declares AGPL-3 and
+ships the GNU AGPL v3 text. SimpleXMQ declares AGPL-3.0-only. This choice
+keeps the combined application and the modified MQ source under version 3.
+Preserve copyright and license notices and provide corresponding source for
+any future distribution; review AGPL section 13 for a modified network
+service. A binary release also needs an inventory of resolved native and
+Haskell dependencies and their notices. No binary distribution is part of
+this initial delivery.
+
+Sources: [Chat at the pin](https://github.com/simplex-chat/simplex-chat/tree/f01bfa84e2963e5218639406bbeddded5682a521),
+[MQ at the pin](https://github.com/simplex-chat/simplexmq/tree/30d3edf0e272c2da0af64f83dce9b7d53a5f1eb2),
+[upstream dependency list](https://github.com/simplex-chat/simplex-chat/blob/f01bfa84e2963e5218639406bbeddded5682a521/cabal.project),
+[MQ license](https://github.com/simplex-chat/simplexmq/blob/30d3edf0e272c2da0af64f83dce9b7d53a5f1eb2/LICENSE).
+
+The queue audit uses the already pinned MQ agent's local
+`getConnectionServers` API. DNS endpoint comparison now uses the same
+ASCII case folding in the chat-side policy and the patched agent. The MQ
+source revision stays fixed, but its prepared tree changes with the patch.
+If an earlier preparation exists, archive it outside `vendor/simplexmq`
+before preparing again. Preserve any local modifications for review.

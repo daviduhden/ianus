@@ -1,0 +1,156 @@
+.\" Copyright (c) 2026, David Uhden Collado <david@uhden.dev>
+.\"
+.\" This program is free software: you can redistribute it and/or modify
+.\" it under the terms of the GNU Affero General Public License
+.\" as published by the Free Software Foundation, version 3.
+.\"
+.\" This program is distributed in the hope that it will be useful,
+.\" but WITHOUT ANY WARRANTY; without even the implied warranty of
+.\" MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+.\" See the GNU Affero General Public License for more details.
+.\"
+.\" You should have received a copy of the
+.\" GNU Affero General Public License along with this program.
+.\" If not, see <https://www.gnu.org/licenses/>.
+.Dd December 3, 2026
+.Dt IANUS 1
+.Os
+.Sh NAME
+.Nm ianus
+.Nd manage a self-hosted SimpleX invitation gateway
+.Sh SYNOPSIS
+.Nm
+.Op Fl Fl config Ar file
+.Op Fl Fl runtime-dir Ar directory
+.Op Fl Fl json
+.Ar command Op Ar argument ...
+.Sh DESCRIPTION
+The gateway operates a dedicated SimpleX identity in a private directory.
+The default mode accepts eligible group invitations and provisions a reusable
+link when the bot holds an active administrator or owner role.
+Direct mode gives multiple clients a reusable personal contact address.
+The active service processes administration requests on a private Unix socket.
+A mutation waits for acknowledgement that the service can read its request.
+Use the matching CLI and daemon release for administrative changes.
+Use
+.Fl Fl json
+for machine-readable administrative replies.
+.Sh COMMANDS
+.Bl -tag -width Ds
+.It Cm init
+Initialize or reopen the identity, reconcile its profile and address, then exit.
+Can require access to the configured relay.
+Stop the service before using it.
+.It Cm run
+Open the stores, establish the address policy, and serve until
+SIGTERM or SIGINT.
+.It Cm status
+Query readiness over the local socket.
+.It Cm group list Op Fl Fl after Ar group-id
+List eligible local group IDs.
+.It Cm group status Ar group-id
+Inspect the current lifecycle state of this local group.
+.Cm group show
+is an alias.
+.It Cm group invitations Op Fl Fl after Ar group-id
+List a page of pending local group invitation IDs.
+.It Cm group accept Ar group-id
+Request admission using the configured relay policy and limits.
+.It Cm group reject Ar group-id Fl Fl yes
+Decline a pending invitation by deleting its unjoined local group chat.
+.It Cm group reconcile Ar group-id Fl Fl yes
+Recheck the selected group's membership, relay policy and link.
+Reconciliation can provision a missing link.
+.It Cm group leave Ar group-id Fl Fl yes
+Explicitly leave this group as the gateway identity.
+SimpleX also removes this identity's local group link.
+.It Cm group link Op Ar group-id Op Fl Fl qr
+Export the existing invitation link for the selected local group as text
+or a QR code.
+Group mode requires strict server policy and one SMP and one XFTP URI.
+.It Cm invitation create Op Fl Fl qr
+Create one private, single-use SimpleX invitation using the configured SMP
+relays.
+The optional QR form writes a PBM image when redirected.
+Use network.invitation_hosts in the configuration to require clearnet,
+onion or dual relay aliases.
+An onion-only relay requires a Tor-capable proxy.
+.It Cm invitation list Op Fl Fl after Ar invitation-id
+List pending outbound invitation IDs.
+.It Cm invitation revoke Ar invitation-id Fl Fl yes
+Revoke a pending outbound invitation by ID.
+.It Cm address
+Print the current address.
+Redirect output to export it.
+.It Cm address Fl Fl qr
+Render locally as a terminal QR code, or a portable bitmap when redirected.
+.It Cm address revoke Fl Fl yes
+Delete the current entry point.
+Existing contacts retain their own connections.
+.It Cm address regenerate Fl Fl yes
+Revoke the previous address and create its replacement.
+.It Cm profile show
+Display the active profile.
+.It Cm profile update Fl Fl yes
+Reapply the profile fields from the daemon configuration.
+.It Cm profile Ar set-command value Fl Fl yes
+Set one of set-name, set-full-name, set-description, set-biography or set-image.
+The biography also accepts
+.Fl Fl file Ar path .
+.It Cm profile Ar remove-command Fl Fl yes
+Clear an optional field with remove-full-name, remove-description,
+remove-biography or remove-image.
+.It Cm contacts pending Op Fl Fl after Ar request-id
+List pending request IDs and display names in pages of 256.
+.It Cm contacts accept Ar request-id
+Accept a pending request subject to admission limits.
+.It Cm contacts reject Ar request-id Fl Fl yes
+Reject a pending request.
+.It Cm contacts show Ar contact-id
+Show the selected direct contact.
+.It Cm message send Ar contact-id text
+Submit one text message to this direct chat.
+Use
+.Fl Fl file Ar path
+in place of inline text to avoid exposing it in process arguments.
+.It Cm message recent Ar contact-id
+Read recent incoming text for the selected contact.
+.It Cm contacts list Op Fl Fl after Ar contact-id
+Print one contact per line with a tab between the identifier and display name.
+Names use doubled backslashes for literal backslashes.
+Controls, formatting characters, line and paragraph separators, and the
+combining grapheme joiner appear as a hexadecimal code point such as
+.Li \eu{9}
+for a tab.
+Use the numeric identifier to distinguish visually similar names.
+.It Cm contacts remove Ar id Fl Fl yes
+Delete the direct chat and connection.
+Use the positive decimal identifier printed by
+.Cm contacts list
+without a sign or leading zeros.
+.It Cm config check
+Validate the TOML configuration, check the state location and read any
+configured profile image using the caller's permissions.
+.It Cm config generate
+Write the example configuration to standard output.
+.It Cm version , help
+Display the version or usage.
+.El
+.Sh ENVIRONMENT
+.Ev CREDENTIALS_DIRECTORY
+names a restricted directory containing the
+.Pa db-key
+credential when storage encryption is enabled.
+.Sh FILES
+.Bl -tag -width /etc/ianus/ianus.toml
+.It Pa /etc/ianus/ianus.toml
+Site configuration.
+.It Pa /var/lib/ianus
+Default encrypted chat and agent stores and address revocation state.
+.It Pa /run/ianus/control.sock
+Local administration socket.
+.El
+.Sh SECURITY
+The socket and service account confer administrative authority.
+Keep the state directory, credential and backups private.
+Status confirms daemon readiness, not reachability from a remote peer.

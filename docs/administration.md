@@ -1,0 +1,278 @@
+<!--
+Copyright (c) 2026, David Uhden Collado <david@uhden.dev>
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License
+as published by the Free Software Foundation, version 3.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+See the GNU Affero General Public License for more details.
+
+You should have received a copy of the
+GNU Affero General Public License along with this program.
+If not, see <https://www.gnu.org/licenses/>.
+-->
+
+# Local administration
+
+Run the CLI as the service UID. A command connects to the private Unix
+socket at /run/ianus/control.sock. Use a matching CLI and daemon release.
+Only the daemon opens the live databases. For an alternate instance, place
+`--runtime-dir DIR` before the command.
+
+## Profile ownership
+
+TOML defines the startup profile. The daemon applies the same managed fields
+when the operator runs `ianus profile update --yes`. This reloads the
+daemon's original configuration path and validates the whole configuration.
+Network, admission and storage settings take effect on restart. Single-field
+commands immediately change the persisted SimpleX profile. The next profile
+reload or daemon restart reapplies TOML. Edit TOML as well to retain an
+interactive change. A CLI-side `--config` argument does not redirect an active
+daemon to another file.
+
+| Configuration field | SimpleX profile field | Input |
+|---|---|---|
+| display_name | displayName | Valid upstream name, 1–50 characters |
+| full_name | fullName | Up to 128 characters |
+| description | shortDescr | Up to 160 characters |
+| biography | description | Up to 2048 characters |
+| image | image | Absolute path to a trusted local JPEG or PNG |
+
+In an older configuration with no biography key, description retains its
+original long-field meaning. Add an explicit biography key when using the
+short description. Both text fields accept UTF-8 and line feeds. Empty
+optional fields clear their values. An empty image path removes the avatar.
+The file limit is 1 MiB and each side must be at most 2048 pixels before
+pixel decoding. The SimpleX pipeline crops and re-encodes the pixels.
+The codec still needs native working memory. Configure an exact AppArmor
+read rule for the daemon-side path.
+
+    ianus profile show
+    ianus profile update --yes
+    ianus profile set-name Ianus --yes
+    ianus profile set-full-name 'Ianus SimpleX Gateway' --yes
+    ianus profile set-description 'Private communications' --yes
+    ianus profile set-biography --file biography.txt --yes
+    ianus profile set-image /etc/ianus/profile.png --yes
+    ianus profile remove-full-name --yes
+    ianus profile remove-description --yes
+    ianus profile remove-biography --yes
+    ianus profile remove-image --yes
+
+Profile changes use the active user and the official profile update command.
+A partial notification result includes submission counts. Inspect the active
+profile if the client loses its reply. A local save does not confirm that
+every contact has received the change. The profile operation has no address
+rotation or chat deletion step.
+
+## Group invitation links
+
+Group operation is enabled by default, including in configurations that omit
+`[group]`. Configure exactly one SMP URI and one XFTP URI and keep
+`network.strict_servers = true`. Multiple clearnet/onion aliases in a single
+server URI still identify one server. Existing deployments that require
+direct-contact-only operation should explicitly set `[group]` with
+`enabled = false` before upgrading.
+
+On a fresh identity, export `ianus address` and give that personal contact
+address to the group administrator. After establishing contact, the administrator
+invites Ianus using the normal SimpleX group invitation. Ianus joins eligible
+ordinary groups automatically. Once its local membership is active and has
+the administrator or owner role, the daemon looks up its existing group link.
+For a first issuance, the daemon records its intent and creates a reusable
+link granting the member role only after the store confirms its absence. A promotion can take effect while Ianus is running.
+The optional `group.id` limits management to one local group ID.
+
+Use `ianus group list` to see eligible local IDs; continue a full page with
+`ianus group list --after ID`. Use `ianus group link ID` to export the native
+link, or `ianus group link ID --qr` for the QR code. You may omit the ID when
+the selection is unambiguous. These commands read the current state; repeated
+exports do not rotate the link. Treat the link and QR as admission capabilities.
+Stopping the daemon interrupts its processing of new requests. The stored
+link persists for reuse on restart. Other participants control their own
+infrastructure; a peer that requires a different relay may be unreachable.
+XFTP is the configured file server and does not appear in the group invitation.
+
+The one-shot `ianus init` uses upstream create-only subscriptions and skips
+the Ianus admission and link workers. Normal subscriptions and reconciliation
+start with `ianus run`. Initialization can still contact the configured SMP
+server to create a fresh personal address.
+
+### Status, admission and recovery
+
+`group list` lists groups with a qualifying membership. Use `ianus group
+status ID` (or `group show ID`) for the effective state. Listing a group
+does not by itself establish that its link is available.
+
+| Observed state | Operator action |
+|---|---|
+| `invited`, `joining` | Allow the worker to proceed or inspect the pending invitation. |
+| `member` | Wait for an administrator or owner role before requesting a link. This state also covers demotion to an ordinary role. |
+| `link-missing` | A first issuance is eligible. The worker must check local group connections before creating it. |
+| `link-available` | Export the native URI or QR. The answer represents a local observation, not a remote delivery receipt. |
+| `link-missing-after-issue` | Check backups, prior operations and the authorized SMP server. An earlier creation may have reached the agent or the local link may have been deleted. |
+| `link-unavailable`, `unknown`, `policy-violation` | Check the selected group, connection state, pins, queues and inspection budget. Export remains closed. |
+| `unsupported-group`, `invitation-rejected`, `left`, `removed`, `deleted`, `absent` | Inspect the account and membership. A missing row does not establish how or when it disappeared. |
+
+Set `group.auto_accept = false` for manual review. List the pending IDs with
+`ianus group invitations`, then use `ianus group accept ID` or `ianus group
+reject ID --yes`. Rejection deletes the unjoined local invitation chat.
+`ianus group leave ID --yes` invokes SimpleX's leave operation, which also
+removes this identity's own group link. The service never leaves a group
+automatically because some queues are unknown or a relay is offline.
+
+`ianus group reconcile ID --yes` authorizes another creation attempt if the
+official store has no link and policy permits it. Use this after investigating
+a missing previously issued link. Local state cannot prove whether an
+unacknowledged remote connection still exists. Other administrators hold
+their own links. Losing a role stops local export and admission, but cannot
+erase a URI already distributed to a recipient.
+
+`limits.max_groups` bounds new joins independently of the direct-contact cap.
+`limits.max_pending_group_invitations` suspends automatic joins when the
+review backlog exceeds the cap. Operators can still inspect and reject
+pending rows. `limits.max_group_connections` bounds the locally visible
+member and link connections inspected for each group. Missing queues,
+excessive fanout or an incomplete check suspend link operations. A group
+with an authorized link can still contain participants whose connections
+to one another are invisible to Ianus.
+
+### Directory bot reference
+
+Ianus follows the official directory bot's event sequence. An incoming
+invitation wakes the join worker. A join or a role change affecting Ianus
+wakes the link worker. Each worker reads the current membership and relay
+policy before acting. Repeated notifications coalesce, and periodic scans
+recover missed events after a restart. The directory's catalogue approval
+and publication are separate operations. In Ianus the administrator exports
+the link through the local socket and decides who receives it.
+
+See the pinned [directory event mapping](https://github.com/simplex-chat/simplex-chat/blob/f01bfa84e2963e5218639406bbeddded5682a521/apps/simplex-directory-service/src/Directory/Events.hs#L82-L101)
+and [group link handler](https://github.com/simplex-chat/simplex-chat/blob/f01bfa84e2963e5218639406bbeddded5682a521/apps/simplex-directory-service/src/Directory/Service.hs#L1344-L1362).
+
+## One-time invitations and relay addresses
+
+Use the reusable address for open enrollment. To invite one person privately,
+generate a fresh SimpleX invitation and send the returned link to that
+person over a trusted channel. Whoever receives the link can attempt to use
+it. Each invocation below creates a separate invitation.
+
+    ianus invitation create
+    ianus invitation create --qr
+
+The second form displays a QR code on a terminal or writes a PBM image when
+redirected. A recipient opens the link in a SimpleX client. The link encodes
+the SMP queue and its relay aliases. Its outer URI scheme does not determine
+whether the client connects over clearnet or Tor.
+
+Issuing an invitation authorizes that one direct connection, including when
+automatic acceptance on the permanent address is disabled. The permanent
+address's welcome message applies only to its own admission path. Revoking
+the permanent address and revoking a one-time invitation are separate actions.
+
+List outstanding IDs with `ianus invitation list`. To cancel an unused
+invitation run `ianus invitation revoke ID --yes`. The list omits the private
+links. If creation loses its acknowledgement, or QR rendering fails, inspect
+the list before issuing another invitation. Each outstanding invitation
+reserves a contact slot, and creation shares the configured admission rate
+limit. The outgoing inventory is capped at `limits.max_pending_requests`
+independently of pending requests on the permanent address.
+
+Set `network.invitation_hosts` to describe which aliases each configured SMP
+relay must advertise for new invitations.
+
+| Value | Required in each SMP server URI |
+|---|---|
+| `auto` (default) | Any supported host or combination |
+| `clearnet` | At least one public-network hostname or IP address |
+| `onion` | At least one v3 onion hostname |
+| `dual` | Both kinds for the same relay, queue, port and certificate fingerprint |
+
+For example, the following are URI shapes. Replace the angle-bracketed parts
+with the actual CA fingerprint and the relay operator's v3 onion hostname.
+
+    smp://<PIN>@smp.example.org
+    smp://<PIN>@<V3-HOST>.onion
+    smp://<PIN>@smp.example.org,<V3-HOST>.onion
+
+With two separately configured single-network relays, use `auto` if either
+kind of invitation is acceptable. For a link usable from both networks,
+configure the same dual-address relay as one URI with comma-separated
+aliases. Every SMP entry must meet the chosen policy since the agent selects
+a relay for the queue. The setting preserves all advertised aliases. To
+advertise only an onion address, supply only that alias in the SMP URI.
+A configuration change cannot rewrite invitations already issued.
+
+XFTP is configured independently and does not determine which SMP aliases an
+invitation contains. An onion-only SMP or XFTP relay needs a Tor-capable
+SOCKS5 proxy on the Ianus side. With the proxy enabled, Ianus prefers an
+onion alias when available and routes clearnet-only destinations through the
+proxy too. With the proxy disabled, Ianus requires a clearnet alias. On a
+dual-address relay Ianus and the recipient can use different networks to
+reach the same queue. Other relays used later by either peer and network
+reachability still affect whether the conversation works.
+
+## Private conversations
+
+    ianus contacts pending
+    ianus contacts accept 7
+    ianus contacts reject 9 --yes
+    ianus contacts list
+    ianus contacts list --after 42
+    ianus contacts show 42
+    ianus message send 42 --file message.txt
+    ianus message recent 42
+    ianus contacts remove 42 --yes
+
+Use the request ID from the pending list to admit or reject a request. Use the
+contact ID from the active list to read or send messages or remove a contact.
+The two ID spaces can contain the same decimal number. Each listing returns
+up to 256 rows in ascending ID order. Pass the last ID as `--after ID` to
+the same list for the next page. Listings taken at different times can change.
+
+A send targets one direct chat and contains one plain text message of up to
+4096 UTF-8 bytes. A successful response means submission to the controller.
+If acknowledgement is lost, delivery is uncertain. Automatic retry could
+duplicate the message. Inline message arguments can appear in process lists
+or shell history. Use a private file for sensitive text. The CLI reads text
+files locally and the daemon reads avatar files. Text and avatar inputs
+must meet Ianus's regular-file ownership and path checks.
+
+Recent history is a bounded view of incoming text from the selected contact.
+It is subject to expiry and excludes deleted items and files. The gateway
+does not forward received text to other contacts. Direct-contact blocking
+and detection of a peer's incognito identity are unavailable in this model.
+Deleting a contact removes its local chat and connection. A new identity
+can still apply through the public address.
+
+## Automation and protocol
+
+    ianus --json contacts pending
+    ianus --json profile show
+
+Successful JSON replies have a numeric version and a result. Listings use
+arrays containing decimal string IDs, profiles use a field object, and simple
+commands return a string. Names and recent text retain the terminal-safe
+escapes used by the tabular display. Check exit status before consuming
+stdout. Failures produce a diagnostic on stderr and a nonzero exit status.
+
+The client sends one UTF-8 request per connection. Before sending a mutation,
+it sends a single zero byte and waits up to five seconds for a single byte
+of value one. Only the daemon that accepted the connection can acknowledge
+it. If the socket is still queued when the client times out, the mutation
+has never been transmitted. Older clients may continue to issue reads.
+Upgrade both ends to use mutations. The ASCII header
+`IANUS/1 N` followed by LF declares the exact byte length of the body.
+The client half-closes its write side. The daemon checks the complete
+frame, capped at 64 KiB, before dispatch. A success reply carries a plus
+sign, the decimal byte length, LF and its UTF-8 payload. The reply limit
+is 8 MiB. The daemon services one administrative connection at a time.
+An interruptible controller operation that exceeds 110 seconds terminates the
+service for supervised recovery. A timeout during profile propagation or
+message submission can leave a locally committed result. Check the effective
+state before retrying. Uninterruptible native calls can delay shutdown.
+The old unversioned read commands remain recognized. Legacy mutations
+require a CLI upgrade. Clients never negotiate by resending a mutation.

@@ -1,0 +1,315 @@
+-- Copyright (c) 2026, David Uhden Collado <david@uhden.dev>
+--
+-- This program is free software: you can redistribute it and/or modify
+-- it under the terms of the GNU Affero General Public License
+-- as published by the Free Software Foundation, version 3.
+--
+-- This program is distributed in the hope that it will be useful,
+-- but WITHOUT ANY WARRANTY; without even the implied warranty of
+-- MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+-- See the GNU Affero General Public License for more details.
+--
+-- You should have received a copy of the
+-- GNU Affero General Public License along with this program.
+-- If not, see <https://www.gnu.org/licenses/>.
+{-# LANGUAGE DataKinds #-}
+{-# LANGUAGE OverloadedStrings #-}
+module ConfigSpec (run) where
+
+import Control.Exception (IOException, bracket, bracket_, try)
+import Control.Monad (forM_, unless)
+import qualified Data.ByteString as B
+import Data.Maybe (isJust)
+import qualified Data.List.NonEmpty as NE
+import qualified Data.Text as T
+import qualified Data.Text.Encoding as TEncoding
+import qualified Data.Text.IO as T
+import Ianus.CredentialFile (matchesServiceReadACL)
+import Ianus.Config
+import Ianus.GroupQueues (QueuePolicy (..), QueueUse (..), classifyQueues)
+import Ianus.Network
+import qualified Network.Socket as Socket
+import Simplex.Chat (defaultChatConfig)
+import qualified Simplex.Chat.Controller as C
+import qualified Simplex.Messaging.Client as N
+import Simplex.Messaging.Crypto (KeyHash (..))
+import Simplex.Messaging.Protocol (ProtoServerWithAuth (..), ProtocolServer (..))
+import Simplex.Messaging.Transport (TLS, TransportPeer (TClient))
+import Simplex.Messaging.Transport.Client (TransportHost (..), runTransportClient)
+import System.Directory (createDirectory, removeDirectoryRecursive)
+import System.Environment (lookupEnv, setEnv, unsetEnv)
+import System.FilePath ((</>))
+import System.Posix.Files (createSymbolicLink, setFileMode)
+import System.Posix.Temp (mkdtemp)
+import System.Timeout (timeout)
+
+run :: IO ()
+run = do
+  let absentId = [255,255,255,255]
+      -- Literal Linux xattr fixture for service UID 1000, distinct from
+      -- ordinary group-read mode. The group object has no permissions.
+      acl groupPerm otherPerm = B.pack $
+        [2,0,0,0,1,0,4,0] ++ absentId ++ [2,0,4,0,232,3,0,0,4,0,groupPerm,0] ++ absentId
+        ++ [16,0,4,0] ++ absentId ++ [32,0,otherPerm,0] ++ absentId
+  check "exact systemd read ACL" $ matchesServiceReadACL 1000 (acl 0 0)
+  check "ACL for another user" $ not $ matchesServiceReadACL 1001 (acl 0 0)
+  check "group-readable ACL" $ not $ matchesServiceReadACL 1000 (acl 4 0)
+  check "world-readable ACL" $ not $ matchesServiceReadACL 1000 (acl 0 4)
+  check "plain group mode without ACL" $ not $ matchesServiceReadACL 1000 B.empty
+  check "extra ACL entry" $ not $ matchesServiceReadACL 1000 (acl 0 0 <> B.replicate 8 0)
+
+  template <- T.readFile "config/ianus.toml"
+  check "template rejects placeholder fingerprints" (invalid template)
+  let valid = T.replace "FINGERPRINT" (T.replicate 43 "A" <> "=") template
+      parse = either (fail . ("test configuration: " ++)) pure . parseConfig
+  cfg <- parse valid
+  forM_ [("max_groups = 100",10000),("max_pending_group_invitations = 100",10000),
+         ("max_group_connections = 256",4096)] $ \(setting, upper) -> do
+    let fieldName = T.takeWhile (/= ' ') setting <> " = "
+    forM_ [0, upper + 1 :: Int] $ \bad ->
+      check "group resource limit bounds" $ invalid $ T.replace setting (fieldName <> T.pack (show bad)) valid
+  legacyLimits <- parse $ T.replace "max_groups = 100" "" $ T.replace "max_group_connections = 256" ""
+                      $ T.replace "max_pending_group_invitations = 100" "" valid
+  check "group resource defaults independent of contact count" $
+    (cfgMaxGroups legacyLimits, cfgMaxPendingGroupInvitations legacyLimits, cfgMaxGroupConnections legacyLimits) == (100,100,256)
+  let policyText mode = T.replace "invitation_hosts = \"auto\"" ("invitation_hosts = \"" <> mode <> "\"")
+      -- Synthetic key bytes 0..31, Tor v3 version 03 and checksum b510.
+      onionHost = "aaaqeayeaudaocajbifqydiob4ibceqtcqkrmfyydenbwha5dyp3kead.onion"
+      enableTor = T.replace "enabled = false" "enabled = true"
+      onionOnly = T.replace "smp.example.org" onionHost valid
+      dualHosts = "smp.example.org," <> onionHost
+      dual = T.replace "smp.example.org" dualHosts valid
+      differentRelays = T.replace "smp.example.org" ("smp.example.org\", \"smp://" <> T.replicate 43 "A" <> "=@" <> onionHost) valid
+  let withGroup groupId = T.replace "[group]" ("[group]\nid = " <> groupId)
+      direct = T.replace "[group]\nenabled = true" "[group]\nenabled = false"
+      moreXftp = T.replace "xftp.example.org" ("xftp.example.org\", \"xftp://" <> T.replicate 43 "A" <> "=@second.invalid") valid
+  check "default group management discovers eligible groups" $ cfgGroupEnabled cfg && cfgGroupId cfg == Nothing
+  reviewed <- parse $ T.replace "auto_accept = true\n# Optional" "auto_accept = false\n# Optional" valid
+  check "manual group review does not change contact admission" $ cfgAutoAccept reviewed && not (cfgGroupAutoAccept reviewed)
+  let (beforeGroup, groupAndNetwork) = T.breakOn "[group]" valid
+      (_, fromNetwork) = T.breakOn "[network]" groupAndNetwork
+  implicit <- parse (beforeGroup <> fromNetwork)
+  check "omitting group table enables group management" $ cfgGroupEnabled implicit && cfgGroupId implicit == Nothing
+  groupCfg <- parse $ withGroup "42" dual
+  check "one dual-address relay is a single group server" $ cfgGroupEnabled groupCfg && cfgGroupId groupCfg == Just 42
+  forM_ ["0","-1","9223372036854775808","1.5","\"42\""] $ \value ->
+    check "invalid group ID rejected" $ invalid $ withGroup value valid
+  check "invalid group switch" $ invalid $ T.replace "[group]\nenabled = true" "[group]\nenabled = 'yes'" valid
+  check "unknown group key rejected" $ invalid $ T.replace "[group]" "[group]\nname = 'group'" valid
+  directCfg <- parse $ direct valid
+  check "direct mode explicitly opts out of group management" $ not $ cfgGroupEnabled directCfg
+  check "a group ID is incompatible with disabled management" $ invalid $ withGroup "42" $ direct valid
+  manualContacts <- parse $ T.replace "permanent_address = true\nauto_accept = true" "permanent_address = true\nauto_accept = false" valid
+  check "manual contact admission can coexist with automatic group joins" $ not (cfgAutoAccept manualContacts) && cfgGroupAutoAccept manualContacts
+  check "default group management requires strict servers" $ invalid $ T.replace "strict_servers = true" "strict_servers = false" valid
+  check "group links require a single SMP relay" $ invalid $ enableTor differentRelays
+  check "distinct XFTP addresses accepted in direct mode" $ not $ invalid $ direct moreXftp
+  check "group links require a single XFTP relay" $ invalid moreXftp
+  check "default alias policy accepted when omitted" $ not $ invalid $ T.replace "invitation_hosts = \"auto\"" "" valid
+  check "unknown invitation policy rejected" $ invalid $ policyText "unknown" valid
+  check "clearnet-only SMP satisfies clearnet policy" $ not $ invalid $ policyText "clearnet" valid
+  check "clearnet-only SMP cannot guarantee onion access" $ invalid $ policyText "onion" valid
+  check "onion-only SMP requires Tor proxy" $ invalid $ policyText "onion" onionOnly
+  check "onion-only SMP usable through Tor with independent clearnet XFTP" $ not $ invalid $ enableTor $ policyText "onion" onionOnly
+  check "v3 address with modified checksum rejected" $ invalid $ enableTor $
+    T.replace onionHost "aaaqeayeaudaocajbifqydiob4ibceqtcqkrmfyydenbwha5dyp3kaad.onion" onionOnly
+  check "valid checksum for an unsupported onion version rejected" $ invalid $ enableTor $
+    T.replace onionHost "aaaqeayeaudaocajbifqydiob4ibceqtcqkrmfyydenbwha5dyprozyc.onion" onionOnly
+  check "onion-only SMP cannot guarantee clearnet access" $ invalid $ enableTor $ policyText "clearnet" onionOnly
+  let onionFiles = T.replace "xftp.example.org" onionHost valid
+  check "XFTP-only onion host needs its own usable proxy path" $ invalid $ policyText "clearnet" onionFiles
+  check "XFTP alias types need not match the SMP policy" $ not $ invalid $ enableTor $ policyText "clearnet" onionFiles
+  check "dual SMP does not require the bot itself to use Tor" $ not $ invalid $ policyText "dual" dual
+  check "separate single-network relays valid in auto mode via Tor" $ not $ invalid $ direct $ enableTor differentRelays
+  check "separate single-network relays cannot guarantee dual invitations" $ invalid $ direct $ enableTor $ policyText "dual" differentRelays
+  dualConfig <- parse $ policyText "dual" dual
+  let ProtoServerWithAuth dualServer _ = NE.head $ cfgSmp dualConfig
+  check "dual policy preserves the complete official alias list" $
+    NE.toList (host dualServer) == [THDomainName "smp.example.org", THOnionHost (TEncoding.encodeUtf8 onionHost)]
+  dualTor <- parse $ enableTor $ policyText "dual" dual
+  let select conf hosts = either (const Nothing) Just $
+        N.chooseTransportHost (C.netCfg $ C.presetServers $ networkConfig conf defaultChatConfig) hosts
+      onion = THOnionHost (TEncoding.encodeUtf8 onionHost)
+      public = THDomainName "smp.example.org"
+  forM_ [host dualServer, NE.reverse (host dualServer)] $ \aliases -> do
+    check "direct transport selects clearnet regardless of alias order" $ select dualConfig aliases == Just public
+    check "proxied transport selects onion regardless of alias order" $ select dualTor aliases == Just onion
+  check "direct transport cannot resolve an onion-only peer" $ select dualConfig (NE.singleton onion) == Nothing
+  check "proxy supports a clearnet-only peer" $ select dualTor (NE.singleton public) == Just public
+  let otherSpelling = onionHost <> ",SMP.EXAMPLE.ORG:5223"
+      duplicateSmp = T.replace dualHosts (dualHosts <> "\", \"smp://" <> T.replicate 43 "A" <> "=@" <> otherSpelling) dual
+      duplicateXftp = T.replace "xftp.example.org" ("xftp.example.org\", \"xftp://" <> T.replicate 43 "A" <> "=@XFTP.EXAMPLE.ORG:443") valid
+  check "reordered relay aliases and explicit default port cannot duplicate an SMP entry" $ invalid $ direct duplicateSmp
+  check "implicit and explicit default XFTP port identify one server" $ invalid $ direct duplicateXftp
+  check "DNS aliases differing only in case are duplicates" $
+    invalid $ T.replace "smp.example.org" "smp.example.org,SMP.EXAMPLE.ORG" valid
+  let foreignRelay = dualServer {port = "5555"}
+  check "link listener can be receive-only" $ classifyQueues dualConfig GroupListener [dualServer] [] == QueuesAllowed
+  check "missing member direction is indeterminate" $ classifyQueues dualConfig MemberConnection [dualServer] [] == QueuesUnknown
+  check "all queue rotation endpoints are checked" $
+    classifyQueues dualConfig MemberConnection [dualServer, foreignRelay] [dualServer] == QueuesUnauthorized &&
+    classifyQueues dualConfig MemberConnection [dualServer] [dualServer, foreignRelay] == QueuesUnauthorized
+  check "issued dual queue matches its configured relay" $ invitationServerAllowed dualConfig dualServer
+  check "an issued dual invitation cannot lose its onion alias" $
+    not $ invitationServerAllowed dualConfig (dualServer {host = NE.singleton $ THDomainName "smp.example.org"})
+  check "issued invitation rejects a substituted key or extra host" $
+    not (invitationServerAllowed dualConfig (dualServer {keyHash = KeyHash "different"})) &&
+    not (invitationServerAllowed dualConfig (dualServer {host = host dualServer <> NE.singleton (THDomainName "unknown.invalid")}))
+  check "issued invitation recognizes the default port but rejects a different port" $
+    invitationServerAllowed dualConfig (dualServer {port = "5223"}) &&
+    not (invitationServerAllowed dualConfig (dualServer {port = "443"}))
+  let summary = "A self-hosted gateway for SimpleX Chat group invitations, with one configured SMP relay and one XFTP server."
+      legacy = T.replace "biography = \"\"\n" "" valid
+      body = "Línea uno\n二"
+      withBio = T.replace "biography = \"\"" ("biography = \"\"\"" <> body <> "\"\"\"") valid
+  check "explicit biography selects native short field" $ cfgDescription cfg == summary && T.null (cfgBiography cfg)
+  old <- parse legacy
+  check "legacy description stays in native long field" $ T.null (cfgDescription old) && cfgBiography old == summary
+  multiline <- parse withBio
+  check "UTF-8 multiline biography" $ cfgBiography multiline == body
+  forM_ ["Ianus\x2028Gateway", "Ianus\x2029Gateway"] $ \name ->
+    check "single-line full name rejects Unicode separators" $
+      invalid $ T.replace "Ianus SimpleX Gateway" name valid
+  check "short description bound" $ invalid $ T.replace summary (T.replicate 161 "界") valid
+  check "long description bound" $ invalid $ T.replace body (T.replicate 2049 "界") withBio
+  check "shorter retention policy" . (== 60) . cfgRetentionSeconds =<< parse (T.replace "retention_seconds = 3600" "retention_seconds = 60" valid)
+  check "legacy retention policy" . (== 3600) . cfgRetentionSeconds =<< parse (T.replace "retention_seconds = 3600" "" valid)
+  check "size bound counts UTF-8 bytes" $ invalid $ valid <> "\n#" <> T.replicate 44000 "界"
+  bracket (mkdtemp "/tmp/ianus-config-") removeDirectoryRecursive $ \dir -> do
+    let path = dir </> "config.toml"
+    T.writeFile path valid
+    setFileMode path 0o644
+    loaded <- loadConfig path
+    check "owner-controlled readable configuration" $ either (const False) (const True) loaded
+    forM_ [0o664,0o646] $ \mode -> do
+      setFileMode path mode
+      insecure <- loadConfig path
+      check "reject writable network policy" $ either (const True) (const False) insecure
+    setFileMode path 0o644
+    let current = dir </> "current"
+        shared = dir </> "shared"
+    createSymbolicLink "config.toml" current
+    loadConfig current >>= check "trusted configuration symlink" . either (const False) (const True)
+    createDirectory shared
+    setFileMode shared 0o777
+    createSymbolicLink "../config.toml" (shared </> "alias")
+    createSymbolicLink "shared/alias" (dir </> "indirect")
+    loadConfig (dir </> "indirect") >>= check "reject writable intermediate configuration directory" . either (const True) (const False)
+    let uri = "smp://" <> T.replicate 43 "A" <> "=@smp.example.org"
+        reference = T.replace uri "credential:server-local" valid
+        credentialsDir = dir </> "credentials"
+        cred = credentialsDir </> "server-local"
+    createDirectory credentialsDir
+    T.writeFile cred (T.replace "@" ":fixture@" uri)
+    setFileMode cred 0o600
+    T.writeFile path reference
+    previous <- lookupEnv "CREDENTIALS_DIRECTORY"
+    let restore = maybe (unsetEnv "CREDENTIALS_DIRECTORY") (setEnv "CREDENTIALS_DIRECTORY") previous
+    bracket_ (setEnv "CREDENTIALS_DIRECTORY" credentialsDir) restore $ do
+      loadConfig path >>= check "read credential from protected directory" . either (const False) (const True)
+      T.writeFile path (T.replace "encrypted = true" "encrypted = false" reference)
+      loadConfig path >>= check "authenticated relay credentials require encrypted stores" . either (const True) (const False)
+      -- Even a parseable value under this reserved name must be ignored.
+      T.writeFile (credentialsDir </> "db-key") uri
+      setFileMode (credentialsDir </> "db-key") 0o600
+      T.writeFile path (T.replace "credential:server-local" "credential:db-key" reference)
+      loadConfig path >>= check "database credential cannot be a relay reference" . either (const True) (const False)
+      T.writeFile path reference
+      createSymbolicLink credentialsDir (shared </> "source")
+      setEnv "CREDENTIALS_DIRECTORY" (shared </> "source")
+      loadConfig path >>= check "reject replaceable ancestor of private credential" . either (const True) (const False)
+  check "test fixture uses explicit servers" (length (cfgSmp cfg) == 1 && length (cfgXftp cfg) == 1)
+  check "DNS configuration rejected by loopback tests" (not $ integrationSafe cfg)
+  let local = T.replace "smp.example.org" "127.0.0.1" $ T.replace "xftp.example.org" "[::1]" valid
+  parse local >>= check "loopback-only configuration allowed for live tests" . integrationSafe
+  parse (T.replace "enabled = false" "enabled = true" local) >>= check "proxied live fixture rejected" . not . integrationSafe
+  parse (direct $ T.replace "strict_servers = true" "strict_servers = false" local) >>= check "non-strict live fixture rejected" . not . integrationSafe
+  forM_ invalidEdits $ \(before,after) -> do
+    check "invalid test edits target the template" $ before `T.isInfixOf` valid
+    check "configuration rejects unsafe or unsupported values" $ invalid $ T.replace before after valid
+  check "unknown table" $ invalid $ valid <> "\n[telemetry]\nenabled = false\n"
+  check "unknown key" $ invalid $ valid <> "\nunknown_field = false\n"
+  check "duplicate key" $ invalid $ valid <> "\nlevel = \"info\"\n"
+
+  proxyCfg <- parse $ T.replace "enabled = false" "enabled = true" valid
+  let proxied = C.netCfg $ C.presetServers $ networkConfig proxyCfg defaultChatConfig
+  check "all protocol hosts require the configured SOCKS proxy" $
+    isJust (N.socksProxy proxied) && N.socksMode proxied == N.SMAlways
+  check "SMP forwarding and fallback disabled" $
+    N.smpProxyMode proxied == N.SPMNever && N.smpProxyFallback proxied == N.SPFProhibit
+  closedProxy valid
+  let policy = C.netCfg $ C.presetServers $ networkConfig cfg defaultChatConfig
+      ProtoServerWithAuth srv _ = NE.head $ cfgSmp cfg
+      checkSmp = N.serverAllowed policy srv
+  check "configured host and port permitted" (checkSmp "5223")
+  let upperDns = srv {host = NE.singleton $ THDomainName "SMP.EXAMPLE.ORG"}
+  check "DNS letter case is equivalent for admission and actual transport" $
+    configuredSmpServer cfg upperDns && N.serverAllowed policy upperDns "5223"
+  check "unlisted port rejected" (not $ checkSmp "443")
+  check "unlisted fingerprint rejected" $ not $ N.serverAllowed policy (srv {keyHash = KeyHash "unlisted"}) "5223"
+  check "unlisted host rejected before DNS" $ not $ N.serverAllowed policy (srv {host = NE.singleton $ THDomainName "unauthorized.invalid"}) "5223"
+  check "unlisted alias on an otherwise allowed server rejected" $
+    not $ N.serverAllowed policy (srv {host = host srv <> NE.singleton (THIPv4 (127,0,0,1))}) "5223"
+  -- Identical host/port/key with a different wire protocol is a distinct endpoint.
+  let ProtoServerWithAuth xsrv _ = NE.head $ cfgXftp cfg
+  check "XFTP cannot use an SMP-only authorization" $
+    not $ N.serverAllowed policy (xsrv {host = host srv, keyHash = keyHash srv}) "5223"
+  where
+    invalid = either (const True) (const False) . parseConfig
+    check label ok = unless ok $ fail label
+    invalidEdits =
+      [ ("smp.example.org","smp8.simplex.im")
+      , ("smp.example.org","smp.example.org:65536")
+      , ("smp.example.org","127.0.0.256")
+      , ("smp.example.org","bad_domain")
+      , ("smp.example.org","single.onion")
+      , ("@smp.example.org",":secret@smp.example.org")
+      , ("smp://","xftp://")
+      , ("remote_dns = true","remote_dns = false")
+      , ("fail_closed = true","fail_closed = false")
+      , ("127.0.0.1","proxy.invalid")
+      , ("port = 9050","port = -1")
+      , ("retry_max = 180","retry_max = 1")
+      , ("ipv4 = true","ipv4 = false")
+      , ("max_pending_requests = 100","max_pending_requests = 0")
+      , ("max_concurrent_operations = 1","max_concurrent_operations = 2")
+      , ("log_messages = false","log_messages = true")
+      , ("encrypted = true","encrypted = 1")
+      , ("retention_seconds = 3600","retention_seconds = 0")
+      , ("retention_seconds = 3600","retention_seconds = 3601")
+      , ("chat_relays = []","chat_relays = [\"https://relay.invalid\"]")
+      ]
+
+-- Exercise the official TLS transport against two allocated IPv4 loopback
+-- ports. One is reserved and never listens (proxy failure). The other is a
+-- TCP sentinel: a direct fallback would connect to it. No DNS names, external
+-- relays, credentials or application messages are involved.
+closedProxy :: T.Text -> IO ()
+closedProxy valid = withBound $ \_ proxyPort -> withBound $ \sentinel port -> do
+  Socket.listen sentinel 1
+  let text = T.replace "enabled = false" "enabled = true" $
+        T.replace "port = 9050" ("port = " <> T.pack (show proxyPort)) valid
+  cfg <- either fail pure $ parseConfig text
+  let net = C.netCfg $ C.presetServers $ networkConfig cfg defaultChatConfig
+      dest = THIPv4 (127,0,0,1)
+      transport = N.transportClientConfig net N.NRMBackground dest False Nothing
+      client :: TLS 'TClient -> IO ()
+      client _ = fail "Unexpected TLS connection in the proxy failure test."
+      connect = runTransportClient transport Nothing dest (show port) Nothing client
+  result <- timeout 2000000 (try connect :: IO (Either IOException ()))
+  case result of
+    Just (Left _) -> pure ()
+    _ -> fail "The unavailable proxy did not produce a bounded connection failure."
+  -- Inspect the listening backlog directly after the transport returns. An
+  -- observer thread can be scheduled after a failed direct attempt is reported.
+  attempted <- timeout 200000 $ bracket (fst <$> Socket.accept sentinel) Socket.close (const $ pure ())
+  case attempted of
+    Nothing -> pure ()
+    Just () -> fail "A direct connection followed SOCKS failure."
+  where
+    withBound action = bracket (Socket.socket Socket.AF_INET Socket.Stream Socket.defaultProtocol) Socket.close $ \sock -> do
+      Socket.bind sock $ Socket.SockAddrInet 0 $ Socket.tupleToHostAddress (127,0,0,1)
+      address <- Socket.getSocketName sock
+      case address of
+        Socket.SockAddrInet port _ -> action sock port
+        _ -> fail "Expected an IPv4 loopback socket."

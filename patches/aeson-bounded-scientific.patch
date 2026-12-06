@@ -1,0 +1,42 @@
+# Copyright (c) 2026, David Uhden Collado <david@uhden.dev>
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License
+# as published by the Free Software Foundation, version 3.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+# See the GNU Affero General Public License for more details.
+#
+# You should have received a copy of the
+# GNU Affero General Public License along with this program.
+# If not, see <https://www.gnu.org/licenses/>.
+# Port of upstream BSD-3-Clause Aeson fix 42775f45ff8dad934d44617f6f38ee874e1c9df1 (HSEC-2026-0007).
+--- a/src/Data/Aeson/Types/FromJSON.hs
++++ b/src/Data/Aeson/Types/FromJSON.hs
+@@ -779,7 +779,7 @@
+     _ -> typeMismatch "Number" v
+ 
+ -- | @'withBoundedScientific' name f value@ applies @f@ to the 'Scientific' number
+--- when @value@ is a 'Number' with exponent less than or equal to 1024.
++-- when @value@ is a 'Number' with exponent between -1024 and 1024 inclusive.
+ withBoundedScientific :: String -> (Scientific -> Parser a) -> Value -> Parser a
+ withBoundedScientific name f v = withBoundedScientific_ (prependContext name) f v
+ 
+@@ -794,11 +794,13 @@
+ withBoundedScientific_ :: (Parser a -> Parser a) -> (Scientific -> Parser a) -> Value -> Parser a
+ withBoundedScientific_ whenFail f (Number scientific) =
+     if exp10 > 1024
+-    then whenFail (fail msg)
++    then whenFail (fail (msg "greater than 1024"))
++    else if exp10 < -1024
++    then whenFail (fail (msg "less than -1024"))
+     else f scientific
+   where
+     exp10 = base10Exponent scientific
+-    msg = "found a number with exponent " ++ show exp10 ++ ", but it must not be greater than 1024"
++    msg req = "found a number with exponent " ++ show exp10 ++ ", but it must not be " ++ req
+ withBoundedScientific_ whenFail _ v =
+     whenFail (typeMismatch "Number" v)
+ 

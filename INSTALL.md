@@ -1,0 +1,245 @@
+<!--
+Copyright (c) 2026, David Uhden Collado <david@uhden.dev>
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License
+as published by the Free Software Foundation, version 3.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+See the GNU Affero General Public License for more details.
+
+You should have received a copy of the
+GNU Affero General Public License along with this program.
+If not, see <https://www.gnu.org/licenses/>.
+-->
+
+# Build and operate Ianus
+
+These instructions describe a future, explicitly authorized build and
+deployment. The initial local delivery does not install any service.
+
+## Build prerequisites
+
+Use GHC 9.6.3 and Cabal 3.10.x on Linux amd64 or arm64. The pinned SimpleX
+libraries constrain template-haskell to 2.20 and bytestring to 0.11 on this
+compiler series. A newer system GHC is not interchangeable. On Debian 13
+and Kicksecure use development tools including gcc, g++, make, git, curl,
+pkg-config, libgmp-dev, libffi-dev, libnuma-dev, libssl-dev and zlib1g-dev.
+Source fetching also requires tar, sha256sum and trusted HTTPS CA roots.
+Allow sufficient disk for a native GHC build; build with -j1 on low-memory
+machines. Actual dependencies, linker behavior and platform support await
+a native build.
+
+From the repository root, after authorization:
+
+    scripts/prepare-sources
+    cabal update
+    cabal build exe:ianus --with-compiler=ghc-9.6.3
+    cabal test ianus-unit --with-compiler=ghc-9.6.3
+    cabal list-bin exe:ianus --with-compiler=ghc-9.6.3
+
+Run source preparation in a trusted checkout. It checks SHA-256 digests for
+the MQ archive, both native submodules, the SimpleX Aeson fork and the
+text-iso8601 release. It applies the Ianus MQ patch and the Aeson security
+backport before publishing each completed tree. GNU diffutils is required
+to compare existing directories.
+
+Sites with an existing vendor/simplexmq can repeat the preparation command.
+Each existing destination must match the freshly prepared files and symlink
+targets. If it differs, the helper stops and preserves the existing tree for
+inspection. An interrupted or concurrent preparation can be retried. After a
+forced termination, confirm the owner of any vendor/.prepare.* directory and
+that its preparation has stopped before removal. Cabal uses the three local
+packages and the pinned forks in cabal.project. Inspect each new dependency
+revision. Keep build directories away from the daemon account.
+
+Use local filesystems for state and runtime directories. Ianus takes an
+exclusive nonblocking flock on each open directory and retains the POSIX
+record lock on its .ianus.lock file. Both operations must succeed. Stop older
+versions before upgrading. An AppArmor override for a relocated directory
+must allow locks on the directory itself and its lock file.
+
+## Debian or Kicksecure installation
+
+Run the following only on the chosen deployment host with operator approval.
+The install helper copies the binary, manual, template, unit and sysusers
+definition from the checkout containing the helper. Use a trusted checkout
+and trusted destination directories. Each packaged file is replaced by rename
+on its own filesystem, with the executable published last. An interruption
+can leave files from different versions. Repeat the same installation to
+finish the update. An existing regular configuration file, including one
+reached through a symlink, is preserved. A dangling symlink or other file
+type at the configuration path stops the installation. DESTDIR supports staging. It leaves service activation to the operator.
+
+    sudo scripts/install "$(cabal list-bin exe:ianus --with-compiler=ghc-9.6.3)"
+    sudo systemd-sysusers /usr/local/lib/sysusers.d/ianus.conf
+
+Generate a new key once with a secure source and a private umask. The shell's
+noclobber mode prevents accidental replacement of an existing credential.
+
+    sudo sh -c 'umask 077; set -C; openssl rand -hex 32 > /etc/ianus/db-key'
+
+Back up this credential separately. Never replace it to rotate a password:
+existing encrypted stores require their original key. systemd LoadCredential
+exposes the key as a per-service file. On Linux, Ianus accepts the root-owned credential with an ACL granting read access exclusively to root and the service UID. A plain group-readable file fails the permission check. For an encrypted systemd credential
+use a site drop-in that clears LoadCredential and loads the same name with
+LoadCredentialEncrypted. Add separate LoadCredential entries when using
+`credential:server-NAME` URI references. Restrict source credential files to
+mode 0400 or 0600. The template contains no real URI or key.
+
+1. Edit /etc/ianus/ianus.toml with both complete server lists. Each URI needs
+   the actual base64url SHA-256 CA fingerprint. Supply authenticated URIs only
+   through named credential files. Ensure the daemon can read the configuration.
+2. Select relay aliases and egress using the [deployment examples](contrib/README.md).
+   Keep strict_servers enabled. For Tor, enable the proxy and supply its
+   numeric IPv4 listener and port. The pinned SOCKS client opens an IPv4
+   listener connection even when the final destination uses IPv6. Use
+   proxy.isolate for Tor stream isolation, or disable it for a no-auth SOCKS
+   proxy. Before starting the gateway, add contrib/nftables/ianus-tor.nft to
+   the host's persistent nftables policy. Sites using nftables.service and
+   the default listener can install contrib/systemd/tor-only.conf as
+   /etc/systemd/system/ianus.service.d/tor-only.conf. On other setups, order
+   startup after the local firewall manager and adjust the IP allowlist to
+   match the SOCKS listener. See SECURITY.md.
+3. Review contrib/apparmor/usr.local.bin.ianus against local paths and kernel
+   ABI. The profile includes /etc/ianus/profile.png, profile.jpg and
+   profile.jpeg. Grant read access to any alternative avatar path through
+   the local AppArmor override. The CLI runs under the same executable
+   profile. To use --file, allow the administrator's specific input path
+   and use a private, trusted directory and a mode-0600 file.
+4. With plain public URIs, `ianus config check` validates the TOML directly.
+   For credential references run the check with the same credential directory
+   and permissions as the service. The check also validates separation of state
+   and runtime paths. Relay reachability requires an independent check.
+5. After approving the configuration, use `systemctl daemon-reload` and
+   `systemctl enable --now ianus.service`. Query the private socket with
+   `sudo -u ianus /usr/local/bin/ianus status` and `ianus address` as that user.
+   journalctl -u ianus.service shows supervisor and lifecycle events.
+
+StateDirectory and RuntimeDirectory create private directories. For foreground
+operation create the directory parents first, run as the dedicated account,
+and set CREDENTIALS_DIRECTORY to a protected directory containing db-key.
+Global options precede the command:
+
+    ianus --config /etc/ianus/ianus.toml --runtime-dir /var/run/ianus run
+
+## Maintenance
+
+Stop Ianus cleanly before backing up or restoring the **whole** state directory,
+including both SQLCipher stores, their journals if present, ianus.established,
+ianus.address-issued and address.revoked when present. The establishment marker prevents silent creation of a
+new identity if established store files are lost. It cannot identify a pair
+of nonempty databases copied from different backups.
+When restoring, preserve service-account ownership and mode 0600 for database
+files, journals, backups, locks and markers. Preflight rejects extra hard links
+and group or other permissions. For trusted backups restored with the wrong
+permissions, stop the service, verify the files, then correct the ownership
+and modes. A permissions change cannot repair an incomplete database pair.
+Use a consistent offline snapshot. Never mix stores from different snapshots
+or copy a live SQLite database without its WAL. Back up before upgrading.
+Upward database migrations can create .bak files with older data.
+Rolling a ratcheted messaging database backward can desynchronize existing
+connections. A restored instance must not run alongside its original.
+Use the same account, directories and credential after upgrading.
+
+Set a filesystem quota on state storage and plan for migrations and backups.
+The unit limits CPU time to one full CPU, memory to 1 GiB, tasks to 128 and
+open descriptors to 4096. Tune CPUQuota, MemoryMax, TasksMax and LimitNOFILE
+through a systemd drop-in. Startup has a 15-minute budget for migrations and
+the first address. Allow more for a large offline store or a slow relay.
+Ordinary service retries back off from 10 seconds to five minutes. Five
+starts within one minute trigger the supervisor limit on subsequent starts.
+After correcting the failure, use systemctl reset-failed ianus.service before starting it. Deployment
+readiness is sent via NOTIFY_SOCKET; there is no watchdog heartbeat. For
+maintenance remove files only after stopping and disabling the unit. The
+uninstall helper leaves accounts, configuration, policy, credentials and data.
+
+### Import a stopped SimpleX identity
+
+Before importing an external database pair, finish or cancel outstanding sends,
+receives, and pending XFTP replica deletions in the original client. Stop that
+client cleanly and back up both stores. An unmarked import with unfinished
+file work stops before Ianus starts the controller. SimpleX main-app mode
+resumes stored work independently of automatic acceptance of new attachments.
+A completed transfer or an incoming offer that was never accepted can remain
+in history. Retain the source backup and resolve a refusal in the original
+client. Preserve all Ianus state markers when migrating an established
+installation; an ordinary restart resumes its protocol workers.
+
+### Move an identity to a new host
+
+1. In group mode, privately record each eligible local group ID and its link
+   using `ianus group list` and `ianus group link ID`. In direct mode, record the current permanent address or its revoked status and the outstanding
+   invitation IDs separately. Page through `ianus invitation list --after ID`
+   if necessary. Keep this inventory private. Stop
+   the source daemon, confirm it exited and disable its automatic start. Keep
+   the source fenced while the destination can access the relays.
+2. Make an encrypted offline copy of the complete state directory. Include
+   dotfiles and the `ianus.group-links/` directory. Its private, empty files
+   identify groups with previous link issuance or an outstanding creation attempt.
+   Restore the directory from the same snapshot as both databases. Keep an authenticated inventory of paths, modes, sizes and
+   digests alongside the protected backup. Back up the TOML, avatar, server
+   credential sources and database key using separately protected storage.
+   Runtime sockets and systemd's temporary credential mounts can be recreated.
+3. On the destination install the same release and database backend first.
+   Recreate the service account, restore files into an empty private state
+   directory, remap ownership to the destination UID and verify the inventory.
+   Restore the credential sources with restrictive permissions. Adjust local
+   path and proxy configuration and install the egress policy before startup.
+4. Start only the destination. In group mode, compare the exported group
+   link with the recorded URI. In direct mode, compare the returned address or revoked status
+   with the separate record. Check the contact and pending invitation IDs through the local socket.
+   An invitation consumed since the inventory was taken may now be a contact.
+   Stop and investigate any mismatch. Preserve the backup for recovery.
+5. After the new host processes traffic, its ratchets and queues may have
+   advanced. Moving back requires shutting it down and copying that new
+   consistent state. Restoring a stale snapshot can require peers to reconnect.
+
+In direct-contact mode, restore the dedicated direct-contact identity. Before building the
+controller, Ianus checks its own group membership records and existing
+group connections. A joined, joining or unrecognized membership, a member
+connection or a connection associated with a group link stops startup.
+An ordinary unanswered group invitation alone can remain in the chat store.
+Inspect any incompatible backup offline and preserve the original pair.
+
+### Change relay infrastructure
+
+Transport policy is loaded when the controller starts. To migrate a pinned
+relay, first add the new authorized endpoint and credential alongside the
+old one and restart from a clean shutdown. Existing queues and permanent
+address links can still refer to the old relay. Outstanding one-time
+invitations also retain their original queue and aliases. Before retiring a
+relay, revoke unused invitations that depend on it. If individual links
+cannot be associated with the old relay, review the outstanding inventory
+with the operator. Issue replacement invitations after the new relay list
+is active. Coordinate the transition
+with peers and retain the old authorization while those queues are needed.
+Removing an old pin denies subsequent connections to it, including attempts
+from restored queues. Updating a list does not move a remote queue. A lost
+contact link may require explicit rotation and redistribution after checking
+the service state.
+
+When an existing address contains an unauthorized SMP endpoint, Ianus suspends
+address export, admissions and profile changes. The upstream profile update can
+also refresh the saved short link. The local administrator can still inspect
+the profile and revoke or rotate the address. Restore the required pin and
+restart to reconcile the configured profile automatically, or run
+`ianus profile update --yes` after revoking or rotating the suspended address.
+
+## OpenBSD
+
+The Haskell core uses POSIX locks, signals, Unix sockets and filesystem modes.
+The rc.d script requires a dedicated _ianus account and group, private state,
+a trusted credentials directory and a readable private db-key. Install
+contrib/openbsd/ianus as /etc/rc.d/ianus and adjust paths. Use /var/run/ianus
+for runtime state and set storage.directory to /var/db/ianus. Create the state
+directory with owner _ianus and mode 0700 before first startup. The rc.d
+script passes CREDENTIALS_DIRECTORY in the service user's login environment.
+On systems without the GNU coreutils used by scripts/prepare-sources,
+stage the verified dependencies on a build host first.
+OpenBSD compilation, supervision and packaged GHC compatibility remain unverified.
+The service does not call pledge or unveil. First inventory database journals,
+TLS/entropy, runtime threads, resolver sockets and file descriptors in an
+authorized OpenBSD test before designing a small pre-thread OS-specific binding.

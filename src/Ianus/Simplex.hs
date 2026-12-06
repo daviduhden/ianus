@@ -1,0 +1,271 @@
+-- Copyright (c) 2026, David Uhden Collado <david@uhden.dev>
+--
+-- This program is free software: you can redistribute it and/or modify
+-- it under the terms of the GNU Affero General Public License
+-- as published by the Free Software Foundation, version 3.
+--
+-- This program is distributed in the hope that it will be useful,
+-- but WITHOUT ANY WARRANTY; without even the implied warranty of
+-- MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+-- See the GNU Affero General Public License for more details.
+--
+-- You should have received a copy of the
+-- GNU Affero General Public License along with this program.
+-- If not, see <https://www.gnu.org/licenses/>.
+{-# LANGUAGE DuplicateRecordFields #-}
+{-# LANGUAGE GADTs #-}
+{-# LANGUAGE LambdaCase #-}
+{-# LANGUAGE NamedFieldPuns #-}
+{-# LANGUAGE OverloadedStrings #-}
+
+module Ianus.Simplex
+  ( Gateway, groupInvitationLink, groupInvitationLinkFor, listInvitationGroups, GatewayOperation (..), withGatewayOperation, withGateway, withClient, createInvitation, listInvitationPage, revokeInvitation, getAddress, revokeAddress, revokeAddressWith, regenerateAddress, rotateAddress
+  , withGatewayController, withProfileController, showContact, listContactPage, listPending, listPendingPage, acceptPending, rejectPending, sendDirectText, recentDirectText
+  , groupStatus, pendingGroups, acceptGroup, rejectGroup, leaveGroup, reconcileGroup
+  , listContacts, removeContact, pendingCount, sendChatCmd
+  ) where
+
+import Control.Concurrent.MVar (modifyMVar, newMVar)
+import Control.Concurrent.Async (link, wait, withAsync)
+import Control.Concurrent.STM (TVar, atomically, putTMVar, newTVarIO, readTVarIO, writeTVar)
+import Control.Exception (bracket, finally)
+import Control.Monad (unless, void, when)
+import Control.Monad.Except (runExceptT)
+import Control.Monad.Reader (runReaderT)
+import qualified Data.ByteArray as BA
+import qualified Data.ByteString as B
+import Data.Int (Int64)
+import Database.SQLite.Simple (Only (..), Query)
+import Ianus.Config
+import Ianus.Contact
+import Ianus.GroupQueues (QueuePolicy (..), knownGroupQueues)
+import Ianus.Group (recordRestoredLinks, joinInvitedGroups, groupStatus, pendingGroups, acceptGroup, rejectGroup, leaveGroup, reconcileGroup, groupInvitationLink, groupInvitationLinkFor, listInvitationGroups, managedGroup, validGroupURI, withGroupLinksOn)
+import Ianus.Network (networkConfig, networkOptions)
+import Ianus.Profile
+import Ianus.RateLimit (admit, newLimiter)
+import Ianus.Security (reject)
+import Ianus.Storage (StoreState (..), addressWasPublished, databasePrefix, inspectStores, markAddressPublished, markEstablished, recordRevocation, requireEncryptionBackend, requireQuiescentTransfers)
+import Ianus.Simplex.Command (sendChatCmd)
+import Options.Applicative (defaultPrefs, execParserPure, getParseResult, info)
+import Simplex.Chat (defaultChatConfig, newChatController)
+import Simplex.Chat.Controller (ChatCommand (APISetChatItemTTL, ShowActiveUser), ChatConfig (chatHooks, confirmMigrations), ChatHooks (acceptMember), ChatController (currentUser, smpAgent), ChatDatabase (ChatDatabase), ChatResponse (CRActiveUser, CRCmdOk))
+import Simplex.Chat.Library.Commands (startChatController, stopChatController)
+import Simplex.Chat.Options (ChatOpts (coreOptions), CoreChatOpts (dbOptions, headless), chatOptsP)
+import Simplex.Chat.Options.SQLite (ChatDbOpts (..), agentSuffix, chatDBFunctions, chatSuffix, toDBOpts)
+import Simplex.Chat.Store (AddressSettings (AddressSettings), GroupLinkInfo (GroupLinkInfo, groupId, memberRole), UserContactLink (UserContactLink, addressSettings), StoreError (SEUserContactLinkNotFound), createChatStore, withTransaction)
+import Simplex.Chat.Store.Direct (setDirectChatTTL)
+import Simplex.Chat.Store.Groups (setGroupChatTTL)
+import Simplex.Chat.Store.Messages (getChatItemTTL)
+import Simplex.Chat.Store.Profiles (UserMsgReceiptSettings (UserMsgReceiptSettings), getUser, getUsers, getUserAddress, updateUserAutoAcceptGroupInvitations, updateUserAutoAcceptMemberContacts, updateUserContactReceipts, updateUserGroupReceipts)
+import Simplex.Chat.Types.Shared (GroupAcceptance (GAAccepted), GroupMemberRole (GRMember, GRObserver))
+import Simplex.Chat.Types (BoolDef (BoolDef), GroupInfo (GroupInfo, groupId), GroupRejectionReason (GRRUnknown), User (User, activeUser, clientService, userChatRelay, userId))
+import Simplex.Messaging.Agent (disposeAgentClient)
+import Simplex.Messaging.Agent.Store.Common (DBStore (dbClosed))
+import Simplex.Messaging.Agent.Env.SQLite (createAgentStore)
+import qualified Simplex.Messaging.Agent.Store.DB as DB
+import Simplex.Messaging.Agent.Store.Interface (closeDBStore)
+import Simplex.Messaging.Agent.Store.SQLite.DB (TrackQueries (TQOff))
+import Simplex.Messaging.Agent.Store.Shared (MigrationConfig (MigrationConfig), MigrationConfirmation (MCYesUp))
+import System.FilePath (takeDirectory, takeFileName)
+
+data GatewayOperation = InitializeGateway | ServeGateway deriving Eq
+
+-- Callers hold the exclusive Ianus storage lock for the entire scope.
+withGateway :: Config -> FilePath -> B.ByteString -> Bool -> (Gateway -> IO a) -> IO a
+withGateway = withGatewayOperation ServeGateway
+
+withGatewayOperation :: GatewayOperation -> Config -> FilePath -> B.ByteString -> Bool -> (Gateway -> IO a) -> IO a
+withGatewayOperation operation cfg prefix key createAddress use =
+  withController operation cfg prefix key $ \initialState user cc signals reconcile -> do
+    gw <- gatewayAt prefix cfg cc user (contactWake signals)
+    published <- addressWasPublished prefix
+    let recordPublished = unless published $ markAddressPublished prefix
+    if not createAddress then revokeAddress gw >> recordPublished >> reconcile
+      else if not published && initialState == FreshStores then void (regenerateAddress gw) >> recordPublished >> reconcile
+      else configureExistingAddress gw >>= \case
+        AddressEnabled -> recordPublished >> reconcile
+        AddressSuspended -> recordPublished
+        -- A group-only import might never have had a contact address.
+        AddressMissing | cfgGroupEnabled cfg && not published -> reconcile
+        AddressMissing -> do
+          -- Legacy stores cannot distinguish first publication from selective
+          -- loss. Only an explicit rotation may replace an existing address.
+          unless (prefix == databasePrefix (takeDirectory prefix)) $
+            fail "Published address is missing. Restore a consistent gateway backup."
+          recordRevocation $ takeDirectory prefix
+          recordPublished
+          reconcile
+    case operation of
+      InitializeGateway -> use gw
+      ServeGateway -> do
+        stop <- newTVarIO False
+        withAsync (admissions stop gw) $ \worker ->
+          (link worker >> if cfgGroupEnabled cfg
+            then withAsync (joinInvitedGroups gw (invitationWake signals)) $ \joins -> link joins >> withGroupLinksOn gw (groupLinkWake signals) (use gw)
+            else use gw) `finally` atomically (writeTVar stop True)
+
+-- Also used by the private-relay integration test to originate real contact
+-- requests with independent chat and agent databases.
+withClient :: Config -> FilePath -> B.ByteString -> (User -> ChatController -> IO a) -> IO a
+withClient cfg prefix key use = withController ServeGateway cfg prefix key $ \_ user cc _ reconcile -> reconcile >> use user cc
+
+withController :: GatewayOperation -> Config -> FilePath -> B.ByteString -> (StoreState -> User -> ChatController -> WorkerSignals -> IO () -> IO a) -> IO a
+withController operation cfg prefix key use = do
+  unless (cfgEncrypted cfg == not (B.null key)) $ fail "Database credential and encryption setting disagree."
+  when (cfgEncrypted cfg) requireEncryptionBackend
+  storeState <- inspectStores prefix
+  profile <- desiredProfile cfg
+  defaults <- maybe (fail "Cannot initialize upstream options.") pure $
+    getParseResult (execParserPure defaultPrefs (info (chatOptsP (takeDirectory prefix) (takeFileName prefix)) mempty) [])
+  let core = coreOptions defaults
+      db = (dbOptions core) {dbFilePrefix = prefix, dbKey = BA.convert key, trackQueries = TQOff}
+      -- Pass the credential only to database opening, never via argv, logging
+      -- or the options retained by the controller.
+      opts = networkOptions cfg (defaults {coreOptions = core {headless = True}})
+      config = networkConfig cfg (defaultChatConfig {confirmMigrations = MCYesUp})
+      migration = MigrationConfig MCYesUp (Just "")
+      openChat = createChatStore (toDBOpts db chatSuffix False chatDBFunctions) migration
+      openAgent = createAgentStore (toDBOpts db agentSuffix False []) migration
+  bracket (openChat >>= checked "Cannot open the chat database.") closeDBStore $ \chat ->
+    bracket (openAgent >>= checked "Cannot open the agent database.") closeIfOpen $ \agent -> do
+      users <- withTransaction chat getUsers
+      existing <- case users of
+        [] | storeState == FreshStores -> pure Nothing
+        [] -> fail "Existing stores contain no chat identity. Inspect or restore a consistent backup."
+        [u@User {activeUser = True, userChatRelay = BoolDef False, clientService = BoolDef False}] -> do
+          when (storeState == ExistingStores) $ withTransaction chat $ \chatDB ->
+            withTransaction agent (requireQuiescentTransfers chatDB)
+          unless (cfgGroupEnabled cfg) $ withTransaction chat $ \db -> checkDirectAccount db u
+          pure (Just u)
+        [User {activeUser = True}] -> fail "Cannot open a chat relay or client service identity as a contact gateway."
+        _ -> fail "The database must contain one active gateway profile."
+      liveController <- newTVarIO Nothing
+      policy <- if cfgGroupEnabled cfg
+        then do
+          hooks <- groupHooks cfg chat liveController (chatHooks config)
+          pure config {chatHooks = hooks}
+        else pure config
+      let open = newChatController (ChatDatabase chat agent) existing policy opts False >>= checked "Cannot initialize the SimpleX controller."
+      let close cc = stopChatController cc `finally` disposeAgentClient (smpAgent cc)
+      bracket open close $ \cc -> do
+        when (operation == ServeGateway) $ atomically $ writeTVar liveController (Just cc)
+        initialUser <- maybe (createProfile cc profile) pure existing
+        (user@User {userId = uid}, retention) <- prepareUser cfg chat initialUser
+        atomically $ writeTVar (currentUser cc) (Just user)
+        when (cfgGroupEnabled cfg) $ recordRestoredLinks cfg prefix chat uid
+        markEstablished prefix
+        signals <- newWorkerSignals
+        atomically $ putTMVar (contactWake signals) ()
+        withAsync (drainWorkerEvents cc signals) $ \reader -> do
+          link reader
+          -- Upstream non-main startup selects create-only subscriptions and
+          -- skips the file, delivery and maintenance workers during init.
+          subscriber <- runReaderT (startChatController (operation == ServeGateway) False False) cc
+          -- A subscriber ending without the application requesting shutdown is
+          -- a failure too; release resources and let the supervisor restart.
+          withAsync (wait subscriber >> fail "SimpleX subscriber stopped." :: IO ()) $ \monitor -> do
+            link monitor
+            sendChatCmd cc (APISetChatItemTTL uid retention) >>= \case
+              Right CRCmdOk {} -> pure ()
+              _ -> fail "Cannot apply message retention."
+            let reconcile = when (storeState /= FreshStores) $
+                  sendChatCmd cc ShowActiveUser >>= \case
+                    Right (CRActiveUser refreshed@User {userId = owner}) | owner == uid ->
+                      reconcileProfile cc refreshed profile
+                    _ -> fail "Cannot reload the active profile."
+            use storeState user cc signals reconcile
+
+-- Subscriber invokes this before accepting a request through a group link.
+-- Check the persisted invitation against the transport policy as well as the
+-- owner's current role. This covers links restored from previous installations.
+groupHooks :: Config -> DBStore -> TVar (Maybe ChatController) -> ChatHooks -> IO ChatHooks
+groupHooks cfg store liveController hooks = do
+  limiter <- newLimiter (cfgRequestsPerMinute cfg)
+  reservations <- newMVar Nothing
+  let denied = Left $ GRRUnknown "Admission unavailable"
+      decide info@GroupInfo {groupId = actual} GroupLinkInfo {groupId = target, memberRole = role} _
+        | managedGroup cfg info && actual == target && (role == GRMember || role == GRObserver) = do
+            ok <- admit limiter
+            topology <- if ok then readTVarIO liveController >>= maybe (pure QueuesUnknown) (\cc -> knownGroupQueues cfg cc actual) else pure QueuesUnknown
+            if topology /= QueuesAllowed then pure denied else modifyMVar reservations $ \prior -> do
+              remaining <- withTransaction store $ \db -> do
+                links <- DB.query db
+                  "SELECT l.conn_req_contact,l.group_link_id,COALESCE(l.group_link_member_role,'member') \
+                  \ FROM user_contact_links l JOIN users u ON l.user_id=u.user_id \
+                  \ JOIN group_members m ON m.group_id=l.group_id AND m.user_id=l.user_id \
+                  \ WHERE u.active_user=1 AND l.group_id=? AND m.member_category='user' \
+                  \ AND m.member_role IN ('admin','owner') AND m.member_status IN ('connected','complete','creator') LIMIT 2" (Only actual)
+                case links of
+                  [(uri, token, storedRole)] | storedRole == role && validGroupURI cfg token uri -> do
+                    count <- DB.query db
+                      "SELECT COUNT(*) FROM (SELECT 1 FROM group_members m JOIN users u ON u.user_id=m.user_id \
+                      \ WHERE u.active_user=1 AND m.member_category<>'user' LIMIT ?)" (Only $ cfgMaxContacts cfg) :: IO [Only Int]
+                    pure $ case count of
+                      [Only n] -> max 0 (cfgMaxContacts cfg - n)
+                      _ -> 0
+                  _ -> pure 0
+              let free = maybe remaining (min remaining) prior
+              pure $ if free > 0 then (Just (free - 1), Right (GAAccepted, role)) else (prior, denied)
+      decide _ _ _ = pure denied
+  pure hooks {acceptMember = Just decide}
+
+-- Check restored state before the controller resumes any subscriptions.
+-- Merely receiving an invitation creates a local "invited" membership.
+-- Keeping it inert is safe; rejecting all group rows would let a direct
+-- contact prevent the daemon from restarting by sending an invitation.
+checkDirectAccount :: DB.Connection -> User -> IO ()
+checkDirectAccount db User {userId} = do
+  groupState <- DB.query db
+    "SELECT 1 FROM group_members WHERE user_id=? AND member_category='user' \
+    \ AND member_status NOT IN ('invited','rejected','removed','left','deleted') \
+    \ UNION ALL SELECT 1 FROM connections WHERE user_id=? AND (conn_type='member' OR group_link_id IS NOT NULL) LIMIT 1"
+    (userId, userId) :: IO [Only Int]
+  unless (null groupState) $
+    reject "Restored account has group memberships or connections. Use a dedicated direct-contact identity."
+
+-- Set account-level policy before the subscriber can process any incoming
+-- event. Reload the user so the controller's current-user cache agrees.
+prepareUser :: Config -> DBStore -> User -> IO (User, Int64)
+prepareUser cfg store user@User {userId} = withTransaction store $ \db -> do
+  runExceptT (getUserAddress db user) >>= \case
+    Left SEUserContactLinkNotFound -> pure ()
+    Right UserContactLink {addressSettings = AddressSettings False Nothing _ _} -> pure ()
+    _ -> fail "Incompatible address policy in the gateway database."
+  -- Group mode accepts through joinInvitedGroups after checking queue pins,
+  -- group scope and capacity. The subscriber's blanket switch bypasses them.
+  updateUserAutoAcceptGroupInvitations db user False
+  updateUserAutoAcceptMemberContacts db user False
+  let receipts = UserMsgReceiptSettings False True
+  updateUserContactReceipts db user receipts
+  updateUserGroupReceipts db user receipts
+  retention <- prepareRetention (fromIntegral $ cfgRetentionSeconds cfg) db user
+  refreshed <- runExceptT (getUser db userId) >>= checked "Cannot reload the chat profile."
+  pure (refreshed, retention)
+
+-- SimpleX treats zero at chat scope as "never expire". Positive per-chat
+-- values also override the account TTL. Preserve stronger local policies.
+prepareRetention :: Int64 -> DB.Connection -> User -> IO Int64
+prepareRetention ceilingSeconds db user@User {userId} = do
+  let clearWeak :: Query -> (DB.Connection -> Int64 -> Maybe Int64 -> IO ()) -> Int64 -> IO ()
+      clearWeak query setTTL cursor = do
+        rows <- DB.query db query (userId, cursor, ceilingSeconds)
+        mapM_ (\(Only chatId) -> setTTL db chatId Nothing) rows
+        case reverse rows of
+          Only lastId : _ | length rows == 128 -> clearWeak query setTTL lastId
+          _ -> pure ()
+  clearWeak
+    "SELECT contact_id FROM contacts WHERE user_id = ? AND contact_id > ? AND (chat_item_ttl <= 0 OR chat_item_ttl > ?) ORDER BY contact_id LIMIT 128"
+    setDirectChatTTL 0
+  clearWeak
+    "SELECT group_id FROM groups WHERE user_id = ? AND group_id > ? AND (chat_item_ttl <= 0 OR chat_item_ttl > ?) ORDER BY group_id LIMIT 128"
+    setGroupChatTTL 0
+  previous <- getChatItemTTL db user
+  pure $ if previous > 0 then min previous ceilingSeconds else ceilingSeconds
+
+-- disposeAgentClient also closes its store. This fallback covers failures
+-- before the agent could take ownership, including controller creation.
+closeIfOpen :: DBStore -> IO ()
+closeIfOpen st = readTVarIO (dbClosed st) >>= flip unless (closeDBStore st)
+
+checked :: String -> Either e a -> IO a
+checked message = either (const $ fail message) pure

@@ -1,0 +1,37 @@
+# Copyright (c) 2026, David Uhden Collado <david@uhden.dev>
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License
+# as published by the Free Software Foundation, version 3.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+# See the GNU Affero General Public License for more details.
+#
+# You should have received a copy of the
+# GNU Affero General Public License along with this program.
+# If not, see <https://www.gnu.org/licenses/>.
+name: Build and test Ianus
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  check:
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: haskell-actions/setup@0f8e8c99d88aeb3fbfd523f1ef2c6f762d10d64d
+        with:
+          ghc-version: '9.6.3'
+          cabal-version: '3.10.3.0'
+      - run: sudo apt-get update && sudo apt-get install -y build-essential pkg-config libgmp-dev libffi-dev libnuma-dev libssl-dev zlib1g-dev
+      - run: scripts/prepare-sources
+      - run: cabal update
+      - run: cabal build ianus:exe:ianus ianus:test:ianus-unit ianus:test:ianus-integration --ghc-options=-Werror
+      - run: cabal test ianus-unit --test-show-details=direct

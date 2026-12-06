@@ -1,0 +1,40 @@
+<!--
+Copyright (c) 2026, David Uhden Collado <david@uhden.dev>
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License
+as published by the Free Software Foundation, version 3.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+See the GNU Affero General Public License for more details.
+
+You should have received a copy of the
+GNU Affero General Public License along with this program.
+If not, see <https://www.gnu.org/licenses/>.
+-->
+
+# Working on Ianus
+
+Read SKILLS.md and SECURITY.md before editing. The initial delivery is a
+static-only review. Obtain explicit authorization before invoking GHC or Cabal,
+type-checking, executing project or dependency code, running tests, starting
+services, or changing the host. A manual workflow is provided for future use.
+Do not commit, push, publish or send project source outside this checkout.
+
+Follow the pinned SimpleX Chat and SimpleXMQ sources in cabal.project and
+scripts/prepare-sources. Treat the two database files as one identity.
+Do not substitute the terminal executable, WebSocket server or a parser for
+the typed controller. Keep upstream diagnostics and stored contact text out
+of logs. Keep destructive operations explicit and serialized. Test examples
+must use disposable state and private relays. Public example URIs are never
+valid test fixtures.
+
+Keep the wire protocol, credentials and dependency patch small. Document any
+change that affects endpoint selection, backups, recovery or file permissions.
+Review the integration fixture whenever changing request admissions or the
+database schema used by the read-only query.
+
+Require the socket readiness handshake and versioned request envelope for every mutation. Test truncated frames and stale entity IDs. Keep direct reads scoped to the selected user and chat. Group link export must verify the active local user, selected group, current administrator or owner membership, locally held link token and relay policy before returning the native URI.
+Profile reload owns only the fields listed in docs/administration.md.
