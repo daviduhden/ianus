@@ -16,18 +16,22 @@
 """Check the Ianus maintenance guides in a worktree or committed range."""
 
 import argparse
-from collections import Counter
 import json
-from pathlib import Path
 import re
 import subprocess
 import sys
-
+from collections import Counter
+from pathlib import Path
 
 GUIDES = {
     "AGENTS.md": ("Working on Ianus", "Maintaining agent knowledge"),
-    "SKILLS.md": ("Maintenance playbook", "Controller and schema review",
-                  "Transport review", "Group reconciliation", "Reviewing knowledge changes"),
+    "SKILLS.md": (
+        "Maintenance playbook",
+        "Controller and schema review",
+        "Transport review",
+        "Group reconciliation",
+        "Reviewing knowledge changes",
+    ),
 }
 
 
@@ -36,23 +40,41 @@ def git(*args):
 
 
 def revision(ref):
-    return git("rev-parse", "--verify", "--end-of-options", ref + "^{commit}").decode().strip()
+    return (
+        git("rev-parse", "--verify", "--end-of-options", ref + "^{commit}")
+        .decode()
+        .strip()
+    )
 
 
 def prose(document):
-    document = re.sub(r"<!--.*?-->", "", document, flags=re.S)
-    return Counter(" ".join(line.split()).casefold() for line in document.splitlines()
-                   if line.strip() and not line.lstrip().startswith("#"))
+    document = re.sub(r"<!--.*?-->", "", document, flags=re.DOTALL)
+    return Counter(
+        " ".join(line.split()).casefold()
+        for line in document.splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    )
 
 
 def check(base, head):
     root = Path(git("rev-parse", "--show-toplevel").decode().rstrip("\n"))
     args = ["-C", str(root)]
     end = revision(head) if head else None
-    start = (git("merge-base", revision(base), end).decode().strip()
-             if end else revision("HEAD"))
-    changes = git(*args, "diff", "--no-renames", "--name-only", "-z", start,
-                  *([end] if end else []), "--")
+    start = (
+        git("merge-base", revision(base), end).decode().strip()
+        if end
+        else revision("HEAD")
+    )
+    changes = git(
+        *args,
+        "diff",
+        "--no-renames",
+        "--name-only",
+        "-z",
+        start,
+        *([end] if end else []),
+        "--",
+    )
     if not end:
         changes += git(*args, "ls-files", "--others", "--exclude-standard", "-z")
     paths = {p.decode() for p in changes.split(b"\0") if p}
@@ -63,15 +85,22 @@ def check(base, head):
                 return ""
             return git(*args, "show", f"{ref}:{name}").decode()
         path = root / name
-        return path.read_text(encoding="utf-8") if path.is_file() and not path.is_symlink() else ""
+        return (
+            path.read_text(encoding="utf-8")
+            if path.is_file() and not path.is_symlink()
+            else ""
+        )
 
     errors = []
     updated = False
     for name, headings in GUIDES.items():
         document = read(end, name)
-        visible = re.sub(r"<!--.*?-->", "", document, flags=re.S)
-        titles = {line.lstrip("#").strip() for line in visible.splitlines()
-                  if re.match(r"^#{1,6} ", line)}
+        visible = re.sub(r"<!--.*?-->", "", document, flags=re.DOTALL)
+        titles = {
+            line.lstrip("#").strip()
+            for line in visible.splitlines()
+            if re.match(r"^#{1,6} ", line)
+        }
         for heading in headings:
             if heading not in titles:
                 errors.append(f"{name}: missing heading '{heading}'")
@@ -80,7 +109,9 @@ def check(base, head):
             if any(sum(c.isalnum() for c in line) >= 24 for line in additions):
                 updated = True
     if paths and not updated:
-        errors.append("Include a substantive guidance update in AGENTS.md or SKILLS.md.")
+        errors.append(
+            "Include a substantive guidance update in AGENTS.md or SKILLS.md."
+        )
     return errors
 
 
