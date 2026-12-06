@@ -91,7 +91,7 @@ against the changed behavior. Use --format json for automation. Exit
 codes are 0 for success, 1 for a policy finding and 2 for an input or
 Git error.
 
-Keep the .sh suffix on shell scripts in the source tree. When renaming one,
+Use .sh for POSIX shell scripts and .ksh for Korn shell scripts. When renaming one,
 check Cabal source lists, workflow commands and installation examples. Install
 the OpenBSD service script as /etc/rc.d/ianus so rcctl uses the service name.
 
@@ -102,3 +102,7 @@ versions after setting the runner path, before preparing dependencies.
 
 Review each distribution job independently. Keep fail-fast disabled so a
 missing package on one image leaves the other build results observable.
+
+Keep OpenBSD rc.d checks scoped to ksh. On Linux, ShellCheck cannot
+inspect the target's rc.subr. Annotate its external configuration
+variables at their assignments so unused local variables still surface.

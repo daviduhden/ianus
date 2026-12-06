@@ -233,7 +233,7 @@ restart to reconcile the configured profile automatically, or run
 The Haskell core uses POSIX locks, signals, Unix sockets and filesystem modes.
 The rc.d script requires a dedicated _ianus account and group, private state,
 a trusted credentials directory and a readable private db-key. Install
-contrib/openbsd/ianus.sh as /etc/rc.d/ianus and adjust paths. Use /var/run/ianus
+contrib/openbsd/ianus.ksh as /etc/rc.d/ianus and adjust paths. Use /var/run/ianus
 for runtime state and set storage.directory to /var/db/ianus. Create the state
 directory with owner _ianus and mode 0700 before first startup. The rc.d
 script passes CREDENTIALS_DIRECTORY in the service user's login environment.

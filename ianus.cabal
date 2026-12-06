@@ -29,7 +29,7 @@ extra-source-files:
   scripts/install.sh scripts/uninstall.sh scripts/prepare-sources.sh
   contrib/systemd/ianus.service contrib/systemd/tor-only.conf contrib/sysusers.d/ianus.conf
   contrib/apparmor/usr.local.bin.ianus contrib/nftables/ianus-tor.nft
-  contrib/openbsd/ianus.sh
+  contrib/openbsd/ianus.ksh
   contrib/README.md contrib/config/dual-via-tor.toml
 
 common settings
