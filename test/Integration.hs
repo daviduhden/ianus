@@ -29,11 +29,11 @@ import System.Posix.Temp (mkdtemp)
 -- or reuse the configured storage directory for a test.
 main :: IO ()
 main = do
-  -- This fixture constructs controllers directly, bypassing daemon startup.
-  void $ setFileCreationMask 0o077
-  path <- lookupEnv "IANUS_TEST_CONFIG" >>= maybe (fail "Set IANUS_TEST_CONFIG to a private relay fixture.") pure
-  config <- loadConfig path >>= either fail pure
-  unless (integrationSafe config) $ fail "Integration tests require strict, direct, numeric loopback relays."
-  unless (cfgGroupId config == Nothing && length (cfgSmp config) == 1 && length (cfgXftp config) == 1) $
-    fail "Use one SMP and one XFTP server and leave group.id unset; the test provisions its own group."
-  withPrivateOutput $ \_ -> bracket (mkdtemp "/tmp/ianus-integration-XXXXXX") removeDirectoryRecursive (runGatewayTests (config {cfgGroupEnabled = False}))
+    -- This fixture constructs controllers directly, bypassing daemon startup.
+    void $ setFileCreationMask 0o077
+    path <- lookupEnv "IANUS_TEST_CONFIG" >>= maybe (fail "Set IANUS_TEST_CONFIG to a private relay fixture.") pure
+    config <- loadConfig path >>= either fail pure
+    unless (integrationSafe config) $ fail "Integration tests require strict, direct, numeric loopback relays."
+    unless (cfgGroupId config == Nothing && length (cfgSmp config) == 1 && length (cfgXftp config) == 1) $
+        fail "Use one SMP and one XFTP server and leave group.id unset; the test provisions its own group."
+    withPrivateOutput $ \_ -> bracket (mkdtemp "/tmp/ianus-integration-XXXXXX") removeDirectoryRecursive (runGatewayTests (config{cfgGroupEnabled = False}))

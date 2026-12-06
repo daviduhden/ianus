@@ -14,6 +14,7 @@
 -- If not, see <https://www.gnu.org/licenses/>.
 {-# LANGUAGE CApiFFI #-}
 {-# LANGUAGE CPP #-}
+
 module Ianus.CredentialFile (credentialAccessOK, matchesServiceReadACL) where
 
 import Data.Bits ((.&.))
@@ -32,11 +33,12 @@ import System.Posix.Types (CSsize (..))
 
 credentialAccessOK :: Fd -> FileStatus -> UserID -> IO Bool
 credentialAccessOK fd st uid
-  | not (isRegularFile st) || fileOwner st `notElem` [0, uid] = pure False
-  | mode .&. 0o077 == 0 = pure True
-  | fileOwner st == 0 && uid /= 0 && mode .&. 0o7777 == 0o440 = hasServiceReadACL fd uid
-  | otherwise = pure False
-  where mode = fileMode st
+    | not (isRegularFile st) || fileOwner st `notElem` [0, uid] = pure False
+    | mode .&. 0o077 == 0 = pure True
+    | fileOwner st == 0 && uid /= 0 && mode .&. 0o7777 == 0o440 = hasServiceReadACL fd uid
+    | otherwise = pure False
+  where
+    mode = fileMode st
 
 -- Linux UAPI posix_acl_xattr_header and posix_acl_xattr_entry. Match the
 -- exact canonical ACL systemd derives from 0400 plus ACL_READ for the user.
@@ -45,13 +47,15 @@ matchesServiceReadACL :: UserID -> B.ByteString -> Bool
 matchesServiceReadACL uid bytes = uid /= 0 && bytes == expected
   where
     entry tag perms who = Builder.word16LE tag <> Builder.word16LE perms <> Builder.word32LE who
-    expected = L.toStrict $ Builder.toLazyByteString $
-      Builder.word32LE 2
-      <> entry 0x01 4 maxBound            -- owner: read
-      <> entry 0x02 4 (fromIntegral uid)  -- named service user: read
-      <> entry 0x04 0 maxBound            -- owning group: none
-      <> entry 0x10 4 maxBound            -- effective mask: read
-      <> entry 0x20 0 maxBound            -- other: none
+    expected =
+        L.toStrict
+            $ Builder.toLazyByteString
+            $ Builder.word32LE 2
+                <> entry 0x01 4 maxBound -- owner: read
+                <> entry 0x02 4 (fromIntegral uid) -- named service user: read
+                <> entry 0x04 0 maxBound -- owning group: none
+                <> entry 0x10 4 maxBound -- effective mask: read
+                <> entry 0x20 0 maxBound -- other: none
 
 hasServiceReadACL :: Fd -> UserID -> IO Bool
 #ifdef linux_HOST_OS

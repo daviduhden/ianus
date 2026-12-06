@@ -28,12 +28,12 @@ newLimiter limit = Limiter limit <$> newMVar Seq.empty
 -- The queue holds the times of permitted attempts in the last minute.
 advance :: Int -> Word64 -> Seq Word64 -> (Seq Word64, Bool)
 advance limit now entries
-  | Seq.length active >= limit = (active, False)
-  | otherwise = (active |> now, True)
+    | Seq.length active >= limit = (active, False)
+    | otherwise = (active |> now, True)
   where
     active = Seq.dropWhileL (\stamp -> now - stamp >= 60000000000) entries
 
 admit :: Limiter -> IO Bool
 admit (Limiter limit entries) = modifyMVar entries $ \previous -> do
-  now <- getMonotonicTimeNSec
-  pure $! advance limit now previous
+    now <- getMonotonicTimeNSec
+    pure $! advance limit now previous

@@ -18,11 +18,23 @@
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedStrings #-}
 
-module Ianus.Group
-  ( withGroupLinks, withGroupLinksOn, groupInvitationLink, groupInvitationLinkFor, listInvitationGroups
-  , groupStatus, pendingGroups, acceptGroup, rejectGroup, leaveGroup, reconcileGroup, joinInvitedGroups
-  , validGroupURI, managedGroup, recordRestoredLinks
-  ) where
+module Ianus.Group (
+    withGroupLinks,
+    withGroupLinksOn,
+    groupInvitationLink,
+    groupInvitationLinkFor,
+    listInvitationGroups,
+    groupStatus,
+    pendingGroups,
+    acceptGroup,
+    rejectGroup,
+    leaveGroup,
+    reconcileGroup,
+    joinInvitedGroups,
+    validGroupURI,
+    managedGroup,
+    recordRestoredLinks,
+) where
 
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (link, withAsync)
@@ -34,16 +46,16 @@ import Data.Text (Text)
 import Data.Text.Encoding (decodeUtf8')
 import Database.SQLite.Simple (Only (..), Query)
 import Ianus.Config
-import Ianus.Contact (Gateway, gatewayPrefix, gatewayGroupLimiter, withGatewayController)
+import Ianus.Contact (Gateway, gatewayGroupLimiter, gatewayPrefix, withGatewayController)
 import Ianus.GroupQueues (QueuePolicy (..), knownGroupQueues)
 import Ianus.RateLimit (admit)
 import Ianus.Security (reject)
-import Ianus.Storage (groupLinkAttempted, recordGroupLinkAttempt)
 import Ianus.Simplex.Command (sendChatCmd)
+import Ianus.Storage (groupLinkAttempted, recordGroupLinkAttempt)
 import Simplex.Chat.Controller (ChatCommand (APICreateGroupLink, APIDeleteChat, APIGetGroupLink, APIGroupInfo, APIJoinGroup, APILeaveGroup), ChatController (chatStore, currentUser), ChatDeleteMode (CDMFull), ChatError (ChatErrorStore), ChatResponse (CRGroupDeletedUser, CRGroupInfo, CRGroupLink, CRLeftMemberUser, CRUserAcceptedGroupSent))
 import Simplex.Chat.Messages (ChatRef (ChatRef), ChatType (CTGroup))
 import Simplex.Chat.Store (StoreError (SEGroupLinkNotFound, SEGroupNotFound), withTransaction)
-import Simplex.Chat.Types (BoolDef (BoolDef), ConnReqContact, ConnReqInvitation, CReqClientData (CRDataGroup), GroupInfo (GroupInfo, businessChat, groupId, membership, useRelays), GroupLink (GroupLink, acceptMemberRole, connLinkContact, groupLinkId, userContactLinkId), GroupLinkId (GroupLinkId), GroupMember (GroupMember, memberRole, memberStatus), GroupMemberStatus (..), MsgFilter (MFNone), User (User, userId))
+import Simplex.Chat.Types (BoolDef (BoolDef), CReqClientData (CRDataGroup), ConnReqContact, ConnReqInvitation, GroupInfo (GroupInfo, businessChat, groupId, membership, useRelays), GroupLink (GroupLink, acceptMemberRole, connLinkContact, groupLinkId, userContactLinkId), GroupLinkId (GroupLinkId), GroupMember (GroupMember, memberRole, memberStatus), GroupMemberStatus (..), MsgFilter (MFNone), User (User, userId))
 import Simplex.Chat.Types.Shared (GroupMemberRole (GRAdmin, GRMember, GRObserver, GROwner))
 import Simplex.Messaging.Agent.Protocol (ConnReqUriData (crClientData, crSmpQueues), ConnectionRequestUri (CRContactUri, CRInvitationUri), CreatedConnLink (CCLink), SMPQueue (qServer), simplexConnReqUri)
 import Simplex.Messaging.Agent.Store.Common (DBStore)
@@ -53,17 +65,21 @@ import Simplex.Messaging.Util (decodeJSON)
 import System.Timeout (timeout)
 
 managedGroup :: Config -> GroupInfo -> Bool
-managedGroup cfg GroupInfo {groupId, businessChat, useRelays = BoolDef relayed, membership = GroupMember {memberRole, memberStatus}} =
-  cfgGroupEnabled cfg && maybe True (== groupId) (cfgGroupId cfg) &&
-  businessChat == Nothing && not relayed && memberRole `elem` [GRAdmin, GROwner] &&
-  memberStatus `elem` [GSMemConnected, GSMemComplete, GSMemCreator]
+managedGroup cfg GroupInfo{groupId, businessChat, useRelays = BoolDef relayed, membership = GroupMember{memberRole, memberStatus}} =
+    cfgGroupEnabled cfg
+        && maybe True (== groupId) (cfgGroupId cfg)
+        && businessChat == Nothing
+        && not relayed
+        && memberRole `elem` [GRAdmin, GROwner]
+        && memberStatus `elem` [GSMemConnected, GSMemComplete, GSMemCreator]
 
 validGroupURI :: Config -> GroupLinkId -> ConnReqContact -> Bool
 validGroupURI cfg token@(GroupLinkId raw) (CRContactUri details _) =
-  B.length raw == 16 && all (invitationServerAllowed cfg . qServer) (crSmpQueues details) &&
-    case crClientData details >>= decodeJSON of
-      Just (CRDataGroup actual) -> actual == token
-      Nothing -> False
+    B.length raw == 16
+        && all (invitationServerAllowed cfg . qServer) (crSmpQueues details)
+        && case crClientData details >>= decodeJSON of
+            Just (CRDataGroup actual) -> actual == token
+            Nothing -> False
 
 groupUnavailable :: IO a
 groupUnavailable = reject "The configured group invitation is unavailable or violates relay policy."
@@ -75,32 +91,45 @@ requireEnabled cfg = unless (cfgGroupEnabled cfg) $ reject "Group invitation mod
 -- scopes discovery to the active user and returns no names or invitation data.
 eligibleIds :: Config -> ChatController -> Bool -> Int64 -> Int -> IO [Int64]
 eligibleIds cfg cc missingOnly cursor pageSize = do
-  requireEnabled cfg
-  User {userId} <- readTVarIO (currentUser cc) >>= maybe groupUnavailable pure
-  let selected = cfgGroupId cfg
-      missing :: Query
-      missing = if missingOnly then
-        " AND NOT EXISTS (SELECT 1 FROM user_contact_links l WHERE l.user_id=g.user_id AND l.group_id=g.group_id)" else ""
-  map (\(Only gid) -> gid) <$> withTransaction (chatStore cc) (\db -> DB.query db
-    ("SELECT g.group_id FROM groups g WHERE g.user_id=? AND g.group_id>? AND (? IS NULL OR g.group_id=?) \
-     \ AND g.use_relays=0 AND g.business_chat IS NULL AND EXISTS (SELECT 1 FROM group_members m \
-     \ WHERE m.user_id=g.user_id AND m.group_id=g.group_id AND m.member_category='user' \
-     \ AND m.member_role IN ('admin','owner') AND m.member_status IN ('connected','complete','creator'))"
-      <> missing <> " ORDER BY g.group_id LIMIT ?") (userId, cursor, selected, selected, pageSize))
+    requireEnabled cfg
+    User{userId} <- readTVarIO (currentUser cc) >>= maybe groupUnavailable pure
+    let selected = cfgGroupId cfg
+        missing :: Query
+        missing =
+            if missingOnly
+                then
+                    " AND NOT EXISTS (SELECT 1 FROM user_contact_links l WHERE l.user_id=g.user_id AND l.group_id=g.group_id)"
+                else ""
+    map (\(Only gid) -> gid)
+        <$> withTransaction
+            (chatStore cc)
+            ( \db ->
+                DB.query
+                    db
+                    ( "SELECT g.group_id FROM groups g WHERE g.user_id=? AND g.group_id>? AND (? IS NULL OR g.group_id=?) \
+                      \ AND g.use_relays=0 AND g.business_chat IS NULL AND EXISTS (SELECT 1 FROM group_members m \
+                      \ WHERE m.user_id=g.user_id AND m.group_id=g.group_id AND m.member_category='user' \
+                      \ AND m.member_role IN ('admin','owner') AND m.member_status IN ('connected','complete','creator'))"
+                        <> missing
+                        <> " ORDER BY g.group_id LIMIT ?"
+                    )
+                    (userId, cursor, selected, selected, pageSize)
+            )
 
 listInvitationGroups :: Gateway -> Int64 -> IO [Int64]
 listInvitationGroups gw cursor = withGatewayController gw $ \cfg cc -> eligibleIds cfg cc False cursor 256
 
 groupInvitationLink :: Gateway -> IO Text
 groupInvitationLink gw = withGatewayController gw $ \cfg cc -> do
-  requireEnabled cfg
-  gid <- case cfgGroupId cfg of
-    Just selected -> pure selected
-    Nothing -> eligibleIds cfg cc False 0 2 >>= \case
-      [one] -> pure one
-      [] -> groupUnavailable
-      _ -> reject "Multiple eligible groups. Use 'ianus group link ID'."
-  readLink gw cfg cc gid
+    requireEnabled cfg
+    gid <- case cfgGroupId cfg of
+        Just selected -> pure selected
+        Nothing ->
+            eligibleIds cfg cc False 0 2 >>= \case
+                [one] -> pure one
+                [] -> groupUnavailable
+                _ -> reject "Multiple eligible groups. Use 'ianus group link ID'."
+    readLink gw cfg cc gid
 
 groupInvitationLinkFor :: Gateway -> Int64 -> IO Text
 groupInvitationLinkFor gw gid = withGatewayController gw $ \cfg cc -> readLink gw cfg cc gid
@@ -108,110 +137,137 @@ groupInvitationLinkFor gw gid = withGatewayController gw $ \cfg cc -> readLink g
 -- Each value is an observation of the official store, scoped to this identity.
 -- Link material is present only in the exportable state and is never rendered
 -- by administrative status or used as a durable cache.
-data GroupState = Invited | InvitationRejected | Joining | OrdinaryMember
-  | LinkMissing | LinkMissingAfterIssue | LinkReady Text | LocalConnectionMissing | Removed | LeftGroup
-  | DeletedGroup | UnsupportedGroup | PolicyViolation | StateUnknown | GroupAbsent
+data GroupState
+    = Invited
+    | InvitationRejected
+    | Joining
+    | OrdinaryMember
+    | LinkMissing
+    | LinkMissingAfterIssue
+    | LinkReady Text
+    | LocalConnectionMissing
+    | Removed
+    | LeftGroup
+    | DeletedGroup
+    | UnsupportedGroup
+    | PolicyViolation
+    | StateUnknown
+    | GroupAbsent
 
 stateName :: GroupState -> Text
 stateName = \case
-  Invited -> "invited"
-  InvitationRejected -> "invitation-rejected"
-  Joining -> "joining"
-  OrdinaryMember -> "member"
-  LinkMissing -> "link-missing"
-  LinkMissingAfterIssue -> "link-missing-after-issue"
-  LinkReady _ -> "link-available"
-  LocalConnectionMissing -> "link-unavailable"
-  Removed -> "removed"
-  LeftGroup -> "left"
-  DeletedGroup -> "deleted"
-  UnsupportedGroup -> "unsupported-group"
-  PolicyViolation -> "policy-violation"
-  StateUnknown -> "unknown"
-  GroupAbsent -> "absent"
+    Invited -> "invited"
+    InvitationRejected -> "invitation-rejected"
+    Joining -> "joining"
+    OrdinaryMember -> "member"
+    LinkMissing -> "link-missing"
+    LinkMissingAfterIssue -> "link-missing-after-issue"
+    LinkReady _ -> "link-available"
+    LocalConnectionMissing -> "link-unavailable"
+    Removed -> "removed"
+    LeftGroup -> "left"
+    DeletedGroup -> "deleted"
+    UnsupportedGroup -> "unsupported-group"
+    PolicyViolation -> "policy-violation"
+    StateUnknown -> "unknown"
+    GroupAbsent -> "absent"
 
 withScope :: Config -> ChatController -> Int64 -> IO Int64
 withScope cfg cc gid = do
-  requireEnabled cfg
-  unless (gid > 0 && maybe True (== gid) (cfgGroupId cfg)) groupUnavailable
-  User {userId} <- readTVarIO (currentUser cc) >>= maybe groupUnavailable pure
-  pure userId
+    requireEnabled cfg
+    unless (gid > 0 && maybe True (== gid) (cfgGroupId cfg)) groupUnavailable
+    User{userId} <- readTVarIO (currentUser cc) >>= maybe groupUnavailable pure
+    pure userId
 
 groupStatus :: Gateway -> Int64 -> IO Text
 groupStatus gw gid = withGatewayController gw $ \cfg cc -> stateName <$> inspectGroup gw cfg cc gid
 
 inspectGroup :: Gateway -> Config -> ChatController -> Int64 -> IO GroupState
 inspectGroup gw cfg cc gid = do
-  uid <- withScope cfg cc gid
-  sendChatCmd cc (APIGroupInfo gid) >>= \case
-    Left (ChatErrorStore (SEGroupNotFound missing)) | missing == gid -> pure GroupAbsent
-    Right (CRGroupInfo User {userId} info@GroupInfo {groupId, businessChat, useRelays = BoolDef relayed, membership = GroupMember {memberStatus}})
-      | uid == userId && gid == groupId ->
-          if relayed || businessChat /= Nothing then pure UnsupportedGroup else case memberStatus of
-            GSMemInvited -> invitationPermitted cfg cc uid gid >>= \ok -> pure $ if ok then Invited else PolicyViolation
-            GSMemRejected -> pure InvitationRejected
-            GSMemLeft -> pure LeftGroup
-            GSMemRemoved -> pure Removed
-            GSMemGroupDeleted -> pure DeletedGroup
-            GSMemUnknown -> pure StateUnknown
-            _ | managedGroup cfg info -> knownGroupQueues cfg cc gid >>= \case
-                  QueuesAllowed -> inspectLink cfg cc uid gid >>= \case
-                    LinkMissing -> do
-                      attempted <- groupLinkAttempted (gatewayPrefix gw) gid
-                      pure $ if attempted then LinkMissingAfterIssue else LinkMissing
-                    state -> pure state
-                  QueuesUnauthorized -> pure PolicyViolation
-                  QueuesUnknown -> pure StateUnknown
-              | memberStatus `elem` [GSMemConnected, GSMemComplete, GSMemCreator] -> pure OrdinaryMember
-              | otherwise -> pure Joining
-    _ -> pure StateUnknown
+    uid <- withScope cfg cc gid
+    sendChatCmd cc (APIGroupInfo gid) >>= \case
+        Left (ChatErrorStore (SEGroupNotFound missing)) | missing == gid -> pure GroupAbsent
+        Right (CRGroupInfo User{userId} info@GroupInfo{groupId, businessChat, useRelays = BoolDef relayed, membership = GroupMember{memberStatus}})
+            | uid == userId && gid == groupId ->
+                if relayed || businessChat /= Nothing
+                    then pure UnsupportedGroup
+                    else case memberStatus of
+                        GSMemInvited -> invitationPermitted cfg cc uid gid >>= \ok -> pure $ if ok then Invited else PolicyViolation
+                        GSMemRejected -> pure InvitationRejected
+                        GSMemLeft -> pure LeftGroup
+                        GSMemRemoved -> pure Removed
+                        GSMemGroupDeleted -> pure DeletedGroup
+                        GSMemUnknown -> pure StateUnknown
+                        _
+                            | managedGroup cfg info ->
+                                knownGroupQueues cfg cc gid >>= \case
+                                    QueuesAllowed ->
+                                        inspectLink cfg cc uid gid >>= \case
+                                            LinkMissing -> do
+                                                attempted <- groupLinkAttempted (gatewayPrefix gw) gid
+                                                pure $ if attempted then LinkMissingAfterIssue else LinkMissing
+                                            state -> pure state
+                                    QueuesUnauthorized -> pure PolicyViolation
+                                    QueuesUnknown -> pure StateUnknown
+                            | memberStatus `elem` [GSMemConnected, GSMemComplete, GSMemCreator] -> pure OrdinaryMember
+                            | otherwise -> pure Joining
+        _ -> pure StateUnknown
 
 readLink :: Gateway -> Config -> ChatController -> Int64 -> IO Text
-readLink gw cfg cc gid = inspectGroup gw cfg cc gid >>= \case
-  LinkReady uri -> pure uri
-  _ -> groupUnavailable
+readLink gw cfg cc gid =
+    inspectGroup gw cfg cc gid >>= \case
+        LinkReady uri -> pure uri
+        _ -> groupUnavailable
 
 inspectLink :: Config -> ChatController -> Int64 -> Int64 -> IO GroupState
-inspectLink cfg cc uid gid = sendChatCmd cc (APIGetGroupLink gid) >>= \case
-  Left (ChatErrorStore (SEGroupLinkNotFound info@GroupInfo {groupId}))
-    | gid == groupId && managedGroup cfg info -> pure LinkMissing
-  Right (CRGroupLink User {userId} info linkInfo@GroupLink {userContactLinkId, groupLinkId, connLinkContact = CCLink storedUri _})
-    | userId == uid -> case nativeLink cfg gid info linkInfo of
-        Nothing -> pure PolicyViolation
-        Just uri -> do
-          -- A subscriber can update roles and links outside the Ianus mutex.
-          -- Recheck effective role and the exact local URI together before export.
-          rows <- withTransaction (chatStore cc) $ \db -> DB.query db
-            "SELECT 1 FROM user_contact_links l JOIN connections c ON c.user_id=l.user_id \
-            \ AND c.user_contact_link_id=l.user_contact_link_id AND c.conn_type='user_contact' \
-            \ JOIN group_members m ON m.group_id=l.group_id AND m.user_id=l.user_id \
-            \ WHERE l.user_id=? AND l.group_id=? AND l.user_contact_link_id=? AND l.group_link_id=? \
-            \ AND l.conn_req_contact=? AND m.member_category='user' AND m.member_role IN ('admin','owner') \
-            \ AND m.member_status IN ('connected','complete','creator') LIMIT 1"
-            (uid, gid, userContactLinkId, groupLinkId, storedUri) :: IO [Only Int]
-          pure $ if null rows then LocalConnectionMissing else LinkReady uri
-  _ -> pure StateUnknown
+inspectLink cfg cc uid gid =
+    sendChatCmd cc (APIGetGroupLink gid) >>= \case
+        Left (ChatErrorStore (SEGroupLinkNotFound info@GroupInfo{groupId}))
+            | gid == groupId && managedGroup cfg info -> pure LinkMissing
+        Right (CRGroupLink User{userId} info linkInfo@GroupLink{userContactLinkId, groupLinkId, connLinkContact = CCLink storedUri _})
+            | userId == uid -> case nativeLink cfg gid info linkInfo of
+                Nothing -> pure PolicyViolation
+                Just uri -> do
+                    -- A subscriber can update roles and links outside the Ianus mutex.
+                    -- Recheck effective role and the exact local URI together before export.
+                    rows <- withTransaction (chatStore cc) $ \db ->
+                        DB.query
+                            db
+                            "SELECT 1 FROM user_contact_links l JOIN connections c ON c.user_id=l.user_id \
+                            \ AND c.user_contact_link_id=l.user_contact_link_id AND c.conn_type='user_contact' \
+                            \ JOIN group_members m ON m.group_id=l.group_id AND m.user_id=l.user_id \
+                            \ WHERE l.user_id=? AND l.group_id=? AND l.user_contact_link_id=? AND l.group_link_id=? \
+                            \ AND l.conn_req_contact=? AND m.member_category='user' AND m.member_role IN ('admin','owner') \
+                            \ AND m.member_status IN ('connected','complete','creator') LIMIT 1"
+                            (uid, gid, userContactLinkId, groupLinkId, storedUri) ::
+                            IO [Only Int]
+                    pure $ if null rows then LocalConnectionMissing else LinkReady uri
+        _ -> pure StateUnknown
 
 nativeLink :: Config -> Int64 -> GroupInfo -> GroupLink -> Maybe Text
-nativeLink cfg gid info@GroupInfo {groupId} GroupLink {connLinkContact = CCLink uri _, groupLinkId, acceptMemberRole}
-  | gid == groupId && managedGroup cfg info && acceptMemberRole `elem` [GRMember, GRObserver] &&
-      validGroupURI cfg groupLinkId uri = either (const Nothing) Just (decodeUtf8' $ strEncode $ simplexConnReqUri uri)
-  | otherwise = Nothing
+nativeLink cfg gid info@GroupInfo{groupId} GroupLink{connLinkContact = CCLink uri _, groupLinkId, acceptMemberRole}
+    | gid == groupId
+        && managedGroup cfg info
+        && acceptMemberRole `elem` [GRMember, GRObserver]
+        && validGroupURI cfg groupLinkId uri =
+        either (const Nothing) Just (decodeUtf8' $ strEncode $ simplexConnReqUri uri)
+    | otherwise = Nothing
 
 -- Only a typed, group-scoped missing-link response authorizes creation. An
 -- uncertain result is reconciled from the store on a later pass. A link
 -- already on disk (including one outside policy) is never rotated here.
 ensureMissing :: Gateway -> Config -> ChatController -> Int64 -> Bool -> IO ()
-ensureMissing gw cfg cc gid confirmed = inspectGroup gw cfg cc gid >>= \case
-  LinkMissing -> issue
-  LinkMissingAfterIssue | confirmed -> issue
-  _ -> pure ()
+ensureMissing gw cfg cc gid confirmed =
+    inspectGroup gw cfg cc gid >>= \case
+        LinkMissing -> issue
+        LinkMissingAfterIssue | confirmed -> issue
+        _ -> pure ()
   where
     -- The agent creates its connection before the chat store records the
     -- link. A durable intent prevents automatic retries after that window.
     issue = do
-      recordGroupLinkAttempt (gatewayPrefix gw) gid
-      void $ timeout 60000000 $ sendChatCmd cc (APICreateGroupLink gid GRMember)
+        recordGroupLinkAttempt (gatewayPrefix gw) gid
+        void $ timeout 60000000 $ sendChatCmd cc (APICreateGroupLink gid GRMember)
 
 -- Imported links also need evidence of prior issuance. Capture the official
 -- rows before the controller resumes subscriptions; no link bytes leave it.
@@ -220,140 +276,175 @@ recordRestoredLinks cfg prefix store uid = page 0
   where
     selected = cfgGroupId cfg
     page cursor = do
-      rows <- withTransaction store $ \db -> DB.query db
-        "SELECT DISTINCT group_id FROM user_contact_links WHERE user_id=? AND group_id>? \
-        \ AND (? IS NULL OR group_id=?) ORDER BY group_id LIMIT 128" (uid, cursor, selected, selected) :: IO [Only Int64]
-      mapM_ (\(Only gid) -> do
-        observed <- groupLinkAttempted prefix gid
-        unless observed $ recordGroupLinkAttempt prefix gid) rows
-      case reverse rows of
-        Only next:_ | length rows == 128 -> page next
-        _ -> pure ()
+        rows <- withTransaction store $ \db ->
+            DB.query
+                db
+                "SELECT DISTINCT group_id FROM user_contact_links WHERE user_id=? AND group_id>? \
+                \ AND (? IS NULL OR group_id=?) ORDER BY group_id LIMIT 128"
+                (uid, cursor, selected, selected) ::
+                IO [Only Int64]
+        mapM_
+            ( \(Only gid) -> do
+                observed <- groupLinkAttempted prefix gid
+                unless observed $ recordGroupLinkAttempt prefix gid
+            )
+            rows
+        case reverse rows of
+            Only next : _ | length rows == 128 -> page next
+            _ -> pure ()
 
 reconcileGroup :: Gateway -> Int64 -> IO Text
 reconcileGroup gw gid = withGatewayController gw $ \cfg cc -> do
-  ensureMissing gw cfg cc gid True
-  stateName <$> inspectGroup gw cfg cc gid
+    ensureMissing gw cfg cc gid True
+    stateName <$> inspectGroup gw cfg cc gid
 
 -- An incoming group invitation can be declined in the official client by
 -- deleting its unjoined local group chat. Never issue that command for a
 -- joined group: an owner's deletion can send a group-wide deletion notice.
 rejectGroup :: Gateway -> Int64 -> IO Text
 rejectGroup gw gid = withGatewayController gw $ \cfg cc -> do
-  uid <- withScope cfg cc gid
-  sendChatCmd cc (APIGroupInfo gid) >>= \case
-    Right (CRGroupInfo User {userId} GroupInfo {groupId, membership = GroupMember {memberStatus = GSMemInvited, memberRole}})
-      | memberRole /= GROwner && uid == userId && gid == groupId ->
-          sendChatCmd cc (APIDeleteChat (ChatRef CTGroup gid Nothing) (CDMFull False)) >>= \case
-            Right (CRGroupDeletedUser User {userId = owner} GroupInfo {groupId = deleted} _ True)
-              | uid == owner && gid == deleted -> pure "rejected"
-            _ -> groupUnavailable
-    _ -> groupUnavailable
+    uid <- withScope cfg cc gid
+    sendChatCmd cc (APIGroupInfo gid) >>= \case
+        Right (CRGroupInfo User{userId} GroupInfo{groupId, membership = GroupMember{memberStatus = GSMemInvited, memberRole}})
+            | memberRole /= GROwner && uid == userId && gid == groupId ->
+                sendChatCmd cc (APIDeleteChat (ChatRef CTGroup gid Nothing) (CDMFull False)) >>= \case
+                    Right (CRGroupDeletedUser User{userId = owner} GroupInfo{groupId = deleted} _ True)
+                        | uid == owner && gid == deleted -> pure "rejected"
+                    _ -> groupUnavailable
+        _ -> groupUnavailable
 
 leaveGroup :: Gateway -> Int64 -> IO Text
 leaveGroup gw gid = withGatewayController gw $ \cfg cc -> do
-  uid <- withScope cfg cc gid
-  sendChatCmd cc (APIGroupInfo gid) >>= \case
-    Right (CRGroupInfo User {userId} GroupInfo {groupId, businessChat = Nothing, useRelays = BoolDef False, membership = GroupMember {memberStatus}})
-      | uid == userId && gid == groupId && memberStatus `elem` [GSMemConnected, GSMemComplete, GSMemCreator] ->
-          sendChatCmd cc (APILeaveGroup gid) >>= \case
-            Right (CRLeftMemberUser User {userId = owner} GroupInfo {groupId = left, membership = GroupMember {memberStatus = GSMemLeft}})
-              | uid == owner && gid == left -> pure "left"
-            _ -> groupUnavailable
-    _ -> groupUnavailable
+    uid <- withScope cfg cc gid
+    sendChatCmd cc (APIGroupInfo gid) >>= \case
+        Right (CRGroupInfo User{userId} GroupInfo{groupId, businessChat = Nothing, useRelays = BoolDef False, membership = GroupMember{memberStatus}})
+            | uid == userId && gid == groupId && memberStatus `elem` [GSMemConnected, GSMemComplete, GSMemCreator] ->
+                sendChatCmd cc (APILeaveGroup gid) >>= \case
+                    Right (CRLeftMemberUser User{userId = owner} GroupInfo{groupId = left, membership = GroupMember{memberStatus = GSMemLeft}})
+                        | uid == owner && gid == left -> pure "left"
+                    _ -> groupUnavailable
+        _ -> groupUnavailable
 
 pendingIds :: Config -> ChatController -> Int64 -> Int -> IO [Int64]
 pendingIds cfg cc cursor pageSize = do
-  requireEnabled cfg
-  User {userId} <- readTVarIO (currentUser cc) >>= maybe groupUnavailable pure
-  let selected = cfgGroupId cfg
-  map (\(Only gid) -> gid) <$> withTransaction (chatStore cc) (\db -> DB.query db
-    "SELECT g.group_id FROM groups g JOIN group_members m ON m.group_id=g.group_id AND m.user_id=g.user_id \
-    \ WHERE g.user_id=? AND g.group_id>? AND (? IS NULL OR g.group_id=?) AND m.member_category='user' \
-    \ AND m.member_status='invited' ORDER BY g.group_id LIMIT ?" (userId, cursor, selected, selected, pageSize))
+    requireEnabled cfg
+    User{userId} <- readTVarIO (currentUser cc) >>= maybe groupUnavailable pure
+    let selected = cfgGroupId cfg
+    map (\(Only gid) -> gid)
+        <$> withTransaction
+            (chatStore cc)
+            ( \db ->
+                DB.query
+                    db
+                    "SELECT g.group_id FROM groups g JOIN group_members m ON m.group_id=g.group_id AND m.user_id=g.user_id \
+                    \ WHERE g.user_id=? AND g.group_id>? AND (? IS NULL OR g.group_id=?) AND m.member_category='user' \
+                    \ AND m.member_status='invited' ORDER BY g.group_id LIMIT ?"
+                    (userId, cursor, selected, selected, pageSize)
+            )
 
 pendingGroups :: Gateway -> Int64 -> IO [Int64]
 pendingGroups gw cursor = withGatewayController gw $ \cfg cc -> pendingIds cfg cc cursor 256
 
 invitationPermitted :: Config -> ChatController -> Int64 -> Int64 -> IO Bool
 invitationPermitted cfg cc uid gid = do
-  rows <- withTransaction (chatStore cc) $ \db -> DB.query db
-    "SELECT CAST(inv_queue_info AS BLOB) FROM groups WHERE user_id=? AND group_id=? \
-    \ AND use_relays=0 AND business_chat IS NULL AND length(inv_queue_info) BETWEEN 1 AND 65536"
-    (uid, gid) :: IO [Only B.ByteString]
-  pure $ case rows of
-    [Only encoded] -> case strDecode encoded :: Either String ConnReqInvitation of
-      Right (CRInvitationUri details _) -> all (configuredSmpServer cfg . qServer) (crSmpQueues details)
-      Left _ -> False
-    _ -> False
+    rows <- withTransaction (chatStore cc) $ \db ->
+        DB.query
+            db
+            "SELECT CAST(inv_queue_info AS BLOB) FROM groups WHERE user_id=? AND group_id=? \
+            \ AND use_relays=0 AND business_chat IS NULL AND length(inv_queue_info) BETWEEN 1 AND 65536"
+            (uid, gid) ::
+            IO [Only B.ByteString]
+    pure $ case rows of
+        [Only encoded] -> case strDecode encoded :: Either String ConnReqInvitation of
+            Right (CRInvitationUri details _) -> all (configuredSmpServer cfg . qServer) (crSmpQueues details)
+            Left _ -> False
+        _ -> False
 
 -- Manual and automatic joins share authorization, serialization and rate limits.
 tryJoin :: Gateway -> Config -> ChatController -> Int64 -> IO Bool
 tryJoin gw cfg cc gid = do
-  uid <- withScope cfg cc gid
-  inspectGroup gw cfg cc gid >>= \case
-    Invited -> do
-      full <- withTransaction (chatStore cc) $ \db -> DB.query db
-        "SELECT 1 FROM group_members WHERE user_id=? AND member_category='user' \
-        \ AND member_status NOT IN ('invited','rejected','removed','left','deleted') LIMIT 1 OFFSET ?"
-        (uid, cfgMaxGroups cfg - 1) :: IO [Only Int]
-      if not (null full) then pure False else do
-        permit <- admit (gatewayGroupLimiter gw)
-        if not permit then pure False else sendChatCmd cc (APIJoinGroup gid MFNone) >>= \case
-          Right (CRUserAcceptedGroupSent User {userId} GroupInfo {groupId} _) -> pure (uid == userId && gid == groupId)
-          _ -> pure False
-    _ -> pure False
+    uid <- withScope cfg cc gid
+    inspectGroup gw cfg cc gid >>= \case
+        Invited -> do
+            full <- withTransaction (chatStore cc) $ \db ->
+                DB.query
+                    db
+                    "SELECT 1 FROM group_members WHERE user_id=? AND member_category='user' \
+                    \ AND member_status NOT IN ('invited','rejected','removed','left','deleted') LIMIT 1 OFFSET ?"
+                    (uid, cfgMaxGroups cfg - 1) ::
+                    IO [Only Int]
+            if not (null full)
+                then pure False
+                else do
+                    permit <- admit (gatewayGroupLimiter gw)
+                    if not permit
+                        then pure False
+                        else
+                            sendChatCmd cc (APIJoinGroup gid MFNone) >>= \case
+                                Right (CRUserAcceptedGroupSent User{userId} GroupInfo{groupId} _) -> pure (uid == userId && gid == groupId)
+                                _ -> pure False
+        _ -> pure False
 
 acceptGroup :: Gateway -> Int64 -> IO Text
 acceptGroup gw gid = withGatewayController gw $ \cfg cc -> do
-  accepted <- timeout 60000000 $ tryJoin gw cfg cc gid
-  if accepted == Just True then pure "joining" else groupUnavailable
+    accepted <- timeout 60000000 $ tryJoin gw cfg cc gid
+    if accepted == Just True then pure "joining" else groupUnavailable
 
 joinInvitedGroups :: Gateway -> TMVar () -> IO ()
 joinInvitedGroups gw wake = do
-  enabled <- withGatewayController gw $ \cfg _ -> pure (cfgGroupAutoAccept cfg)
-  if enabled then loop 0 else pure ()
+    enabled <- withGatewayController gw $ \cfg _ -> pure (cfgGroupAutoAccept cfg)
+    if enabled then loop 0 else pure ()
   where
     loop cursor = do
-      next <- withGatewayController gw $ \cfg cc -> do
-        -- Upstream records requests before the worker sees them. Excess
-        -- pending entries pause autojoin; operators can still inspect or
-        -- reject them without automatically deleting a group chat.
-        User {userId} <- readTVarIO (currentUser cc) >>= maybe groupUnavailable pure
-        let selected = cfgGroupId cfg
-        backlog <- withTransaction (chatStore cc) $ \db -> DB.query db
-          "SELECT 1 FROM group_members WHERE user_id=? AND (? IS NULL OR group_id=?) \
-          \ AND member_category='user' AND member_status='invited' LIMIT 1 OFFSET ?"
-          (userId, selected, selected, cfgMaxPendingGroupInvitations cfg) :: IO [Only Int]
-        if not (null backlog) then pure 0 else pendingIds cfg cc cursor 1 >>= \case
-          [gid] -> void (timeout 60000000 $ tryJoin gw cfg cc gid) >> pure gid
-          _ -> pure 0
-      if next == 0 then void $ timeout 2000000 (atomically $ takeTMVar wake)
-                   else threadDelay 2000000
-      loop next
+        next <- withGatewayController gw $ \cfg cc -> do
+            -- Upstream records requests before the worker sees them. Excess
+            -- pending entries pause autojoin; operators can still inspect or
+            -- reject them without automatically deleting a group chat.
+            User{userId} <- readTVarIO (currentUser cc) >>= maybe groupUnavailable pure
+            let selected = cfgGroupId cfg
+            backlog <- withTransaction (chatStore cc) $ \db ->
+                DB.query
+                    db
+                    "SELECT 1 FROM group_members WHERE user_id=? AND (? IS NULL OR group_id=?) \
+                    \ AND member_category='user' AND member_status='invited' LIMIT 1 OFFSET ?"
+                    (userId, selected, selected, cfgMaxPendingGroupInvitations cfg) ::
+                    IO [Only Int]
+            if not (null backlog)
+                then pure 0
+                else
+                    pendingIds cfg cc cursor 1 >>= \case
+                        [gid] -> void (timeout 60000000 $ tryJoin gw cfg cc gid) >> pure gid
+                        _ -> pure 0
+        if next == 0
+            then void $ timeout 2000000 (atomically $ takeTMVar wake)
+            else threadDelay 2000000
+        loop next
 
 -- One worker per gateway and at most one network operation at a time.
 -- Releasing the mutex between groups allows administrative reads and contact
 -- admission to progress. A new sweep also discovers promotions after startup.
 withGroupLinks :: Gateway -> IO a -> IO a
 withGroupLinks gw action = do
-  wake <- newEmptyTMVarIO
-  withGroupLinksOn gw wake action
+    wake <- newEmptyTMVarIO
+    withGroupLinksOn gw wake action
 
 withGroupLinksOn :: Gateway -> TMVar () -> IO a -> IO a
 withGroupLinksOn gw wake action = do
-  enabled <- withGatewayController gw $ \cfg _ -> pure (cfgGroupEnabled cfg)
-  if enabled then withAsync (sweep 0) $ \worker -> link worker >> action else action
+    enabled <- withGatewayController gw $ \cfg _ -> pure (cfgGroupEnabled cfg)
+    if enabled then withAsync (sweep 0) $ \worker -> link worker >> action else action
   where
     sweep cursor = do
-      ids <- withGatewayController gw $ \cfg cc -> eligibleIds cfg cc True cursor 32
-      mapM_ (\gid -> do
-        -- Missing rows with prior intent need operator recovery. Avoid an
-        -- agent queue audit on every sweep for each such group.
-        attempted <- groupLinkAttempted (gatewayPrefix gw) gid
-        unless attempted $ do
-          withGatewayController gw $ \cfg cc -> ensureMissing gw cfg cc gid False
-          threadDelay 1000000) ids
-      case reverse ids of
-        next:_ | length ids == 32 -> sweep next
-        _ -> void (timeout 30000000 $ atomically $ takeTMVar wake) >> sweep 0
+        ids <- withGatewayController gw $ \cfg cc -> eligibleIds cfg cc True cursor 32
+        mapM_
+            ( \gid -> do
+                -- Missing rows with prior intent need operator recovery. Avoid an
+                -- agent queue audit on every sweep for each such group.
+                attempted <- groupLinkAttempted (gatewayPrefix gw) gid
+                unless attempted $ do
+                    withGatewayController gw $ \cfg cc -> ensureMissing gw cfg cc gid False
+                    threadDelay 1000000
+            )
+            ids
+        case reverse ids of
+            next : _ | length ids == 32 -> sweep next
+            _ -> void (timeout 30000000 $ atomically $ takeTMVar wake) >> sweep 0

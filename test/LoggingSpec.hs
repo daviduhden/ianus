@@ -23,14 +23,14 @@ import System.Exit (ExitCode (ExitFailure))
 
 loggingTests :: IO ()
 loggingTests = withAsync (pure ()) $ \worker -> do
-  let upstream = toException (userError "private upstream payload")
-      linked = toException (ExceptionInLinkedThread worker upstream)
-      generic = Just "Operation failed. Check service state, paths, permissions and credentials."
-      check label condition = unless condition $ fail label
-  check "redact linked worker failure" (diagnosticFor linked == generic)
-  check "redact synchronous upstream failure" (diagnosticFor upstream == generic)
-  check "preserve administrative diagnostic" $
-    diagnosticFor (toException $ AdminError "Invalid request.") == Just "Invalid request."
-  check "preserve interrupt" (diagnosticFor (toException UserInterrupt) == Nothing)
-  check "preserve cancellation" (diagnosticFor (toException AsyncCancelled) == Nothing)
-  check "preserve exit status" (diagnosticFor (toException $ ExitFailure 1) == Nothing)
+    let upstream = toException (userError "private upstream payload")
+        linked = toException (ExceptionInLinkedThread worker upstream)
+        generic = Just "Operation failed. Check service state, paths, permissions and credentials."
+        check label condition = unless condition $ fail label
+    check "redact linked worker failure" (diagnosticFor linked == generic)
+    check "redact synchronous upstream failure" (diagnosticFor upstream == generic)
+    check "preserve administrative diagnostic" $
+        diagnosticFor (toException $ AdminError "Invalid request.") == Just "Invalid request."
+    check "preserve interrupt" (diagnosticFor (toException UserInterrupt) == Nothing)
+    check "preserve cancellation" (diagnosticFor (toException AsyncCancelled) == Nothing)
+    check "preserve exit status" (diagnosticFor (toException $ ExitFailure 1) == Nothing)

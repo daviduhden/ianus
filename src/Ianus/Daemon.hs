@@ -13,6 +13,7 @@
 -- GNU Affero General Public License along with this program.
 -- If not, see <https://www.gnu.org/licenses/>.
 {-# LANGUAGE OverloadedStrings #-}
+
 module Ianus.Daemon (initialize, runDaemon, runDaemonWithConfig) where
 
 import Control.Concurrent.Async (race_)
@@ -22,9 +23,9 @@ import Control.Monad (void)
 import qualified Data.Text as T
 import Ianus.Config (Config, cfgEncrypted, cfgGroupEnabled, cfgStorageDirectory)
 import Ianus.Control
+import Ianus.Logging
 import qualified Ianus.Profile as P
 import Ianus.Protocol (ProfileField (..), allowedInGroupMode, mutating)
-import Ianus.Logging
 import Ianus.Security
 import Ianus.Simplex
 import Ianus.Storage
@@ -34,101 +35,108 @@ import qualified System.Posix.Signals as Signals
 
 withInstance :: GatewayOperation -> Config -> (Gateway -> IO a) -> IO a
 withInstance operation config action = do
-  -- Set once at process entry, before the upstream controller starts threads.
-  void $ setFileCreationMask 0o077
-  let dir = cfgStorageDirectory config
-  withDirectoryLock dir $ do
-    revoked <- addressRevoked dir
-    key <- credential $ cfgEncrypted config
-    withGatewayOperation operation config (databasePrefix dir) key (not revoked) action
+    -- Set once at process entry, before the upstream controller starts threads.
+    void $ setFileCreationMask 0o077
+    let dir = cfgStorageDirectory config
+    withDirectoryLock dir $ do
+        revoked <- addressRevoked dir
+        key <- credential $ cfgEncrypted config
+        withGatewayOperation operation config (databasePrefix dir) key (not revoked) action
 
 initialize :: Config -> FilePath -> IO ()
 initialize conf runtime = withPrivateOutput $ \_ -> withTermination (reject "Initialization interrupted. Inspect the state before retrying.") $ \_ -> do
-  checkStateLocation runtime (cfgStorageDirectory conf)
-  withInstance InitializeGateway conf (const $ pure ())
+    checkStateLocation runtime (cfgStorageDirectory conf)
+    withInstance InitializeGateway conf (const $ pure ())
 
 runDaemon :: Config -> FilePath -> IO ()
 runDaemon conf runtime = runDaemonWithConfig conf runtime (pure conf)
 
 runDaemonWithConfig :: Config -> FilePath -> IO Config -> IO ()
 runDaemonWithConfig conf runtime reload = withPrivateOutput $ \emit -> do
-  withTermination (pure ()) $ \stopping -> do
-    checkStateLocation runtime (cfgStorageDirectory conf)
-    withDirectoryLock runtime $ withInstance ServeGateway conf $ \gateway ->
-      withListener runtime $ \listener -> do
-        notifyReady
-        emit Ready
-        serve stopping listener (dispatch conf reload gateway)
-  emit Stopped
+    withTermination (pure ()) $ \stopping -> do
+        checkStateLocation runtime (cfgStorageDirectory conf)
+        withDirectoryLock runtime $ withInstance ServeGateway conf $ \gateway ->
+            withListener runtime $ \listener -> do
+                notifyReady
+                emit Ready
+                serve stopping listener (dispatch conf reload gateway)
+    emit Stopped
 
 withTermination :: IO () -> (IO Bool -> IO ()) -> IO ()
 withTermination onStop action = do
-  stop <- newEmptyMVar
-  let handler = Signals.Catch (void $ tryPutMVar stop ())
-      install sig = bracket (installHandler sig handler Nothing)
-                            (\previous -> void $ installHandler sig previous Nothing)
-  install sigTERM $ \_ -> install sigINT $ \_ -> race_ (action $ not <$> isEmptyMVar stop) (readMVar stop >> onStop)
+    stop <- newEmptyMVar
+    let handler = Signals.Catch (void $ tryPutMVar stop ())
+        install sig =
+            bracket
+                (installHandler sig handler Nothing)
+                (\previous -> void $ installHandler sig previous Nothing)
+    install sigTERM $ \_ -> install sigINT $ \_ -> race_ (action $ not <$> isEmptyMVar stop) (readMVar stop >> onStop)
 
 dispatch :: Config -> IO Config -> Gateway -> Command -> IO T.Text
-dispatch cfg _ _ command | cfgGroupEnabled cfg, not (allowedInGroupMode command) =
-  reject "Direct contact administration is disabled in group invitation mode."
+dispatch cfg _ _ command
+    | cfgGroupEnabled cfg
+    , not (allowedInGroupMode command) =
+        reject "Direct contact administration is disabled in group invitation mode."
 dispatch cfg reload bot command = case command of
-  Status -> pure "ready"
-  Address -> getAddress bot >>= maybe (reject "The permanent address is revoked.") pure
-  GroupStatus gid -> groupStatus bot gid
-  GroupInvitations -> groupIds <$> pendingGroups bot 0
-  GroupInvitationsAfter cursor -> groupIds <$> pendingGroups bot cursor
-  GroupAccept gid -> acceptGroup bot gid
-  GroupReject gid -> rejectGroup bot gid
-  GroupReconcile gid -> reconcileGroup bot gid
-  GroupLeave gid -> leaveGroup bot gid
-  GroupLink -> groupInvitationLink bot
-  GroupLinkFor gid -> groupInvitationLinkFor bot gid
-  Groups -> groups 0
-  GroupsAfter cursor -> groups cursor
-  CreateInvitation -> createInvitation bot
-  Invitations -> rows <$> listInvitationPage bot 0
-  InvitationsAfter n -> rows <$> listInvitationPage bot n
-  RevokeInvitation n -> revokeInvitation bot n >> pure "revoked"
-  Revoke -> identityChange $ revokeAddressWith bot (recordRevocation dir) >> pure "revoked"
-  Regenerate -> identityChange $ rotateAddress bot (recordRevocation dir) $ do
-    markAddressPublished (databasePrefix dir)
-    clearRevocation dir
-  LegacyContacts -> do
-    page <- listContactPage bot 0
-    case reverse page of
-      (cursor,_):_ | length page == 256 -> do
-        more <- listContactPage bot cursor
-        if null more then pure (rows page) else reject "Use a current CLI to page through contacts."
-      _ -> pure (rows page)
-  Contacts -> rows <$> listContactPage bot 0
-  ContactsAfter n -> rows <$> listContactPage bot n
-  PendingAfter n -> rows <$> listPendingPage bot n
-  Pending -> rows <$> listPendingPage bot 0
-  ContactShow n -> line <$> showContact bot n
-  Accept n -> acceptPending bot n >> pure "accepted"
-  RejectRequest n -> rejectPending bot n >> pure "rejected"
-  SendText n msg -> sendDirectText bot n msg >> pure "submitted"
-  Recent n -> rows <$> recentDirectText bot n
-  ProfileShow -> profile P.ShowProfile
-  ProfileUpdate -> profile P.UpdateProfile
-  ProfileSet field value -> profile $ case field of
-    Name -> P.SetName value
-    FullName -> P.SetFullName value
-    Description | T.null value -> P.RemoveDescription
-                | otherwise -> P.SetDescription value
-    Biography | T.null value -> P.RemoveBiography
-              | otherwise -> P.SetBiography value
-    Image | T.null value -> P.RemoveImage
-          | otherwise -> P.SetImage (T.unpack value)
-  Remove n -> removeContact bot n >> pure "removed"
+    Status -> pure "ready"
+    Address -> getAddress bot >>= maybe (reject "The permanent address is revoked.") pure
+    GroupStatus gid -> groupStatus bot gid
+    GroupInvitations -> groupIds <$> pendingGroups bot 0
+    GroupInvitationsAfter cursor -> groupIds <$> pendingGroups bot cursor
+    GroupAccept gid -> acceptGroup bot gid
+    GroupReject gid -> rejectGroup bot gid
+    GroupReconcile gid -> reconcileGroup bot gid
+    GroupLeave gid -> leaveGroup bot gid
+    GroupLink -> groupInvitationLink bot
+    GroupLinkFor gid -> groupInvitationLinkFor bot gid
+    Groups -> groups 0
+    GroupsAfter cursor -> groups cursor
+    CreateInvitation -> createInvitation bot
+    Invitations -> rows <$> listInvitationPage bot 0
+    InvitationsAfter n -> rows <$> listInvitationPage bot n
+    RevokeInvitation n -> revokeInvitation bot n >> pure "revoked"
+    Revoke -> identityChange $ revokeAddressWith bot (recordRevocation dir) >> pure "revoked"
+    Regenerate -> identityChange $ rotateAddress bot (recordRevocation dir) $ do
+        markAddressPublished (databasePrefix dir)
+        clearRevocation dir
+    LegacyContacts -> do
+        page <- listContactPage bot 0
+        case reverse page of
+            (cursor, _) : _ | length page == 256 -> do
+                more <- listContactPage bot cursor
+                if null more then pure (rows page) else reject "Use a current CLI to page through contacts."
+            _ -> pure (rows page)
+    Contacts -> rows <$> listContactPage bot 0
+    ContactsAfter n -> rows <$> listContactPage bot n
+    PendingAfter n -> rows <$> listPendingPage bot n
+    Pending -> rows <$> listPendingPage bot 0
+    ContactShow n -> line <$> showContact bot n
+    Accept n -> acceptPending bot n >> pure "accepted"
+    RejectRequest n -> rejectPending bot n >> pure "rejected"
+    SendText n msg -> sendDirectText bot n msg >> pure "submitted"
+    Recent n -> rows <$> recentDirectText bot n
+    ProfileShow -> profile P.ShowProfile
+    ProfileUpdate -> profile P.UpdateProfile
+    ProfileSet field value -> profile $ case field of
+        Name -> P.SetName value
+        FullName -> P.SetFullName value
+        Description
+            | T.null value -> P.RemoveDescription
+            | otherwise -> P.SetDescription value
+        Biography
+            | T.null value -> P.RemoveBiography
+            | otherwise -> P.SetBiography value
+        Image
+            | T.null value -> P.RemoveImage
+            | otherwise -> P.SetImage (T.unpack value)
+    Remove n -> removeContact bot n >> pure "removed"
   where
     groupIds = T.intercalate "\n" . map (T.pack . show)
     groups cursor = groupIds <$> listInvitationGroups bot cursor
     dir = cfgStorageDirectory cfg
     profile op = withProfileController bot (mutating command) $ \_ cc -> P.profileAdmin cc reload op
     rows = T.intercalate "\n" . map line
-    line (n,name) = T.pack (show n) <> "\t" <> printableName name
+    line (n, name) = T.pack (show n) <> "\t" <> printableName name
 
 -- Once a revocation marker exists, any failed mutation leaves the daemon in
 -- recovery mode. Stop admissions and reopen under the durable policy instead
@@ -137,10 +145,11 @@ data AddressRecoveryRequired = AddressRecoveryRequired deriving (Show)
 instance Exception AddressRecoveryRequired
 
 identityChange :: IO a -> IO a
-identityChange op = op `catches`
-  [ Handler ioFailed
-  , Handler adminFailed
-  ]
+identityChange op =
+    op
+        `catches` [ Handler ioFailed
+                  , Handler adminFailed
+                  ]
   where
     ioFailed :: IOException -> IO a
     ioFailed _ = throwIO AddressRecoveryRequired

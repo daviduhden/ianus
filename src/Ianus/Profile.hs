@@ -17,9 +17,14 @@
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedStrings #-}
 
-module Ianus.Profile
-  ( ProfileCommand (..), profileAdmin, loadAvatar, desiredProfile, createProfile, reconcileProfile
-  ) where
+module Ianus.Profile (
+    ProfileCommand (..),
+    profileAdmin,
+    loadAvatar,
+    desiredProfile,
+    createProfile,
+    reconcileProfile,
+) where
 
 import qualified Codec.Picture.JPEGTurbo as Jpeg
 import qualified Codec.Picture.Spng as Png
@@ -33,18 +38,26 @@ import qualified Data.Text.Encoding as TE
 import Ianus.Config
 import Ianus.Security (printableName, readTrustedInput, reject)
 import Ianus.Simplex.Command (sendChatCmd)
-import Simplex.Chat.Controller (ChatCommand (APIUpdateProfile, CreateActiveUser, ShowActiveUser), ChatController, ChatResponse (CRActiveUser, CRUserProfileNoChange, CRUserProfileUpdated), UserProfileUpdateSummary (UserProfileUpdateSummary, updateSuccesses, updateFailures))
+import Simplex.Chat.Controller (ChatCommand (APIUpdateProfile, CreateActiveUser, ShowActiveUser), ChatController, ChatResponse (CRActiveUser, CRUserProfileNoChange, CRUserProfileUpdated), UserProfileUpdateSummary (UserProfileUpdateSummary, updateFailures, updateSuccesses))
 import Simplex.Chat.Image (cropToSquare, decodeResizable, resizeImageDataUri)
 import Simplex.Chat.Library.Commands (maxProfileImageSize)
 import Simplex.Chat.Names (SimplexDomainClaim (proof))
 import Simplex.Chat.Protocol (ChatMessage (ChatMessage), ChatMsgEvent (XInfo), EncodedChatMessage (..), encodeChatMessage, maxEncodedInfoLength, supportedChatVRange)
-import Simplex.Chat.Types (BoolDef (..), ChatPeerType (CPTBot), ImageData (ImageData), NewUser (NewUser), Profile (Profile, displayName, fullName, shortDescr, description, image, peerType, preferences, badge, contactDomain), User (User, userId, profile), fromLocalProfile, profileFromName)
+import Simplex.Chat.Types (BoolDef (..), ChatPeerType (CPTBot), ImageData (ImageData), NewUser (NewUser), Profile (Profile, badge, contactDomain, description, displayName, fullName, image, peerType, preferences, shortDescr), User (User, profile, userId), fromLocalProfile, profileFromName)
 import Simplex.Chat.Types.Preferences (FeatureAllowed (FANo), FilesPreference (FilesPreference), Preferences (files), emptyChatPrefs)
 import System.FilePath (takeExtension)
 
-data ProfileCommand = ShowProfile | UpdateProfile | SetName T.Text | SetFullName T.Text
-  | SetDescription T.Text | SetBiography T.Text | SetImage FilePath
-  | RemoveDescription | RemoveBiography | RemoveImage
+data ProfileCommand
+    = ShowProfile
+    | UpdateProfile
+    | SetName T.Text
+    | SetFullName T.Text
+    | SetDescription T.Text
+    | SetBiography T.Text
+    | SetImage FilePath
+    | RemoveDescription
+    | RemoveBiography
+    | RemoveImage
 
 -- Both header inspection and pixel conversion consume the same bounded input.
 -- Re-encoding copies pixels and, when recognized, the stock P3 colour profile.
@@ -56,109 +69,124 @@ loadAvatar path = convert `catch` encoderFailed
     checked :: Either String a -> IO a
     checked = either (const $ reject "Invalid profile image.") pure
     convert = do
-      either reject pure $ validateImagePath (T.pack path)
-      let ext = map toLower (takeExtension path)
-      unless (ext `elem` [".jpg", ".jpeg", ".png"]) $ reject "Use a JPEG or PNG profile image."
-      bytes <- readTrustedInput path 1048576
-      (w,h) <- if ext == ".png"
-        then do
-          hdr <- Png.readPngHeader bytes >>= checked
-          pure (Png.pngWidth hdr, Png.pngHeight hdr)
-        else do
-          hdr <- Jpeg.readJpegHeader bytes >>= checked
-          pure (Jpeg.jpegWidth hdr, Jpeg.jpegHeight hdr)
-      unless (w > 0 && h > 0 && w <= 2048 && h <= 2048) $
-        reject "Profile image dimensions must be in the range 1 to 2048 pixels per side."
-      (picture, colour) <- decodeResizable bytes >>= checked
-      encoded <- resizeImageDataUri (fromIntegral maxProfileImageSize) (cropToSquare picture) colour >>= checked
-      ImageData <$> either (const $ reject "Invalid encoded profile image.") pure (TE.decodeUtf8' $ LB.toStrict encoded)
+        either reject pure $ validateImagePath (T.pack path)
+        let ext = map toLower (takeExtension path)
+        unless (ext `elem` [".jpg", ".jpeg", ".png"]) $ reject "Use a JPEG or PNG profile image."
+        bytes <- readTrustedInput path 1048576
+        (w, h) <-
+            if ext == ".png"
+                then do
+                    hdr <- Png.readPngHeader bytes >>= checked
+                    pure (Png.pngWidth hdr, Png.pngHeight hdr)
+                else do
+                    hdr <- Jpeg.readJpegHeader bytes >>= checked
+                    pure (Jpeg.jpegWidth hdr, Jpeg.jpegHeight hdr)
+        unless (w > 0 && h > 0 && w <= 2048 && h <= 2048) $
+            reject "Profile image dimensions must be in the range 1 to 2048 pixels per side."
+        (picture, colour) <- decodeResizable bytes >>= checked
+        encoded <- resizeImageDataUri (fromIntegral maxProfileImageSize) (cropToSquare picture) colour >>= checked
+        ImageData <$> either (const $ reject "Invalid encoded profile image.") pure (TE.decodeUtf8' $ LB.toStrict encoded)
 
 optionalText :: T.Text -> Maybe T.Text
 optionalText t = if T.null t then Nothing else Just t
 
 desiredProfile :: Config -> IO Profile
 desiredProfile cfg = do
-  avatar <- if T.null (cfgImage cfg) then pure Nothing else Just <$> loadAvatar (T.unpack $ cfgImage cfg)
-  checkWireProfile (profileFromName (cfgDisplayName cfg))
-    { fullName = cfgFullName cfg
-    , shortDescr = optionalText $ cfgDescription cfg
-    , description = optionalText $ cfgBiography cfg
-    , image = avatar
-    , peerType = Just CPTBot
-    , preferences = Just emptyChatPrefs {files = Just (FilesPreference FANo)}
-    }
+    avatar <- if T.null (cfgImage cfg) then pure Nothing else Just <$> loadAvatar (T.unpack $ cfgImage cfg)
+    checkWireProfile
+        (profileFromName (cfgDisplayName cfg))
+            { fullName = cfgFullName cfg
+            , shortDescr = optionalText $ cfgDescription cfg
+            , description = optionalText $ cfgBiography cfg
+            , image = avatar
+            , peerType = Just CPTBot
+            , preferences = Just emptyChatPrefs{files = Just (FilesPreference FANo)}
+            }
 
 -- Match the pinned controller's checkInfoSize for the declarative public
 -- fields. Individually valid UTF-8 text and image data can jointly exceed the
 -- connection-info envelope, even when both pass their individual limits.
 checkWireProfile :: Profile -> IO Profile
-checkWireProfile target@Profile {contactDomain} =
-  case encodeChatMessage maxEncodedInfoLength (ChatMessage supportedChatVRange Nothing (XInfo unsigned Nothing)) of
-    ECMEncoded _ -> pure target
-    ECMLarge -> reject "The combined public profile exceeds the SimpleX connection-info limit."
+checkWireProfile target@Profile{contactDomain} =
+    case encodeChatMessage maxEncodedInfoLength (ChatMessage supportedChatVRange Nothing (XInfo unsigned Nothing)) of
+        ECMEncoded _ -> pure target
+        ECMLarge -> reject "The combined public profile exceeds the SimpleX connection-info limit."
   where
-    unsigned = target {badge = Nothing, contactDomain = (\d -> (d :: SimplexDomainClaim) {proof = Nothing}) <$> contactDomain}
+    unsigned = target{badge = Nothing, contactDomain = (\d -> (d :: SimplexDomainClaim){proof = Nothing}) <$> contactDomain}
 
 createProfile :: ChatController -> Profile -> IO User
 createProfile controller initial = do
-  let newUser = NewUser (Just initial) False (BoolDef False) (BoolDef False)
-  sendChatCmd controller (CreateActiveUser newUser) >>= \case
-    Right (CRActiveUser user) -> pure user
-    _ -> reject "Cannot create the Ianus profile."
+    let newUser = NewUser (Just initial) False (BoolDef False) (BoolDef False)
+    sendChatCmd controller (CreateActiveUser newUser) >>= \case
+        Right (CRActiveUser user) -> pure user
+        _ -> reject "Cannot create the Ianus profile."
 
 -- Overlay only the fields Ianus owns. The upstream user may have its own
 -- address link, domain claim, badge or other negotiated chat preferences.
 managedProfile :: Profile -> Profile -> Profile
-managedProfile old@Profile {preferences = existing} Profile {displayName, fullName, shortDescr, description, image} =
-  old {displayName = displayName, fullName = fullName, shortDescr = shortDescr,
-       description = description, image = image, peerType = Just CPTBot,
-       preferences = Just ((fromMaybe emptyChatPrefs existing) {files = Just (FilesPreference FANo)})}
+managedProfile old@Profile{preferences = existing} Profile{displayName, fullName, shortDescr, description, image} =
+    old
+        { displayName = displayName
+        , fullName = fullName
+        , shortDescr = shortDescr
+        , description = description
+        , image = image
+        , peerType = Just CPTBot
+        , preferences = Just ((fromMaybe emptyChatPrefs existing){files = Just (FilesPreference FANo)})
+        }
 
 reconcileProfile :: ChatController -> User -> Profile -> IO ()
-reconcileProfile controller user@User {profile = local} configured =
-  void $ applyProfile controller user (managedProfile (fromLocalProfile local) configured)
+reconcileProfile controller user@User{profile = local} configured =
+    void $ applyProfile controller user (managedProfile (fromLocalProfile local) configured)
 
 -- APIUpdateProfile may fail after local persistence while notifying peers.
 -- Re-read the controller's current user on every request. It is also the
 -- authority after an interrupted command or a failed delivery.
 applyProfile :: ChatController -> User -> Profile -> IO T.Text
-applyProfile controller User {userId, profile = local} target
-  | target == fromLocalProfile local = pure "Profile unchanged."
-  | otherwise = do
-      void $ checkWireProfile target
-      sendChatCmd controller (APIUpdateProfile userId target) >>= \case
-        Right CRUserProfileNoChange {} -> pure "Profile unchanged."
-        Right (CRUserProfileUpdated _ _ _ UserProfileUpdateSummary {updateSuccesses, updateFailures}) ->
-          pure $ "Profile saved. Contact updates submitted: " <> T.pack (show updateSuccesses)
-            <> ". Failed submissions: " <> T.pack (show updateFailures) <> "."
-        _ -> reject "Profile update unconfirmed. Inspect the active profile before retrying."
+applyProfile controller User{userId, profile = local} target
+    | target == fromLocalProfile local = pure "Profile unchanged."
+    | otherwise = do
+        void $ checkWireProfile target
+        sendChatCmd controller (APIUpdateProfile userId target) >>= \case
+            Right CRUserProfileNoChange{} -> pure "Profile unchanged."
+            Right (CRUserProfileUpdated _ _ _ UserProfileUpdateSummary{updateSuccesses, updateFailures}) ->
+                pure $
+                    "Profile saved. Contact updates submitted: "
+                        <> T.pack (show updateSuccesses)
+                        <> ". Failed submissions: "
+                        <> T.pack (show updateFailures)
+                        <> "."
+            _ -> reject "Profile update unconfirmed. Inspect the active profile before retrying."
 
 profileAdmin :: ChatController -> IO Config -> ProfileCommand -> IO T.Text
-profileAdmin controller reload command = sendChatCmd controller ShowActiveUser >>= \case
-  Right (CRActiveUser user@User {profile = local}) -> do
-    let current = fromLocalProfile local
-        change target = applyProfile controller user target
-        validated validator t next = either reject pure (validator t) >> change (next t)
-    case command of
-      ShowProfile -> pure $ displayProfile current
-      UpdateProfile -> reload >>= desiredProfile >>= change . managedProfile current
-      SetName t -> validated validateDisplayName t $ \v -> current {displayName = v}
-      SetFullName t -> validated validateFullName t $ \v -> current {fullName = v}
-      SetDescription t -> validated validateDescription t $ \v -> current {shortDescr = optionalText v}
-      SetBiography t -> validated validateBiography t $ \v -> current {description = optionalText v}
-      SetImage path -> do
-        value <- loadAvatar path
-        change (current {image = Just value})
-      RemoveDescription -> change (current {shortDescr = Nothing})
-      RemoveBiography -> change (current {description = Nothing})
-      RemoveImage -> change (current {image = Nothing})
-  _ -> reject "Cannot read the active profile."
+profileAdmin controller reload command =
+    sendChatCmd controller ShowActiveUser >>= \case
+        Right (CRActiveUser user@User{profile = local}) -> do
+            let current = fromLocalProfile local
+                change target = applyProfile controller user target
+                validated validator t next = either reject pure (validator t) >> change (next t)
+            case command of
+                ShowProfile -> pure $ displayProfile current
+                UpdateProfile -> reload >>= desiredProfile >>= change . managedProfile current
+                SetName t -> validated validateDisplayName t $ \v -> current{displayName = v}
+                SetFullName t -> validated validateFullName t $ \v -> current{fullName = v}
+                SetDescription t -> validated validateDescription t $ \v -> current{shortDescr = optionalText v}
+                SetBiography t -> validated validateBiography t $ \v -> current{description = optionalText v}
+                SetImage path -> do
+                    value <- loadAvatar path
+                    change (current{image = Just value})
+                RemoveDescription -> change (current{shortDescr = Nothing})
+                RemoveBiography -> change (current{description = Nothing})
+                RemoveImage -> change (current{image = Nothing})
+        _ -> reject "Cannot read the active profile."
 
 displayProfile :: Profile -> T.Text
-displayProfile Profile {displayName, fullName, shortDescr, description, image} = T.intercalate "\n"
-  [ "display_name\t" <> printableName displayName
-  , "full_name\t" <> printableName fullName
-  , "description\t" <> maybe "" printableName shortDescr
-  , "biography\t" <> maybe "" printableName description
-  , "image\t" <> if isJust image then "present" else "absent"
-  ]
+displayProfile Profile{displayName, fullName, shortDescr, description, image} =
+    T.intercalate
+        "\n"
+        [ "display_name\t" <> printableName displayName
+        , "full_name\t" <> printableName fullName
+        , "description\t" <> maybe "" printableName shortDescr
+        , "biography\t" <> maybe "" printableName description
+        , "image\t" <> if isJust image then "present" else "absent"
+        ]
