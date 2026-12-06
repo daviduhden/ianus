@@ -1,0 +1,189 @@
+# Copyright (c) 2026, David Uhden Collado <david@uhden.dev>
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License
+# as published by the Free Software Foundation, version 3.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+# See the GNU Affero General Public License for more details.
+#
+# You should have received a copy of the
+# GNU Affero General Public License along with this program.
+# If not, see <https://www.gnu.org/licenses/>.
+--- a/src/Simplex/Messaging/Client.hs
++++ b/src/Simplex/Messaging/Client.hs
+@@ -152,4 +152,5 @@
+ import qualified Data.ByteString.Base64 as B64
+ import Data.Char (isAsciiUpper, toLower)
++import Data.Constraint (Dict (..))
+ import Data.Functor (($>))
+ import Data.Int (Int64)
+@@ -971,7 +972,7 @@
+     where
+       subCmd :: Command p
+-      subCmd = case party of
+-        SRecipientService -> SUBS n idsHash
+-        SNotifierService -> NSUBS n idsHash
++      subCmd = case (Dict :: Dict (ServiceParty p), party) of
++        (Dict, SRecipientService) -> SUBS n idsHash
++        (Dict, SNotifierService) -> NSUBS n idsHash
+   Nothing -> throwE PCEServiceUnavailable
+ 
+@@ -1023,5 +1024,5 @@
+ proxySecureGetSMPQueueLink :: SMPClient -> NetworkRequestMode -> ProxiedRelay -> SndPrivateAuthKey -> LinkId -> ExceptT SMPClientError IO (Either ProxyClientError (SenderId, QueueLinkData))
+ proxySecureGetSMPQueueLink c nm proxiedRelay spKey lnkId =
+-  proxySMPCommand  c nm proxiedRelay (Just spKey) lnkId (LKEY $ C.toPublic spKey) >>= \case
++  proxySMPCommand Dict c nm proxiedRelay (Just spKey) lnkId (LKEY $ C.toPublic spKey) >>= \case
+     Right (LNK sId d) -> pure $ Right (sId, d)
+     Right r -> throwE $ unexpectedResponse r
+@@ -1038,5 +1039,5 @@
+ proxyGetSMPQueueLink :: SMPClient -> NetworkRequestMode -> ProxiedRelay -> LinkId -> ExceptT SMPClientError IO (Either ProxyClientError (SenderId, QueueLinkData))
+ proxyGetSMPQueueLink c nm proxiedRelay lnkId =
+-  proxySMPCommand c nm proxiedRelay Nothing lnkId LGET >>= \case
++  proxySMPCommand Dict c nm proxiedRelay Nothing lnkId LGET >>= \case
+     Right (LNK sId d) -> pure $ Right (sId, d)
+     Right r -> throwE $ unexpectedResponse r
+@@ -1097,5 +1098,5 @@
+ proxyResolveName c nm proxiedRelay name
+   | prVersion proxiedRelay >= namesSMPVersion =
+-      proxySMPCommand c nm proxiedRelay Nothing NoEntity (RSLV (NQDomain name)) >>= \case
++      proxySMPCommand Dict c nm proxiedRelay Nothing NoEntity (RSLV (NQDomain name)) >>= \case
+         Right (RNAME reg) | resolvedNameOrNotFound name reg -> pure $ Right reg
+         Right r -> throwE $ unexpectedResponse r
+@@ -1237,5 +1238,5 @@
+ proxyOKSMPCommand :: SMPClient -> NetworkRequestMode -> ProxiedRelay -> Maybe SndPrivateAuthKey -> SenderId -> Command 'Sender -> ExceptT SMPClientError IO (Either ProxyClientError ())
+ proxyOKSMPCommand c nm proxiedRelay spKey sId command =
+-  proxySMPCommand  c nm proxiedRelay spKey sId command >>= \case
++  proxySMPCommand Dict c nm proxiedRelay spKey sId command >>= \case
+     Right OK -> pure $ Right ()
+     Right r -> throwE $ unexpectedResponse r
+@@ -1244,5 +1245,6 @@
+ proxySMPCommand ::
+   forall p.
+-  (PartyI p, ForwardParty p) =>
++  PartyI p =>
++  Dict (ForwardParty p) ->
+   SMPClient ->
+   NetworkRequestMode ->
+@@ -1254,5 +1256,5 @@
+   Command p ->
+   ExceptT SMPClientError IO (Either ProxyClientError BrokerMsg)
+-proxySMPCommand c@ProtocolClient {thParams = proxyThParams, client_ = PClient {clientCorrId = g, tcpTimeout}} nm (ProxiedRelay sessionId v _ serverKey) spKey sId command = do
++proxySMPCommand Dict c@ProtocolClient {thParams = proxyThParams, client_ = PClient {clientCorrId = g, tcpTimeout}} nm (ProxiedRelay sessionId v _ serverKey) spKey sId command = do
+   -- prepare params
+   let serverThAuth = (\ta -> ta {peerServerPubKey = serverKey}) <$> thAuth proxyThParams
+--- a/src/Simplex/Messaging/Client/Agent.hs
++++ b/src/Simplex/Messaging/Client/Agent.hs
+@@ -363,5 +363,5 @@
+         let qSubs' :: [(QueueId, C.APrivateAuthKey)] =
+               maybe id (\currSubs -> filter ((`M.notMember` currSubs) . fst)) currSubs_ $ M.assocs qSubs
+-        mapM_ (smpSubscribeQueues @p ca smp srv) $ toChunks (agentSubsBatchSize agentCfg) qSubs'
++        mapM_ (smpSubscribeQueues @p Dict ca smp srv) $ toChunks (agentSubsBatchSize agentCfg) qSubs'
+ 
+ notify :: MonadIO m => SMPClientAgent p -> SMPClientAgentEvent -> m ()
+@@ -404,7 +404,4 @@
+         _ -> pure ()
+ 
+-cancelActions :: Foldable f => TVar (f (Async ())) -> IO ()
+-cancelActions as = readTVarIO as >>= mapM_ uninterruptibleCancel
+-
+ withSMP :: SMPClientAgent p -> SMPServer -> (SMPClient -> ExceptT SMPClientError IO a) -> ExceptT SMPClientError IO a
+ withSMP ca srv action = (getSMPServerClient' ca srv >>= action) `catchE` logSMPError
+@@ -423,9 +420,9 @@
+   addPendingSubs ca srv $ L.toList subs
+   runExceptT (getSMPServerClient' ca srv) >>= \case
+-    Right smp -> smpSubscribeQueues ca smp srv subs
++    Right smp -> smpSubscribeQueues Dict ca smp srv subs
+     Left _ -> pure () -- no call to reconnectClient - failing getSMPServerClient' does that
+ 
+-smpSubscribeQueues :: ServiceParty p => SMPClientAgent p -> SMPClient -> SMPServer -> NonEmpty (QueueId, C.APrivateAuthKey) -> IO ()
+-smpSubscribeQueues ca smp srv subs = do
++smpSubscribeQueues :: Dict (ServiceParty p) -> SMPClientAgent p -> SMPClient -> SMPServer -> NonEmpty (QueueId, C.APrivateAuthKey) -> IO ()
++smpSubscribeQueues Dict ca smp srv subs = do
+   rs <- case agentParty ca of
+     SRecipientService -> subscribeSMPQueues smp subs
+--- a/src/Simplex/Messaging/Agent/Client.hs
++++ b/src/Simplex/Messaging/Agent/Client.hs
+@@ -217,4 +217,5 @@
+ import qualified Data.ByteString.Char8 as B
+ import Data.Composition ((.:), (.:.))
++import Data.Constraint (Dict (..))
+ import Data.Containers.ListUtils (nubOrd)
+ import Data.Either (isRight, partitionEithers)
+@@ -2557,7 +2558,7 @@
+ 
+ userServers :: forall p. (ProtocolTypeI p, UserProtocol p) => AgentClient -> TMap UserId (UserServers p)
+-userServers c = case protocolTypeI @p of
+-  SPSMP -> smpServers c
+-  SPXFTP -> xftpServers c
++userServers c = case (Dict :: Dict (UserProtocol p), protocolTypeI @p) of
++  (Dict, SPSMP) -> smpServers c
++  (Dict, SPXFTP) -> xftpServers c
+ {-# INLINE userServers #-}
+ 
+@@ -2589,5 +2590,4 @@
+ 
+ getNextServer_ ::
+-  (ProtocolTypeI p, UserProtocol p) =>
+   NonEmpty (Maybe OperatorId, ProtoServerWithAuth p) ->
+   (Set (Maybe OperatorId), Set TransportHost) ->
+--- a/src/Simplex/Messaging/Agent/Store/AgentStore.hs
++++ b/src/Simplex/Messaging/Agent/Store/AgentStore.hs
+@@ -2747,5 +2747,5 @@
+ 
+ getConnData :: Bool -> Bool -> DB.Connection -> ConnId -> IO (Maybe (ConnData, ConnectionMode))
+-getConnData deleted' forUpdate db connId' =
++getConnData deleted' _forUpdate db connId' =
+   maybeFirstRow rowToConnData $
+     DB.query
+@@ -2758,5 +2758,5 @@
+         |]
+ #if defined(dbPostgres)
+-          <> (if forUpdate then " FOR UPDATE" else "")
++          <> (if _forUpdate then " FOR UPDATE" else "")
+ #endif
+       )
+@@ -2764,9 +2764,11 @@
+ 
+ lockConnForUpdate :: DB.Connection -> ConnId -> IO ()
++#if defined(dbPostgres)
+ lockConnForUpdate db connId = do
+-#if defined(dbPostgres)
+   _ :: [Only Int] <- DB.query db "SELECT 1 FROM connections WHERE conn_id = ? FOR UPDATE" (Only connId)
++  pure ()
++#else
++lockConnForUpdate _ _ = pure ()
+ #endif
+-  pure ()
+ 
+ rowToConnData :: (UserId, ConnId, ConnectionMode, VersionSMPA, Maybe BoolInt, PrevExternalSndId, BoolInt, RatchetSyncState, PQSupport, Maybe UTCTime) -> (ConnData, ConnectionMode)
+@@ -3289,9 +3291,11 @@
+ 
+ lockRcvFileForUpdate :: DB.Connection -> DBRcvFileId -> IO ()
++#if defined(dbPostgres)
+ lockRcvFileForUpdate db rcvFileId = do
+-#if defined(dbPostgres)
+   _ :: [Only Int] <- DB.query db "SELECT 1 FROM rcv_files WHERE rcv_file_id = ? FOR UPDATE" (Only rcvFileId)
++  pure ()
++#else
++lockRcvFileForUpdate _ _ = pure ()
+ #endif
+-  pure ()
+ 
+ getRcvFile :: DB.Connection -> DBRcvFileId -> IO (Either StoreError RcvFile)
+@@ -3591,9 +3595,11 @@
+ 
+ lockSndFileForUpdate :: DB.Connection -> DBSndFileId -> IO ()
++#if defined(dbPostgres)
+ lockSndFileForUpdate db sndFileId = do
+-#if defined(dbPostgres)
+   _ :: [Only Int] <- DB.query db "SELECT 1 FROM snd_files WHERE snd_file_id = ? FOR UPDATE" (Only sndFileId)
++  pure ()
++#else
++lockSndFileForUpdate _ _ = pure ()
+ #endif
+-  pure ()
+ 
+ getSndFile :: DB.Connection -> DBSndFileId -> IO (Either StoreError SndFile)
