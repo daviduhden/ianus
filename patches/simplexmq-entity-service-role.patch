@@ -23,3 +23,20 @@
  instance ToJSON (DBEntityId' s) where
    toEncoding = \case
      DBEntityId i -> toEncoding i
+--- a/src/Simplex/Messaging/Protocol.hs
++++ b/src/Simplex/Messaging/Protocol.hs
+@@ -513,9 +513,11 @@
+ {-# INLINE partyClientRole #-}
+ 
+ partyServiceRole :: ServiceParty p => SParty p -> SMPServiceRole
+-partyServiceRole = \case
+-  SRecipientService -> SRMessaging
+-  SNotifierService -> SRNotifier
++partyServiceRole = serviceRole Dict
++  where
++    serviceRole :: Dict (ServiceParty q) -> SParty q -> SMPServiceRole
++    serviceRole Dict SRecipientService = SRMessaging
++    serviceRole Dict SNotifierService = SRNotifier
+ {-# INLINE partyServiceRole #-}
+ 
+ -- | Type for client command of any participant.

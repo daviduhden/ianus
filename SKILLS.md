@@ -131,3 +131,7 @@ that moves from the library to the tests.
 Keep compiler warnings visible in the manual build matrix. When reviewing
 a run, collect diagnostics from all three distributions and group repeated
 warnings by package and source location.
+
+When reviewing a redundant constraint on a role-indexed GADT, check which
+constructors the public signature permits. Preserve that boundary when
+making the evidence explicit in the implementation.
