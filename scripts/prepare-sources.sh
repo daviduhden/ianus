@@ -59,6 +59,7 @@ publish simplexmq
 
 unpack "$github/simplex-chat/aeson/tar.gz/aab7b5a14d6c5ea64c64dcaee418de1bb00dcc2b" 5cedadff2ae3c4603cae46affdbcdf163b191c121993906172fb37c7834f3004 "$stage/aeson"
 git apply --directory="$stage/aeson" patches/aeson-bounded-scientific.patch
+git apply --directory="$stage/aeson" patches/aeson-ghc96-solo.patch
 publish aeson
 
 unpack "https://hackage-content.haskell.org/package/text-iso8601-0.1.1.2/text-iso8601-0.1.1.2.tar.gz" ddbb13aec70a2fd54c7a25bf85e38a467d0d5599980d21f4925b3c706f8f7398 "$stage/text-iso8601"

@@ -1,0 +1,52 @@
+# Copyright (c) 2026, David Uhden Collado <david@uhden.dev>
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License
+# as published by the Free Software Foundation, version 3.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+# See the GNU Affero General Public License for more details.
+#
+# You should have received a copy of the
+# GNU Affero General Public License along with this program.
+# If not, see <https://www.gnu.org/licenses/>.
+--- a/src/Data/Aeson/Types/FromJSON.hs
++++ b/src/Data/Aeson/Types/FromJSON.hs
+@@ -118,3 +118,3 @@
+ import Data.Traversable as Tr (sequence)
+-import Data.Tuple.Solo (Solo (..))
++import Data.Tuple (Solo (MkSolo))
+ import Data.Type.Coercion (Coercion (..))
+@@ -1931,4 +1931,4 @@
+ instance FromJSON1 Solo where
+-    liftParseJSON _ p _ a = Solo <$> p a
+-    liftParseJSONList _ _ p a = fmap Solo <$> p a
++    liftParseJSON _ p _ a = MkSolo <$> p a
++    liftParseJSONList _ _ p a = fmap MkSolo <$> p a
+ 
+@@ -1941,4 +1941,4 @@
+ instance (FromJSONKey a) => FromJSONKey (Solo a) where
+-    fromJSONKey     = fmap Solo fromJSONKey
+-    fromJSONKeyList = fmap (map Solo) fromJSONKeyList
++    fromJSONKey     = fmap MkSolo fromJSONKey
++    fromJSONKeyList = fmap (map MkSolo) fromJSONKeyList
+ 
+--- a/src/Data/Aeson/Types/ToJSON.hs
++++ b/src/Data/Aeson/Types/ToJSON.hs
+@@ -92,3 +92,4 @@
+ import Data.Time.Format.Compat (FormatTime, formatTime, defaultTimeLocale)
+-import Data.Tuple.Solo (Solo (..), getSolo)
++import Data.Tuple (Solo (MkSolo))
++import Data.Tuple.Solo (getSolo)
+ import Data.Version (Version, showVersion)
+@@ -1624,6 +1625,6 @@
+ instance ToJSON1 Solo where
+-    liftToJSON _ t _ (Solo a) = t a
++    liftToJSON _ t _ (MkSolo a) = t a
+     liftToJSONList _ _ tl xs = tl (map getSolo xs)
+ 
+-    liftToEncoding _ t _ (Solo a) = t a
++    liftToEncoding _ t _ (MkSolo a) = t a
+     liftToEncodingList _ _ tl xs = tl (map getSolo xs)

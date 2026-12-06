@@ -106,3 +106,7 @@ missing package on one image leaves the other build results observable.
 Keep OpenBSD rc.d checks scoped to ksh. On Linux, ShellCheck cannot
 inspect the target's rc.subr. Annotate its external configuration
 variables at their assignments so unused local variables still surface.
+
+For a vendored Aeson build failure, check both encoding and decoding
+against the pinned compiler. Apply the Solo constructor patch after the
+scientific-number backport.
