@@ -51,6 +51,10 @@ publish() {
 }
 
 github=https://codeload.github.com
+unpack "$github/simplex-chat/simplex-chat/tar.gz/f01bfa84e2963e5218639406bbeddded5682a521" 1e95bb92fd449a85d4beac524f63d46649a2228b67fd4f00b27428b92e6d797e "$stage/simplex-chat"
+git apply --directory="$stage/simplex-chat" patches/simplex-chat-client-warnings.patch
+publish simplex-chat
+
 unpack "$github/simplex-chat/simplexmq/tar.gz/30d3edf0e272c2da0af64f83dce9b7d53a5f1eb2" 4306155f6434071c375da69a93ab63554aadf9c6eec7f0f2f848a26dfb7d3892 "$stage/simplexmq"
 unpack "$github/supranational/blst/tar.gz/db3defd0d501cc2bb1cdd59cb955d1a421821441" 960c397b801b891e5ca14890c5f9ece050b6c10d5dd6bdcbe8a658e769ac2c8e "$stage/simplexmq/cbits/blst"
 unpack "$github/simplex-chat/libbbs/tar.gz/5a51a4307e7983d76165e654f34507def5ed409f" dd068067699cddf00fc7a0d707ed180ab667278a5782ed48414e230f52987e46 "$stage/simplexmq/cbits/libbbs"

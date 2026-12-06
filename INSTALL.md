@@ -41,9 +41,9 @@ From the repository root, after authorization:
     cabal list-bin exe:ianus --with-compiler=ghc-9.6.3
 
 Run source preparation in a trusted checkout. It checks SHA-256 digests for
-the MQ archive, both native submodules, the SimpleX Aeson fork and the
-text-iso8601 release. It applies the Ianus MQ patch and the Aeson security
-backport before publishing each completed tree. GNU diffutils is required
+the Chat and MQ archives, both MQ native submodules, the SimpleX Aeson fork and the
+text-iso8601 release. It applies the Chat, MQ and Aeson patches before
+publishing each completed tree. GNU diffutils is required
 to compare existing directories.
 
 Sites with an existing vendor/simplexmq can repeat the preparation command.
@@ -51,7 +51,7 @@ Each existing destination must match the freshly prepared files and symlink
 targets. If it differs, the helper stops and preserves the existing tree for
 inspection. An interrupted or concurrent preparation can be retried. After a
 forced termination, confirm the owner of any vendor/.prepare.* directory and
-that its preparation has stopped before removal. Cabal uses the three local
+that its preparation has stopped before removal. Cabal uses the four local
 packages and the pinned forks in cabal.project. Inspect each new dependency
 revision. Keep build directories away from the daemon account.
 

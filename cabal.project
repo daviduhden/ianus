@@ -12,7 +12,7 @@
 -- You should have received a copy of the
 -- GNU Affero General Public License along with this program.
 -- If not, see <https://www.gnu.org/licenses/>.
-packages: . vendor/simplexmq vendor/aeson vendor/text-iso8601
+packages: . vendor/simplex-chat vendor/simplexmq vendor/aeson vendor/text-iso8601
 
 -- Keep the dependency forks and index synchronized with SimpleX Chat 7.1.6.
 index-state: 2023-12-11T23:46:17Z
@@ -30,11 +30,6 @@ package simplex-chat
 
 package simplexmq
     flags: +client_library
-
-source-repository-package
-    type: git
-    location: https://github.com/simplex-chat/simplex-chat.git
-    tag: f01bfa84e2963e5218639406bbeddded5682a521
 
 source-repository-package
     type: git

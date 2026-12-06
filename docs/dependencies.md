@@ -70,7 +70,10 @@ libspng at fb768002d4288590083a476af628e51c3f1d47cd and miniz at
 at 1ee679ca2ef753a528db5ba6801e1067b40481b8. Preserve these gitlinks with
 their parent revisions. Cabal 3.10.3.0's git backend synchronizes and fetches
 submodules recursively. The MQ archive requires explicit preparation because
-source archives omit submodule contents.
+source archives omit submodule contents. The preparation script also
+verifies the Chat archive at its pinned revision and applies the client
+warning fixes before Cabal reads the local package. Chat's Android
+submodule is outside the Haskell client build.
 [Image bindings](https://github.com/simplex-chat/hs-jpeg-turbo/tree/d0a4d954038ee5bcb5c4dc9372a6fb0b05fed77c)
 and [Cabal git driver](https://github.com/haskell/cabal/blob/cabal-install-v3.10.3.0/cabal-install/src/Distribution/Client/VCS.hs).
 

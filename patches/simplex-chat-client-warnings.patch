@@ -1,0 +1,174 @@
+# Copyright (c) 2026, David Uhden Collado <david@uhden.dev>
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License
+# as published by the Free Software Foundation, version 3.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+# See the GNU Affero General Public License for more details.
+#
+# You should have received a copy of the
+# GNU Affero General Public License along with this program.
+# If not, see <https://www.gnu.org/licenses/>.
+--- a/src/Simplex/Chat/Operators.hs
++++ b/src/Simplex/Chat/Operators.hs
+@@ -26,6 +26,7 @@
+ import qualified Data.Aeson as J
+ import qualified Data.Aeson.Encoding as JE
+ import qualified Data.Aeson.TH as JQ
++import Data.Constraint (Dict (..))
+ import Data.FileEmbed
+ import Data.Foldable (foldMap')
+ import Data.Functor.Identity
+@@ -169,10 +170,10 @@
+   }
+   deriving (Show)
+ 
+-operatorRoles :: UserProtocol p => SProtocolType p -> ServerOperator -> ServerRoles
+-operatorRoles p op = case p of
+-  SPSMP -> smpRoles op
+-  SPXFTP -> xftpRoles op
++operatorRoles :: forall p. UserProtocol p => SProtocolType p -> ServerOperator -> ServerRoles
++operatorRoles p op = case (Dict :: Dict (UserProtocol p), p) of
++  (Dict, SPSMP) -> smpRoles op
++  (Dict, SPXFTP) -> xftpRoles op
+ 
+ data ServerRolesOverride = ServerRolesOverride
+   { storage :: Maybe Bool,
+@@ -321,15 +322,15 @@
+ pOperator :: PresetOperator -> Maybe NewServerOperator
+ pOperator PresetOperator {operator} = operator
+ 
+-pServers :: UserProtocol p => SProtocolType p -> PresetOperator -> [NewUserServer p]
+-pServers p PresetOperator {smp, xftp} = case p of
+-  SPSMP -> smp
+-  SPXFTP -> xftp
+-
+-operatorServersToUse :: UserProtocol p => SProtocolType p -> PresetOperator -> Int
+-operatorServersToUse p PresetOperator {useSMP, useXFTP} = case p of
+-  SPSMP -> useSMP
+-  SPXFTP -> useXFTP
++pServers :: forall p. UserProtocol p => SProtocolType p -> PresetOperator -> [NewUserServer p]
++pServers p PresetOperator {smp, xftp} = case (Dict :: Dict (UserProtocol p), p) of
++  (Dict, SPSMP) -> smp
++  (Dict, SPXFTP) -> xftp
++
++operatorServersToUse :: forall p. UserProtocol p => SProtocolType p -> PresetOperator -> Int
++operatorServersToUse p PresetOperator {useSMP, useXFTP} = case (Dict :: Dict (UserProtocol p), p) of
++  (Dict, SPSMP) -> useSMP
++  (Dict, SPXFTP) -> useXFTP
+ 
+ presetServer' :: Bool -> ProtocolServer p -> NewUserServer p
+ presetServer' enabled = presetServer enabled . (`ProtoServerWithAuth` Nothing)
+--- a/src/Simplex/Chat/Store/Messages.hs
++++ b/src/Simplex/Chat/Store/Messages.hs
+@@ -149,6 +149,7 @@
+ import Control.Monad.IO.Class
+ import Crypto.Random (ChaChaDRG)
+ import Data.Bifunctor (first)
++import Data.Constraint (Dict (..))
+ import Data.ByteString.Char8 (ByteString)
+ import Data.Char (toLower)
+ import Data.Either (fromRight, rights)
+@@ -670,19 +671,19 @@
+ insertChatItemMessage_ :: DB.Connection -> ChatItemId -> MessageId -> UTCTime -> IO ()
+ insertChatItemMessage_ db ciId msgId ts = DB.execute db "INSERT INTO chat_item_messages (chat_item_id, message_id, created_at, updated_at) VALUES (?,?,?,?)" (ciId, msgId, ts, ts)
+ 
+-getChatItemQuote_ :: ChatTypeQuotable c => DB.Connection -> User -> ChatDirection c 'MDRcv -> QuotedMsg -> IO (CIQuote c)
++getChatItemQuote_ :: forall chat. ChatTypeQuotable chat => DB.Connection -> User -> ChatDirection chat 'MDRcv -> QuotedMsg -> IO (CIQuote chat)
+ getChatItemQuote_ db User {userId, userContactId} chatDirection QuotedMsg {msgRef = MsgRef {msgId, sentAt, sent, memberId}, content} = do
+   currentTs <- getCurrentTime
+-  case chatDirection of
+-    CDDirectRcv Contact {contactId} -> getDirectChatItemQuote_ contactId (not sent)
+-    CDGroupRcv GroupInfo {groupId, membership = GroupMember {memberId = userMemberId}} _s sender@GroupMember {groupMemberId = senderGMId, memberId = senderMemberId} ->
++  case (Dict :: Dict (ChatTypeQuotable chat), chatDirection) of
++    (Dict, CDDirectRcv Contact {contactId}) -> getDirectChatItemQuote_ contactId (not sent)
++    (Dict, CDGroupRcv GroupInfo {groupId, membership = GroupMember {memberId = userMemberId}} _s sender@GroupMember {groupMemberId = senderGMId, memberId = senderMemberId}) ->
+       case memberId of
+         Just mId
+           | mId == userMemberId -> (`ciQuote` CIQGroupSnd) <$> getUserGroupChatItemId_ groupId
+           | mId == senderMemberId -> (`ciQuote` CIQGroupRcv (Just sender)) <$> getGroupChatItemId_ groupId senderGMId
+           | otherwise -> getGroupChatItemQuote_ currentTs groupId mId
+         _ -> pure . ciQuote Nothing $ CIQGroupRcv Nothing
+-    CDChannelRcv GroupInfo {groupId, membership = GroupMember {memberId = userMemberId}} _s ->
++    (Dict, CDChannelRcv GroupInfo {groupId, membership = GroupMember {memberId = userMemberId}} _s) ->
+       case memberId of
+         Just mId
+           | mId == userMemberId -> (`ciQuote` CIQGroupSnd) <$> getUserGroupChatItemId_ groupId
+--- a/src/Simplex/Chat/Store/Files.hs
++++ b/src/Simplex/Chat/Store/Files.hs
+@@ -97,7 +97,7 @@
+ import Data.Time.Clock (UTCTime (..), getCurrentTime, nominalDay)
+ import Data.Type.Equality
+ import Data.Word (Word32)
+-import Simplex.Chat.Badges (BadgeProof, BadgeProofKind (..), BadgeProofRow, BadgeStatus (..), badgeProofToRow, rowToBadgeProof)
++import Simplex.Chat.Badges (BadgeProof, BadgeProofKind (..), BadgeStatus (..), badgeProofToRow, rowToBadgeProof)
+ import Simplex.Chat.Messages
+ import Simplex.Chat.Messages.CIContent
+ import Simplex.Chat.Store.Messages
+--- a/src/Simplex/Chat/Library/Subscriber.hs
++++ b/src/Simplex/Chat/Library/Subscriber.hs
+@@ -965,7 +965,7 @@
+                   _ -> pure ()
+                 toView $ CEvtJoinedGroupMember user gInfo'' m' {memberStatus = mStatus}
+                 let Connection {viaUserContactLink} = conn
+-                when (isJust viaUserContactLink && isNothing (memberContactId m')) $ sendXGrpLinkMem gInfo'' m'
++                when (isJust viaUserContactLink && isNothing (memberContactId m')) $ sendXGrpLinkMem gInfo''
+                 if useRelays' gInfo''
+                   then do
+                     introduceInChannel cxt user (GIK gInfo'' gks) m'
+@@ -983,7 +983,7 @@
+                             _ -> False
+                       when (groupFeatureAllowed SGFHistory gInfo'' && not memberIsCustomer) $ sendHistory user gInfo'' m'
+             where
+-              sendXGrpLinkMem gInfo'' m' = do
++              sendXGrpLinkMem gInfo'' = do
+                 let incognitoProfile = ExistingIncognito <$> incognitoMembershipProfile gInfo''
+                 profileToSend <- presentUserBadge user incognitoProfile (groupPresHeader gInfo'') $ userProfileInGroup user gInfo'' (fromIncognitoProfile <$> incognitoProfile)
+                 sendGroupMemberMessages user (GIK gInfo'' gks) conn [XGrpLinkMem profileToSend (Just $ groupMemberKey gks)]
+--- a/src/Simplex/Chat/Library/Commands.hs
++++ b/src/Simplex/Chat/Library/Commands.hs
+@@ -74,7 +74,7 @@
+ import Simplex.Chat.Image (cropToSquare, decodeResizable, resizeImageDataUri)
+ import Simplex.Chat.Markdown
+ import Simplex.Chat.Messages
+-import Simplex.Chat.Messages.Batch (BatchMode, encodeBatchElement)
++import Simplex.Chat.Messages.Batch (encodeBatchElement)
+ import Simplex.Chat.Messages.CIContent
+ import Simplex.Chat.Messages.CIContent.Events
+ import Simplex.Chat.Operators
+@@ -4377,7 +4377,7 @@
+       createInternalChatItem user cd (CISndGroupE2EEInfo $ e2eInfoGroup gInfo) Nothing
+       createGroupFeatureItems user cd CISndGroupFeature gInfo
+     sendGrpInvitation :: User -> Contact -> GroupInfoKeys -> GroupMember -> ConnReqInvitation -> CM ()
+-    sendGrpInvitation user ct@Contact {contactId, localDisplayName} (GIK gInfo@GroupInfo {groupId, groupProfile, membership, businessChat} gks) m@GroupMember {groupMemberId, memberId, memberRole = memRole} cReq = do
++    sendGrpInvitation user ct@Contact {contactId, localDisplayName} (GIK gInfo@GroupInfo {groupId, groupProfile, membership, businessChat} gks) GroupMember {groupMemberId, memberId, memberRole = memRole} cReq = do
+       let currentMemCount = fromIntegral $ currentMembers $ groupSummary gInfo
+           GroupMember {memberRole = userRole, memberId = userMemberId} = membership
+           groupInv =
+@@ -5252,16 +5252,16 @@
+   = CVRConnectedContact Contact
+   | CVRSentInvitation Connection (Maybe Profile)
+ 
+-onlyProtocolServers :: UserProtocol p => SProtocolType p -> ([Maybe ServerOperator], [UserServer 'PSMP], [UserServer 'PXFTP], [UserChatRelay]) -> ([Maybe ServerOperator], [UserServer 'PSMP], [UserServer 'PXFTP], [UserChatRelay])
+-onlyProtocolServers p (operators, smpServers, xftpServers, _chatRelays) = case p of
+-  SPSMP -> (operators, smpServers, [], [])
+-  SPXFTP -> (operators, [], xftpServers, [])
++onlyProtocolServers :: forall p. UserProtocol p => SProtocolType p -> ([Maybe ServerOperator], [UserServer 'PSMP], [UserServer 'PXFTP], [UserChatRelay]) -> ([Maybe ServerOperator], [UserServer 'PSMP], [UserServer 'PXFTP], [UserChatRelay])
++onlyProtocolServers p (operators, smpServers, xftpServers, _chatRelays) = case (Dict :: Dict (UserProtocol p), p) of
++  (Dict, SPSMP) -> (operators, smpServers, [], [])
++  (Dict, SPXFTP) -> (operators, [], xftpServers, [])
+ 
+ -- disable preset and replace custom servers (groupByOperator always adds custom)
+ updatedServers :: forall p. UserProtocol p => SProtocolType p -> [AUserServer p] -> UserOperatorServers -> UpdatedUserOperatorServers
+-updatedServers p' srvs UserOperatorServers {operator, smpServers, xftpServers, chatRelays} = case p' of
+-  SPSMP -> u (updateSrvs smpServers, map (AUS SDBStored) xftpServers, map (AUCR SDBStored) chatRelays)
+-  SPXFTP -> u (map (AUS SDBStored) smpServers, updateSrvs xftpServers, map (AUCR SDBStored) chatRelays)
++updatedServers p' srvs UserOperatorServers {operator, smpServers, xftpServers, chatRelays} = case (Dict :: Dict (UserProtocol p), p') of
++  (Dict, SPSMP) -> u (updateSrvs smpServers, map (AUS SDBStored) xftpServers, map (AUCR SDBStored) chatRelays)
++  (Dict, SPXFTP) -> u (map (AUS SDBStored) smpServers, updateSrvs xftpServers, map (AUCR SDBStored) chatRelays)
+   where
+     u = uncurry3 $ UpdatedUserOperatorServers operator
+     uncurry3 :: (a -> b -> c -> d) -> ((a, b, c) -> d)
