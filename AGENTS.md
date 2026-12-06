@@ -38,3 +38,10 @@ database schema used by the read-only query.
 
 Require the socket readiness handshake and versioned request envelope for every mutation. Test truncated frames and stale entity IDs. Keep direct reads scoped to the selected user and chat. Group link export must verify the active local user, selected group, current administrator or owner membership, locally held link token and relay policy before returning the native URI.
 Profile reload owns only the fields listed in docs/administration.md.
+
+## Maintaining agent knowledge
+
+When changing Ianus, update this guide or [the maintenance playbook](SKILLS.md)
+with the decision or review technique a future maintainer needs. Inspect the
+diff with the Python knowledge checker described in the playbook. A passing
+result still requires a reviewer to judge whether the guidance fits the change.

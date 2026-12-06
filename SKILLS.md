@@ -71,3 +71,22 @@ Administrators on other clients have separate stores and capabilities.
 A link or QR that a recipient has already copied is outside local control.
 When adding a controller operation, trace it through Library.Commands to the
 mutation and the response. Review partial success before permitting retries.
+
+## Reviewing knowledge changes
+
+Use Python 3 and Git. From inside the checkout, the following commands
+inspect the worktree or compare a committed revision to its merge base.
+
+```sh
+python3 scripts/validate-agent-knowledge.py --scope worktree
+python3 scripts/validate-agent-knowledge.py --scope range --base BASE --head HEAD
+```
+
+Worktree mode includes untracked, non-ignored files and tracked changes
+relative to HEAD. Range mode reads both guides from Git objects. Both
+guides must contain their required headings. A nonempty diff must add or
+revise prose in at least one guide. Comments, headings, reordered lines
+and spacing alone do not qualify. Review the substance of the added line
+against the changed behavior. Use --format json for automation. Exit
+codes are 0 for success, 1 for a policy finding and 2 for an input or
+Git error.
