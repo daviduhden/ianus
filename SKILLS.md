@@ -99,3 +99,6 @@ When hsc2hs fails during dependency preprocessing, inspect the GCC link
 command for the selected linker. The GHC 9.6.3 bindist requests gold;
 Ubuntu 26.04 packages it separately. Verify the selected GHC and Cabal
 versions after setting the runner path, before preparing dependencies.
+
+Review each distribution job independently. Keep fail-fast disabled so a
+missing package on one image leaves the other build results observable.

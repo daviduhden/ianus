@@ -243,3 +243,11 @@ OpenBSD compilation, supervision and packaged GHC compatibility remain unverifie
 The service does not call pledge or unveil. First inventory database journals,
 TLS/entropy, runtime threads, resolver sockets and file descriptors in an
 authorized OpenBSD test before designing a small pre-thread OS-specific binding.
+
+## Linux distribution build matrix
+
+The manual check builds and runs the unit suite on x86-64 in Ubuntu
+26.04, Debian 13 and Arch Linux containers. Debian 13 is the baseline;
+verify subsequent Debian releases and Arch snapshots on their own systems.
+The workflow records the exact native packages and Haskell tool versions.
+On Arch use a full system upgrade when installing build dependencies.
