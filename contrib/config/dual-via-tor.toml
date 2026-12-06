@@ -13,7 +13,7 @@
 # GNU Affero General Public License along with this program.
 # If not, see <https://www.gnu.org/licenses/>.
 [profile]
-display_name = "Ianus"
+display_name = "IANUS"
 full_name = "Ianus SimpleX Gateway"
 # Short public description (up to 160 characters).
 description = "Self-hosted SimpleX gateway"

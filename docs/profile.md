@@ -17,7 +17,9 @@ If not, see <https://www.gnu.org/licenses/>.
 
 # Public profile
 
-Ianus maps the TOML profile to SimpleX Chat 7.1.6 as follows.
+The default SimpleX display name is `IANUS`. To customize it, set
+`profile.display_name` in the TOML configuration. Ianus maps the public
+profile to SimpleX Chat 7.1.6 as follows.
 
 | Setting | SimpleX field | Ianus input limit |
 | --- | --- | --- |

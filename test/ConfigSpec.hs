@@ -71,6 +71,7 @@ run = do
     let valid = T.replace "FINGERPRINT" (T.replicate 43 "A" <> "=") template
         parse = either (fail . ("test configuration: " ++)) pure . parseConfig
     cfg <- parse valid
+    check "default SimpleX display name" $ cfgDisplayName cfg == "IANUS"
     forM_
         [ ("max_groups = 100", 10000)
         , ("max_pending_group_invitations = 100", 10000)

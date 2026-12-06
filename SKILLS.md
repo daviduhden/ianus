@@ -111,3 +111,7 @@ For a vendored Aeson build failure, check both encoding and decoding
 against the pinned compiler. Apply the Solo constructor patch after the
 scientific-number backport. Pin the exact Hackage timestamp reported by
 Cabal when the requested snapshot falls between index entries.
+
+For public profile defaults, keep the embedded config/ianus.toml template
+and the dual-network example in sync. Preserve the operator's configured
+capitalization when applying the SimpleX display name.
