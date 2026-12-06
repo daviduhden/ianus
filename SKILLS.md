@@ -135,3 +135,8 @@ warnings by package and source location.
 When reviewing a redundant constraint on a role-indexed GADT, check which
 constructors the public signature permits. Preserve that boundary when
 making the evidence explicit in the implementation.
+
+When Cabal reports several package diagnostics, check which package
+actually stopped the build. Compare record patterns to their constructor
+imports. Verify dependency patches in preparation order against the
+pinned archives, including backend-specific branches.
