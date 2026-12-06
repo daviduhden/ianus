@@ -1,0 +1,71 @@
+# Copyright (c) 2026, David Uhden Collado <david@uhden.dev>
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License
+# as published by the Free Software Foundation, version 3.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+# See the GNU Affero General Public License for more details.
+#
+# You should have received a copy of the
+# GNU Affero General Public License along with this program.
+# If not, see <https://www.gnu.org/licenses/>.
+--- a/src/Data/Aeson/TH.hs
++++ b/src/Data/Aeson/TH.hs
+@@ -990,9 +990,7 @@
+     (if rejectUnknownFields opts
+      then infixApp checkUnknownRecords [|(>>)|]
+      else id) $
+-    foldl' (\a b -> infixApp a [|(<*>)|] b)
+-           (infixApp (conE conName) [|(<$>)|] x)
+-           xs
++    applyFieldParsers conName fieldParsers
+     where
+       lookupField :: Type -> Q Exp
+       lookupField argTy
+@@ -1015,7 +1013,7 @@
+                           (appE [|show|] (varE unknownFields)))
+                       []
+               ]
+-      x:xs = [ lookupField argTy
++      fieldParsers = [ lookupField argTy
+                `appE` dispatchParseJSON jc conName tvMap argTy
+                `appE` litE (stringL $ show tName)
+                `appE` litE (stringL $ constructorTagModifier opts $ nameBase conName)
+@@ -1024,6 +1022,13 @@
+                       )
+              | (field, argTy) <- zip fields argTys
+              ]
++
++applyFieldParsers :: Name -> [ExpQ] -> ExpQ
++applyFieldParsers conName [] = [|pure|] `appE` conE conName
++applyFieldParsers conName (x:xs) =
++    foldl' (\a b -> infixApp a [|(<*>)|] b)
++           (infixApp (conE conName) [|(<$>)|] x)
++           xs
+ 
+ getValField :: Name -> String -> [MatchQ] -> Q Exp
+ getValField obj valFieldName matches = do
+@@ -1131,7 +1136,7 @@
+ parseProduct jc tvMap argTys tName conName numArgs =
+     [ do arr <- newName "arr"
+          -- List of: "parseJSON (arr `V.unsafeIndex` <IX>)"
+-         let x:xs = [ dispatchParseJSON jc conName tvMap argTy
++         let fieldParsers = [ dispatchParseJSON jc conName tvMap argTy
+                       `appE`
+                       infixApp (varE arr)
+                                [|V.unsafeIndex|]
+@@ -1143,10 +1148,7 @@
+                                            [|(==)|]
+                                            (litE $ integerL numArgs)
+                                 )
+-                                ( foldl' (\a b -> infixApp a [|(<*>)|] b)
+-                                         (infixApp (conE conName) [|(<$>)|] x)
+-                                         xs
+-                                )
++                                (applyFieldParsers conName fieldParsers)
+                                 ( parseTypeMismatch tName conName
+                                     (litE $ stringL $ "Array of length " ++ show numArgs)
+                                     ( infixApp (litE $ stringL "Array of length ")

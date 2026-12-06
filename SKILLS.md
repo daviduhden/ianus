@@ -115,3 +115,7 @@ Cabal when the requested snapshot falls between index entries.
 For public profile defaults, keep the embedded config/ianus.toml template
 and the dual-network example in sync. Preserve the operator's configured
 capitalization when applying the SimpleX display name.
+
+When reviewing Aeson TH parser changes, check empty field lists as well
+as nonempty records and positional products. Preserve field order and
+the generated array-length and unknown-field checks.
