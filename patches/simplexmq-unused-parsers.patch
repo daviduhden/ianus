@@ -12,6 +12,16 @@
 # You should have received a copy of the
 # GNU Affero General Public License along with this program.
 # If not, see <https://www.gnu.org/licenses/>.
+--- a/src/Simplex/Messaging/Agent/Store/SQLite/Util.hs
++++ b/src/Simplex/Messaging/Agent/Store/SQLite/Util.hs
+@@ -6,7 +6,6 @@
+     mkSQLiteAggFinal,
+     createStaticFunction,
+     createStaticAggregate,
+-    mkSQLiteFunc,
+   ) where
+ 
+ import Control.Exception (SomeException, catch, mask_)
 --- a/src/Simplex/Messaging/Parsers.hs
 +++ b/src/Simplex/Messaging/Parsers.hs
 @@ -37,8 +37,6 @@
