@@ -123,3 +123,7 @@ the generated array-length and unknown-field checks.
 For unused SimpleXMQ packages, compare direct imports with the modules
 enabled by client_library. Keep a server-only dependency and its original
 compiler-specific bounds in the server build when removing it from the client.
+
+When removing an unused upstream parser, check the library and upstream
+test imports separately. Keep the original version bound on any dependency
+that moves from the library to the tests.
