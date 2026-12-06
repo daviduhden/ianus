@@ -18,7 +18,7 @@ full_name = "Ianus SimpleX Gateway"
 # Short public description (up to 160 characters).
 description = "Self-hosted SimpleX gateway"
 # Long public description (up to 2048 characters). TOML multiline strings are supported.
-biography = ""
+biography = "Source code: https://github.com/daviduhden/ianus"
 # Absolute path to a local avatar image, or "" to omit.
 image = ""
 

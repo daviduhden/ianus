@@ -159,10 +159,14 @@ run = do
     invitationServerAllowed dualConfig (dualServer {port = "5223"}) &&
     not (invitationServerAllowed dualConfig (dualServer {port = "443"}))
   let summary = "A self-hosted gateway for SimpleX Chat group invitations, with one configured SMP relay and one XFTP server."
-      legacy = T.replace "biography = \"\"\n" "" valid
+      sourceBio = "Source code: https://github.com/daviduhden/ianus"
+      bioLine = "biography = \"" <> sourceBio <> "\""
+      legacy = T.replace (bioLine <> "\n") "" valid
       body = "Línea uno\n二"
-      withBio = T.replace "biography = \"\"" ("biography = \"\"\"" <> body <> "\"\"\"") valid
-  check "explicit biography selects native short field" $ cfgDescription cfg == summary && T.null (cfgBiography cfg)
+      withBio = T.replace bioLine ("biography = \"\"\"" <> body <> "\"\"\"") valid
+  check "default public profile includes the source repository" $ cfgDescription cfg == summary && cfgBiography cfg == sourceBio
+  cleared <- parse (T.replace bioLine "biography = \"\"" valid)
+  check "explicit empty biography clears the source link" $ T.null (cfgBiography cleared)
   old <- parse legacy
   check "legacy description stays in native long field" $ T.null (cfgDescription old) && cfgBiography old == summary
   multiline <- parse withBio

@@ -30,6 +30,7 @@ Ianus maps the TOML profile to SimpleX Chat 7.1.6 as follows.
 The installer supplies a two-faced Janus avatar at `/etc/ianus/profile.png`
 and preserves existing configuration and avatar files on upgrades. The default
 short description is “A self-hosted gateway for SimpleX Chat group invitations, with one configured SMP relay and one XFTP server.”
+The default public biography is `Source code: https://github.com/daviduhden/ianus`.
 For manual installations, copy `config/profile.png` to the configured path.
 
 Both description fields accept Unicode and line feeds. Empty strings clear the
