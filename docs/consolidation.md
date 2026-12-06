@@ -121,7 +121,8 @@ IANUS_TEST_CONFIG=/absolute/path/to/disposable-loopback.toml \
 ```
 
 Record dist-newstyle/cache/plan.json, dependency hashes, compiler and C toolchain
-versions and the native architecture. Collect warnings from all three build jobs and review them together. In a separate disposable deployment follow
+versions and the native architecture. The manual build matrix uses `-Werror`.
+Review diagnostics from all three jobs. In a separate disposable deployment follow
 the [installation guide](../INSTALL.md) and [validation matrix](validation.md).
 Keep test configuration, databases, test messages, packet traces and keys
 outside source control.

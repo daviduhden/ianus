@@ -61,5 +61,5 @@ jobs:
           test "$(cabal --numeric-version)" = '3.10.3.0'
       - run: scripts/prepare-sources.sh
       - run: cabal update
-      - run: cabal build ianus:exe:ianus ianus:test:ianus-unit ianus:test:ianus-integration
+      - run: cabal build ianus:exe:ianus ianus:test:ianus-unit ianus:test:ianus-integration --ghc-options=-Werror
       - run: cabal test ianus-unit --test-show-details=direct
