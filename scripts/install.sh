@@ -15,7 +15,7 @@
 # If not, see <https://www.gnu.org/licenses/>.
 # Stage or install files only. No account creation, policy load or service actions.
 set -eu
-test "$#" -eq 1 || { echo "usage: scripts/install PATH-TO-IANUS" >&2; exit 2; }
+test "$#" -eq 1 || { echo "usage: scripts/install.sh PATH-TO-IANUS" >&2; exit 2; }
 test -f "$1"
 test -x "$1"
 script=$(readlink -f -- "$0")

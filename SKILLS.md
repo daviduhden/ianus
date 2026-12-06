@@ -20,7 +20,7 @@ If not, see <https://www.gnu.org/licenses/>.
 ## Controller and schema review
 
 Compare each constructor, exported module, record label, migration, SQL column
-and response case against the revisions in cabal.project and scripts/prepare-sources.
+and response case against the revisions in cabal.project and scripts/prepare-sources.sh.
 Inspect Simplex.Chat, Library.Commands, Library.Subscriber and Store.Profiles.
 Trace new and restored profiles separately. Check exception paths between opening
 each store, starting workers and entering the administration loop.
@@ -90,3 +90,7 @@ and spacing alone do not qualify. Review the substance of the added line
 against the changed behavior. Use --format json for automation. Exit
 codes are 0 for success, 1 for a policy finding and 2 for an input or
 Git error.
+
+Keep the .sh suffix on shell scripts in the source tree. When renaming one,
+check Cabal source lists, workflow commands and installation examples. Install
+the OpenBSD service script as /etc/rc.d/ianus so rcctl uses the service name.

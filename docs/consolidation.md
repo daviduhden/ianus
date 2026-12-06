@@ -109,7 +109,7 @@ Prepare private loopback SMP and XFTP relays separately. The integration
 configuration must pass the fixture's strict numeric-loopback policy.
 
 ```sh
-scripts/prepare-sources
+scripts/prepare-sources.sh
 cabal update
 cabal build ianus:exe:ianus ianus:test:ianus-unit ianus:test:ianus-integration \
   --dry-run --with-compiler=ghc-9.6.3
@@ -131,7 +131,7 @@ outside source control.
 
 - Controller, persistence and protocol: src/Ianus/{Config,Contact,Control,Daemon,Simplex,Storage}.hs (the protocol frame format remains version 1; the socket layer handles readiness).
 - Regression coverage: test/{Main,ConfigSpec,LocalSpec,StoreSpec,GatewaySpec,ProfileIntegration}.hs.
-- Dependency preparation and manual CI: cabal.project, ianus.cabal, scripts/prepare-sources, patches/aeson-bounded-scientific.patch and .github/workflows/check.yml.
+- Dependency preparation and manual CI: cabal.project, ianus.cabal, scripts/prepare-sources.sh, patches/aeson-bounded-scientific.patch and .github/workflows/check.yml.
 - Deployment and operator guidance: contrib/apparmor/usr.local.bin.ianus, man/ianus.1, AGENTS.md, SKILLS.md, README.md, INSTALL.md, SECURITY.md, CHANGELOG.md and docs/{administration,consolidation,dependencies,profile,validation}.md.
 
 ## Initial consolidation inventory

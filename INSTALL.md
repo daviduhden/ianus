@@ -34,7 +34,7 @@ a native build.
 
 From the repository root, after authorization:
 
-    scripts/prepare-sources
+    scripts/prepare-sources.sh
     cabal update
     cabal build exe:ianus --with-compiler=ghc-9.6.3
     cabal test ianus-unit --with-compiler=ghc-9.6.3
@@ -73,7 +73,7 @@ finish the update. An existing regular configuration file, including one
 reached through a symlink, is preserved. A dangling symlink or other file
 type at the configuration path stops the installation. DESTDIR supports staging. It leaves service activation to the operator.
 
-    sudo scripts/install "$(cabal list-bin exe:ianus --with-compiler=ghc-9.6.3)"
+    sudo scripts/install.sh "$(cabal list-bin exe:ianus --with-compiler=ghc-9.6.3)"
     sudo systemd-sysusers /usr/local/lib/sysusers.d/ianus.conf
 
 Generate a new key once with a secure source and a private umask. The shell's
@@ -233,11 +233,11 @@ restart to reconcile the configured profile automatically, or run
 The Haskell core uses POSIX locks, signals, Unix sockets and filesystem modes.
 The rc.d script requires a dedicated _ianus account and group, private state,
 a trusted credentials directory and a readable private db-key. Install
-contrib/openbsd/ianus as /etc/rc.d/ianus and adjust paths. Use /var/run/ianus
+contrib/openbsd/ianus.sh as /etc/rc.d/ianus and adjust paths. Use /var/run/ianus
 for runtime state and set storage.directory to /var/db/ianus. Create the state
 directory with owner _ianus and mode 0700 before first startup. The rc.d
 script passes CREDENTIALS_DIRECTORY in the service user's login environment.
-On systems without the GNU coreutils used by scripts/prepare-sources,
+On systems without the GNU coreutils used by scripts/prepare-sources.sh,
 stage the verified dependencies on a build host first.
 OpenBSD compilation, supervision and packaged GHC compatibility remain unverified.
 The service does not call pledge or unveil. First inventory database journals,

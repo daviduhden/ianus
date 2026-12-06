@@ -86,7 +86,7 @@ also covers clearnet-only and onion-only servers.
 | src/Ianus/Storage.hs, Security.hs | Exclusive locks, durable revocation, credential and path checks |
 | src/Ianus/RateLimit.hs, Logging.hs | Monotonic admission window and fixed lifecycle events |
 | src/Ianus/CLI.hs, Protocol.hs, Control.hs, Daemon.hs | Local commands, bounded Unix socket protocol, signals and service readiness |
-| patches/, scripts/prepare-sources | Pinned transport allowlist patch and checked dependency preparation |
+| patches/, scripts/prepare-sources.sh | Pinned transport allowlist patch and checked dependency preparation |
 | test/, config/, contrib/, man/ | Verification sources, operator template, service and confinement policies, manual |
 
 Set `group.enabled = false` to use only the direct-contact gateway. Chat relays are group members used

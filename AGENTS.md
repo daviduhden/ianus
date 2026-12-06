@@ -24,7 +24,7 @@ services, or changing the host. A manual workflow is provided for future use.
 Do not commit, push, publish or send project source outside this checkout.
 
 Follow the pinned SimpleX Chat and SimpleXMQ sources in cabal.project and
-scripts/prepare-sources. Treat the two database files as one identity.
+scripts/prepare-sources.sh. Treat the two database files as one identity.
 Do not substitute the terminal executable, WebSocket server or a parser for
 the typed controller. Keep upstream diagnostics and stored contact text out
 of logs. Keep destructive operations explicit and serialized. Test examples

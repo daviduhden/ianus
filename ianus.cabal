@@ -26,10 +26,10 @@ extra-source-files:
   config/profile.png
   README.md INSTALL.md SECURITY.md CONTRIBUTING.md AGENTS.md SKILLS.md CHANGELOG.md
   cabal.project docs/*.md man/ianus.1 patches/*.patch
-  scripts/install scripts/uninstall scripts/prepare-sources
+  scripts/install.sh scripts/uninstall.sh scripts/prepare-sources.sh
   contrib/systemd/ianus.service contrib/systemd/tor-only.conf contrib/sysusers.d/ianus.conf
   contrib/apparmor/usr.local.bin.ianus contrib/nftables/ianus-tor.nft
-  contrib/openbsd/ianus
+  contrib/openbsd/ianus.sh
   contrib/README.md contrib/config/dual-via-tor.toml
 
 common settings
