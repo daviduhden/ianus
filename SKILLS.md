@@ -109,4 +109,5 @@ variables at their assignments so unused local variables still surface.
 
 For a vendored Aeson build failure, check both encoding and decoding
 against the pinned compiler. Apply the Solo constructor patch after the
-scientific-number backport.
+scientific-number backport. Pin the exact Hackage timestamp reported by
+Cabal when the requested snapshot falls between index entries.
