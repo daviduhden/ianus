@@ -57,6 +57,7 @@ unpack "$github/simplex-chat/libbbs/tar.gz/5a51a4307e7983d76165e654f34507def5ed4
 git apply --directory="$stage/simplexmq" patches/simplexmq-server-policy.patch
 git apply --directory="$stage/simplexmq" patches/simplexmq-client-dependencies.patch
 git apply --directory="$stage/simplexmq" patches/simplexmq-unused-parsers.patch
+git apply --directory="$stage/simplexmq" patches/simplexmq-entity-service-role.patch
 publish simplexmq
 
 unpack "$github/simplex-chat/aeson/tar.gz/aab7b5a14d6c5ea64c64dcaee418de1bb00dcc2b" 5cedadff2ae3c4603cae46affdbcdf163b191c121993906172fb37c7834f3004 "$stage/aeson"
