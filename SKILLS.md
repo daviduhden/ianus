@@ -127,3 +127,7 @@ compiler-specific bounds in the server build when removing it from the client.
 When removing an unused upstream parser, check the library and upstream
 test imports separately. Keep the original version bound on any dependency
 that moves from the library to the tests.
+
+Keep compiler warnings visible in the manual build matrix. When reviewing
+a run, collect diagnostics from all three distributions and group repeated
+warnings by package and source location.
