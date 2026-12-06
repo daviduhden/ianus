@@ -94,3 +94,8 @@ Git error.
 Keep the .sh suffix on shell scripts in the source tree. When renaming one,
 check Cabal source lists, workflow commands and installation examples. Install
 the OpenBSD service script as /etc/rc.d/ianus so rcctl uses the service name.
+
+When hsc2hs fails during dependency preprocessing, inspect the GCC link
+command for the selected linker. The GHC 9.6.3 bindist requests gold;
+Ubuntu 26.04 packages it separately. Verify the selected GHC and Cabal
+versions after setting the runner path, before preparing dependencies.
