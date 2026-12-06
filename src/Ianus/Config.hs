@@ -388,11 +388,11 @@ decodeConfig creds t = do
     validateBiography cfgBiography
     validateImagePath cfgImage
 
-    c <- section t "contact" ["permanent_address", "auto_accept", "allow_incognito", "welcome_message"]
-    bool c "permanent_address" >>= (\b -> require b "Only permanent contact addresses are implemented.")
-    cfgAutoAccept <- bool c "auto_accept"
-    bool c "allow_incognito" >>= (\b -> require b "A remote incognito profile cannot be identified or rejected.")
-    cfgWelcomeMessage <- string c "welcome_message"
+    contact <- section t "contact" ["permanent_address", "auto_accept", "allow_incognito", "welcome_message"]
+    bool contact "permanent_address" >>= (\b -> require b "Only permanent contact addresses are implemented.")
+    cfgAutoAccept <- bool contact "auto_accept"
+    bool contact "allow_incognito" >>= (\b -> require b "A remote incognito profile cannot be identified or rejected.")
+    cfgWelcomeMessage <- string contact "welcome_message"
     require (T.length cfgWelcomeMessage <= 1024 && cleanMultiline cfgWelcomeMessage) "Invalid contact.welcome_message."
 
     n <- section t "network" ["strict_servers", "connect_timeout", "reconnect", "ipv4", "ipv6", "retry_initial", "retry_max", "invitation_hosts"]
