@@ -175,7 +175,7 @@ withController operation cfg prefix key use = do
                 [u@User{activeUser = True, userChatRelay = BoolDef False, clientService = BoolDef False}] -> do
                     when (storeState == ExistingStores) $ withTransaction chat $ \chatDB ->
                         withTransaction agent (requireQuiescentTransfers chatDB)
-                    unless (cfgGroupEnabled cfg) $ withTransaction chat $ \db -> checkDirectAccount db u
+                    unless (cfgGroupEnabled cfg) $ withTransaction chat $ \chatDB -> checkDirectAccount chatDB u
                     pure (Just u)
                 [User{activeUser = True}] -> fail "Cannot open a chat relay or client service identity as a contact gateway."
                 _ -> fail "The database must contain one active gateway profile."
@@ -226,8 +226,8 @@ groupHooks cfg store liveController hooks = do
     limiter <- newLimiter (cfgRequestsPerMinute cfg)
     reservations <- newMVar Nothing
     let denied = Left $ GRRUnknown "Admission unavailable"
-        decide info@GroupInfo{groupId = actual} GroupLinkInfo{groupId = target, memberRole = role} _
-            | managedGroup cfg info && actual == target && (role == GRMember || role == GRObserver) = do
+        decide candidateGroup@GroupInfo{groupId = actual} GroupLinkInfo{groupId = target, memberRole = role} _
+            | managedGroup cfg candidateGroup && actual == target && (role == GRMember || role == GRObserver) = do
                 ok <- admit limiter
                 topology <- if ok then readTVarIO liveController >>= maybe (pure QueuesUnknown) (\cc -> knownGroupQueues cfg cc actual) else pure QueuesUnknown
                 if topology /= QueuesAllowed

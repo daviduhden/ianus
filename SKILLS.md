@@ -140,3 +140,7 @@ When Cabal reports several package diagnostics, check which package
 actually stopped the build. Compare record patterns to their constructor
 imports. Verify dependency patches in preparation order against the
 pinned archives, including backend-specific branches.
+
+In controller startup and admission hooks, distinguish database options
+from transaction handles and group records from CLI parser combinators.
+GHC checks for shadowing of imported names as well as local bindings.
