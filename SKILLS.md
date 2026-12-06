@@ -119,3 +119,7 @@ capitalization when applying the SimpleX display name.
 When reviewing Aeson TH parser changes, check empty field lists as well
 as nonempty records and positional products. Preserve field order and
 the generated array-length and unknown-field checks.
+
+For unused SimpleXMQ packages, compare direct imports with the modules
+enabled by client_library. Keep a server-only dependency and its original
+compiler-specific bounds in the server build when removing it from the client.

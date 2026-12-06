@@ -55,6 +55,7 @@ unpack "$github/simplex-chat/simplexmq/tar.gz/30d3edf0e272c2da0af64f83dce9b7d53a
 unpack "$github/supranational/blst/tar.gz/db3defd0d501cc2bb1cdd59cb955d1a421821441" 960c397b801b891e5ca14890c5f9ece050b6c10d5dd6bdcbe8a658e769ac2c8e "$stage/simplexmq/cbits/blst"
 unpack "$github/simplex-chat/libbbs/tar.gz/5a51a4307e7983d76165e654f34507def5ed409f" dd068067699cddf00fc7a0d707ed180ab667278a5782ed48414e230f52987e46 "$stage/simplexmq/cbits/libbbs"
 git apply --directory="$stage/simplexmq" patches/simplexmq-server-policy.patch
+git apply --directory="$stage/simplexmq" patches/simplexmq-client-dependencies.patch
 publish simplexmq
 
 unpack "$github/simplex-chat/aeson/tar.gz/aab7b5a14d6c5ea64c64dcaee418de1bb00dcc2b" 5cedadff2ae3c4603cae46affdbcdf163b191c121993906172fb37c7834f3004 "$stage/aeson"

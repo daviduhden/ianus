@@ -1,0 +1,34 @@
+# Copyright (c) 2026, David Uhden Collado <david@uhden.dev>
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License
+# as published by the Free Software Foundation, version 3.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+# See the GNU Affero General Public License for more details.
+#
+# You should have received a copy of the
+# GNU Affero General Public License along with this program.
+# If not, see <https://www.gnu.org/licenses/>.
+--- a/simplexmq.cabal
++++ b/simplexmq.cabal
+@@ -445,13 +445,15 @@
+   if impl(ghc >= 9.6.2)
+     build-depends:
+         bytestring ==0.11.*
+-      , template-haskell ==2.20.*
+       , text >=2.0.1 && <2.2
++    if !flag(client_library)
++      build-depends: template-haskell ==2.20.*
+   if impl(ghc < 9.6.2)
+     build-depends:
+         bytestring ==0.10.*
+-      , template-haskell ==2.16.*
+       , text >=1.2.3.0 && <1.3
++    if !flag(client_library)
++      build-depends: template-haskell ==2.16.*
+ 
+ executable ntf-server
+   if flag(client_library)
