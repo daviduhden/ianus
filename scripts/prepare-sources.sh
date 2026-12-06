@@ -57,6 +57,9 @@ publish simplex-chat
 
 unpack "$github/simplex-chat/simplexmq/tar.gz/30d3edf0e272c2da0af64f83dce9b7d53a5f1eb2" 4306155f6434071c375da69a93ab63554aadf9c6eec7f0f2f848a26dfb7d3892 "$stage/simplexmq"
 unpack "$github/supranational/blst/tar.gz/db3defd0d501cc2bb1cdd59cb955d1a421821441" 960c397b801b891e5ca14890c5f9ece050b6c10d5dd6bdcbe8a658e769ac2c8e "$stage/simplexmq/cbits/blst"
+# assembly.S combines these ELF inputs. Let the assembler infer the
+# GNU-stack section type, preserving its empty (non-executable) flags.
+sed -i 's/^\([.]section[[:space:]][[:space:]]*[.]note[.]GNU-stack,""\),@progbits$/\1/' "$stage"/simplexmq/cbits/blst/build/elf/*-x86_64.s
 unpack "$github/simplex-chat/libbbs/tar.gz/5a51a4307e7983d76165e654f34507def5ed409f" dd068067699cddf00fc7a0d707ed180ab667278a5782ed48414e230f52987e46 "$stage/simplexmq/cbits/libbbs"
 git apply --directory="$stage/simplexmq" patches/simplexmq-server-policy.patch
 git apply --directory="$stage/simplexmq" patches/simplexmq-client-dependencies.patch

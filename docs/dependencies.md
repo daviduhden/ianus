@@ -74,6 +74,11 @@ source archives omit submodule contents. The preparation script also
 verifies the Chat archive at its pinned revision and applies the client
 warning fixes before Cabal reads the local package. Chat's Android
 submodule is outside the Haskell client build.
+
+For x86-64 ELF, the pinned blst assembly includes multiple GNU-stack
+section declarations in one translation unit. Source preparation keeps
+their empty flags and lets the assembler infer the section type. This
+change concerns object metadata only.
 [Image bindings](https://github.com/simplex-chat/hs-jpeg-turbo/tree/d0a4d954038ee5bcb5c4dc9372a6fb0b05fed77c)
 and [Cabal git driver](https://github.com/haskell/cabal/blob/cabal-install-v3.10.3.0/cabal-install/src/Distribution/Client/VCS.hs).
 
