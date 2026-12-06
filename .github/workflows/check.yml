@@ -28,7 +28,11 @@ jobs:
       - name: Install native build dependencies
         run: |
           if command -v pacman >/dev/null; then
-            pacman -Syu --noconfirm --needed base-devel git curl numactl gmp libffi openssl zlib xz diffutils
+            set --
+            for pkg in base-devel git curl numactl gmp libffi openssl zlib xz diffutils; do
+              if ! pacman -Q "$pkg" >/dev/null 2>&1; then set -- "$@" "$pkg"; fi
+            done
+            pacman -Syu --noconfirm "$@"
           else
             apt-get update
             DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends build-essential pkg-config libgmp-dev libffi-dev libnuma-dev libssl-dev zlib1g-dev ca-certificates curl git xz-utils
