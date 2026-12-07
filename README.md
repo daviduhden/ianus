@@ -38,11 +38,24 @@ An optional `ianus init` does the same setup and exits. Run init as the
 service user, with the same credentials and with the service stopped.
 
     ianus status
+    ianus storage status
+    ianus limits status
     ianus address
     ianus group invitations
     ianus group list
     ianus group status 42
     ianus group link 42 --qr > group-invitation.pbm
+
+Anyone admitted as a contact can send `!invite` in a direct SimpleX chat.
+Ianus replies in that conversation with a separate, single-use invitation to
+contact the bot. In a managed group, an active member can send `/link`
+as a text message to request the group's reusable invitation there. The group
+description can be empty. The Unix socket
+remains the operator interface for changing settings and revoking links.
+
+Ianus records the reusable contact address and generated links in a private
+SQLite database at `/var/lib/ianus/links.sqlite3` by default. See the
+[registry settings](docs/administration.md#link-registry) for limits and backup.
 
 Direct-contact operations:
 

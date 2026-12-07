@@ -45,3 +45,10 @@ When changing Ianus, update this guide or [the maintenance playbook](SKILLS.md)
 with the decision or review technique a future maintainer needs. Inspect the
 diff with the Python knowledge checker described in the playbook. A passing
 result still requires a reviewer to judge whether the guidance fits the change.
+
+Record links before returning them through the CLI or SimpleX Chat. Keep public replies scoped to the incoming conversation and keep operator mutations on the Unix socket.
+
+Public requests must charge the global and per-conversation sliding windows
+before enqueueing. Revalidate the initiating chat item, sender and link
+before replying. Recovery after an uncertain send must preserve pending
+reservations. Keep registry capacity reporting on the private daemon socket.

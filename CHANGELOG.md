@@ -19,6 +19,12 @@ If not, see <https://www.gnu.org/licenses/>.
 
 ## 0.1.0.0 (unreleased)
 
+Public chat commands now support scoped group link replies and one-time
+private invitations with per-conversation and global rate limits. The
+protected CLI reports registry usage and limits, and can revoke the bot's
+own group link. The plaintext, size-limited SQLite archive contains URI
+values only. New command and crash-recovery fixtures await execution.
+
 Initial local source delivery of the SimpleX contact gateway, Unix administration
 interface, pinned client integration, and deployment policies. Dynamic validation
 and any distribution require a separate authorization.

@@ -76,7 +76,14 @@ arrival time, profile reuse and other behavior.
 
 ## State, messages and abuse
 
-SQLCipher protects both SQLite stores when enabled. The process and its
+The link registry is a separate, unencrypted SQLite file, including when
+SQLCipher protects the two SimpleX identity stores. Anyone able to read it
+can recover invitation URIs, including active bearer links. Protect the
+service directory and backups with filesystem permissions and disk encryption.
+The registry records only URIs. The official stores also contain the contact,
+group and connection state required by the protocol.
+
+SQLCipher protects both identity stores when enabled. The process and its
 dependencies handle plaintext while running. Haskell's runtime, allocator,
 swap, backups and crash dumps require host protections. The unit disables core
 dumps. Secure erasure from SSDs, snapshots, journals and the Haskell heap is
@@ -195,8 +202,10 @@ prevent communication with participants using other servers. The admission
 rate window is local to this process. Link admission reserves capacity
 conservatively, and aborted joins can consume capacity until restart.
 Account-level member counts include persisted membership records. Resource
-limits remain necessary for rejected requests and traffic from other group
-administrators.
+limits remain necessary for incoming traffic and traffic from other group
+administrators. When the Ianus membership hook refuses a request, the
+subscriber discards the agent invitation without creating a rejection member
+or sending a rejection message. The remote requester may see no response.
 
 
 The Tor systemd drop-in also masks the usual systemd-resolved, nscd and SSSD
@@ -212,3 +221,45 @@ command the CLI checks that the peer UID owns the private runtime directory.
 An unavailable peer identity fails closed. Linux and OpenBSD need native
 credential and socket-cleanup tests. AppArmor explicitly denies packet and
 raw IP sockets. The daemon still needs ordinary TCP and Unix sockets.
+
+### Resource exhaustion
+
+`limits.connection_requests_per_minute` sets independent sliding-minute
+budgets. The private control socket charges each accepted connection before
+reading the request, including reads, malformed requests and abandoned
+handshakes. Remote chat traffic cannot spend the operator's control budget.
+Public chat commands share a global budget and a configurable per-conversation budget
+(`limits.public_per_conversation_per_minute`, default 3). The event reader enforces
+both bounds before queueing work. Rejected traffic cannot grow the sender map
+or trigger a chat reply. The limits reset when the process restarts.
+
+Contact overflow cleanup has a separate budget. Group joins are charged
+before the membership and queue inspection. Only one group-link admission
+inspection can run at a time; overlapping attempts are declined. Background
+scans coalesce event notifications and pause between passes.
+
+The systemd unit sets a 768 MiB memory pressure threshold, a 1 GiB memory
+ceiling and a zero swap allowance on systems with the corresponding cgroup
+controllers. Upstream SimpleX still receives and may store traffic before
+Ianus sees it. Configure a filesystem quota or dedicated volume for the
+entire state directory, including journals and the identity databases.
+The link registry size limit protects only its own main file.
+
+
+### Public command freshness
+
+Commands are case-sensitive, standalone text. Spaces, extra arguments, quotes,
+forwards, edits, attachments and scoped group conversations are ineligible.
+The bot accepts `/link` and the older `!link` spelling in the main group chat
+and `!invite` in an admitted direct chat. Both group spellings consume the
+same conversation budget. Work can be dropped when a queue fills, the
+request expires, or authorization becomes uncertain. A participant can send a
+fresh command. An uncertain reply never triggers automatic delivery to another
+conversation.
+
+The controller and agent allocate bounded internal queues from the pinned
+`tbqSize` (default 1024). Their entries are events and may contain several
+items. Ianus examines at most 32 items per new-item event. These limits
+bound queued entries, not the total bytes in upstream storage or transport
+buffers. A working egress policy and a quota on the entire state volume
+remain deployment requirements for strict network and disk isolation.

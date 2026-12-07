@@ -22,6 +22,40 @@ The implementation targets SimpleX Chat 7.1.6.0 and patched SimpleXMQ
 run during this phase. Use the [dependency audit](dependencies.md) for
 source revisions and applicable advisory ranges.
 
+## Current working-tree verification boundary
+
+The latest historical amd64 matrix linked the executable at `99260ac`.
+Both test components had compilation errors and the unit runner was skipped.
+The [CI inventory and acceptance criteria](validation.md#recorded-ci-baseline-and-next-authorization)
+distinguish these observations from the current source.
+
+The public group path rechecks the incoming member, chat item, transport
+inventory and current link under the pinned controller's group lock before
+sending. Direct invitations use the originating admitted contact's connection.
+The first pending message can be delivered before the agent's reconnect
+notification. The worker verifies its delivery connection and excludes
+pre-boundary, expired and uncertain requests. Tests include an ordinary member
+in a group with an empty description and private quoted and edited commands.
+
+The registry uses one URI column in each of two tables, a cross-table duplicate
+guard, DELETE journaling and a page ceiling. An empty marker protects an
+established archive from implicit recreation. A surviving nonempty archive
+also prevents replacing a missing SimpleX identity. Archive and identity
+stores must be backed up together. Complete loss of the state directory
+cannot be detected by any in-directory marker.
+
+The operator can inspect effective registry page accounting and configured
+request budgets through the private socket. A refusal in the group admission
+hook follows the pinned agent's local discard path. Saturation of the public
+request queue and saturation of subscription tracking have different recovery
+behavior; see [administration](administration.md#link-registry).
+
+The source, TOML, manual, shell syntax and workflow definitions have static
+checks. Public delivery and revocation races, actual disk exhaustion, sustained
+pressure, IPv6 transport, host firewall enforcement and native builds still
+require an authorized dynamic run. Observing a local role change cannot revoke
+copies of a link already held by participants.
+
 ## Group operation and recovery review
 
 The input already implemented persisted identity, contact admissions, event
@@ -88,7 +122,7 @@ resolved Aeson and text-iso8601 package sources in the first solver plan.
 
 | Priority | Evidence and consequence | Required observation |
 |---|---|---|
-| High | No build or link has established that the pinned Haskell and native graph resolves together. | Build both Linux architectures, retain the solver plan and native library inventory. |
+| High | Historical CI linked the daemon at commit 99260ac on three x86-64 distributions. The current source and the arm64 native graph still need a clean build. | Build both Linux architectures, retain the solver plan and native library inventory. |
 | High | The source restricts endpoint selection. Socket capture and enforcement by Tor, nftables and AppArmor remain unverified. | Observe DNS, IPv4 and IPv6 under relay loss, proxy loss, restored queues and hostile peer relay selections. |
 | High | Controller/database and filesystem marker updates use distinct transactions. A complete lost state directory also loses local evidence of its identity. | Inject failures on disposable stores and verify an offline restore with only one identity running. |
 | High | The native codec, FFI credential ACL handling and SQLCipher provider checks require platform testing. | Verify actual credential delivery, wrong-key rejection, header checks, metadata removal and peak memory. |

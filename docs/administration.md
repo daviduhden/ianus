@@ -156,7 +156,7 @@ and [group link handler](https://github.com/simplex-chat/simplex-chat/blob/f01bf
 ## One-time invitations and relay addresses
 
 Use the reusable address for open enrollment. To invite one person privately,
-generate a fresh SimpleX invitation and send the returned link to that
+in direct-contact mode, generate a fresh SimpleX invitation and send it to that
 person over a trusted channel. Whoever receives the link can attempt to use
 it. Each invocation below creates a separate invitation.
 
@@ -276,3 +276,62 @@ message submission can leave a locally committed result. Check the effective
 state before retrying. Uninterruptible native calls can delay shutdown.
 The old unversioned read commands remain recognized. Legacy mutations
 require a CLI upgrade. Clients never negotiate by resending a mutation.
+
+## Link registry
+
+Give participants the output of `ianus address`. Both operating modes require
+one configured SMP server. A single server URI may list multiple hostnames
+for the same pinned identity. Admission policy still applies. An accepted
+contact can send exactly `!invite` in a direct chat to request a new single-use
+invitation. An active participant can send `/link` in a managed group's main
+chat as a text message to request its current reusable link. The group description
+can be empty. All members share the group's `limits.public_per_conversation_per_minute`
+budget (default 3). The global public budget is
+`limits.connection_requests_per_minute` (default 30). Both use sliding
+60-second windows. The legacy spelling
+`!link` uses the same limit. Neither command accepts a target
+ID. Send the command as a new, unquoted text message, using exactly the
+lowercase spelling shown. Leading or trailing whitespace, attachments, edits,
+forwards and arguments are ineligible. The event reader uses the broker item
+timestamp, the latest observed subscription boundary and a 60-second
+freshness window. Clock skew or slow delivery can suppress a valid command.
+The worker rechecks the item and its sender before dispatch. Public commands
+share a bounded queue and a rate budget. Under load a
+request may receive no reply. Pending subscriptions are tracked in memory for
+at most 16,384 connections, with eight relays per connection and up to 16,384
+entries in a subscription event. An overflow suspends public commands until
+restart. The local `ianus status` then returns `public-commands-suspended`.
+Investigate connection churn or excessive fanout before restarting.
+
+Use `ianus --json limits status` for the running global and per-conversation
+budgets. `ianus --json storage status` reports allocated, reusable, effective
+limit and page size in bytes as JSON numbers, plus a `writes` state of
+`enabled` or `suspended`. Both queries use the protected daemon socket. The
+operator can list and explicitly revoke outstanding private invitations in
+either mode, including an invitation whose reply was lost.
+
+The registry path is `links.sqlite3` under `storage.directory`, normally
+`/var/lib/ianus`. The two tables, `contact_links` and `generated_links`, each
+contain one column, `uri`. A URI can occur only once across both tables.
+Entries survive consumption and revocation. Use the live controller to check
+availability. Keep the empty `links.sqlite3.established` marker with the
+archive. It prevents silent recreation after the loss of the database alone.
+Links consumed or revoked before upgrading cannot be recovered
+from the registry.
+
+Use `ianus group revoke-link ID --yes` to revoke the link managed by the
+bot for that group. Inspect `ianus group status ID` after an interrupted
+operation. A recorded issuance prevents automatic replacement. Explicit
+reconciliation authorizes a new attempt. A role change can stop future
+distribution while previously distributed invitations remain usable.
+
+Set `storage.link_registry_max_bytes` to change the default of 1,000,000,000
+bytes. SQLite rounds down to whole pages. New links must be recorded before
+delivery. A SQLite write failure such as a full disk suspends new issuance
+for the lifetime of the process. Inspect `ianus storage status`, correct the
+underlying storage issue, and restart to clear the suspension. For an
+exhausted registry file, increase the configured limit first. Previously
+recorded URIs can still be checked during suspension. Keep the existing
+archive so consumed or revoked URIs remain protected against reuse.
+The limit covers the main registry file. Budget separately for SQLite's
+temporary rollback journal, the two SimpleX identity databases and backups.

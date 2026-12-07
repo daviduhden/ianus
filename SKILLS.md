@@ -144,3 +144,11 @@ pinned archives, including backend-specific branches.
 In controller startup and admission hooks, distinguish database options
 from transaction handles and group records from CLI parser combinators.
 GHC checks for shadowing of imported names as well as local bindings.
+
+Check link issuance against the configured SMP identity. Review the registry schema and private directory permissions together. The registry stores URI text only and must detect duplicates across both tables.
+
+Compare public commands with the pinned controller's received-item
+constructors, store columns and broker timestamp semantics. Test exact text
+and group scope separately from CLI parsing. Validate that an ordinary
+member can request a link while revoked or unavailable authority prevents
+export. Keep storage accounting independent of link enumeration.
