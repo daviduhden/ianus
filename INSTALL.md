@@ -144,6 +144,14 @@ Rolling a ratcheted messaging database backward can desynchronize existing
 connections. A restored instance must not run alongside its original.
 Use the same account, directories and credential after upgrading.
 
+Include the private link archive (`links.sqlite3` and its empty
+`links.sqlite3.established` marker) in the stopped-service
+backup so duplicate detection retains its history across restores. Protect
+its contents even when the identity stores use SQLCipher. Restore the complete
+stopped-service directory, including a rollback journal if one was present.
+A WAL or SHM file for `links.sqlite3` is unexpected. Preserve the backup
+and investigate offline before reopening the service.
+
 Set a filesystem quota on state storage and plan for migrations and backups.
 The unit limits CPU time to one full CPU, memory to 1 GiB, tasks to 128 and
 open descriptors to 4096. Tune CPUQuota, MemoryMax, TasksMax and LimitNOFILE

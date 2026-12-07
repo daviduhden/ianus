@@ -25,8 +25,11 @@ module Ianus.Storage (
     recordRevocation,
     clearRevocation,
     StoreState (..),
+    fileStatus,
+    privateRegularFile,
     inspectStores,
     markEstablished,
+    wasEstablished,
     addressWasPublished,
     markAddressPublished,
     groupLinkAttempted,
@@ -208,7 +211,7 @@ data StoreState = FreshStores | ExistingStores | EstablishedStores
 
 inspectStores :: FilePath -> IO StoreState
 inspectStores prefix = do
-    established <- regularMarker (prefix <> ".established")
+    established <- wasEstablished prefix
     published <- addressWasPublished prefix
     groups <- groupHistory prefix
     let dir = takeDirectory prefix
@@ -228,6 +231,9 @@ inspectStores prefix = do
             | all ((> 0) . fileSize) [chat, agent] ->
                 pure $ if established || published || revoked || groups then EstablishedStores else ExistingStores
         _ -> reject "Missing or invalid database pair. Restore a consistent offline backup."
+
+wasEstablished :: FilePath -> IO Bool
+wasEstablished prefix = regularMarker (prefix <> ".established")
 
 markEstablished :: FilePath -> IO ()
 markEstablished prefix = writeMarker (prefix <> ".established")

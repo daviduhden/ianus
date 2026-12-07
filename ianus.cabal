@@ -48,6 +48,7 @@ library
     Ianus.Daemon
     Ianus.Group
     Ianus.GroupQueues
+    Ianus.LinkRegistry
     Ianus.Logging
     Ianus.Network
     Ianus.Profile
@@ -76,11 +77,11 @@ test-suite ianus-unit
   type: exitcode-stdio-1.0
   hs-source-dirs: test
   main-is: Main.hs
-  other-modules: AvatarFixture, ConfigSpec, LocalSpec, LoggingSpec, ProfileSpec, RetrySpec, StoreSpec
+  other-modules: AvatarFixture, ConfigSpec, LinkRegistrySpec, LocalSpec, LoggingSpec, ProfileSpec, RetrySpec, StoreSpec
   ghc-options: -threaded
   build-depends:
     base, aeson, async, bytestring, containers, directory, filepath, ianus,
-    network, QuickCheck, simplex-chat, simplexmq, stm, text, time, unix
+    network, QuickCheck, simplex-chat, simplexmq, sqlcipher-simple, stm, text, time, unix
 
 test-suite ianus-integration
   import: settings
