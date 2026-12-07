@@ -111,7 +111,7 @@ Expiration depends on upstream cleanup and does not erase backups,
 SQLite free pages or messages kept by peers. The built-in SimpleX team
 contact card is local profile data; its creation establishes no connection.
 A site avatar and description become public. Supply trusted, small local
-images. Ianus reads up to 1 MiB from a verified regular file and limits
+images. Ianus reads up to 3 MiB from a verified regular file and limits
 both dimensions to 2048 pixels before decoding it. Decoding still allocates
 native buffers. The process memory limit covers concurrent runtime allocations.
 

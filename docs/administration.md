@@ -45,7 +45,7 @@ In an older configuration with no biography key, description retains its
 original long-field meaning. Add an explicit biography key when using the
 short description. Both text fields accept UTF-8 and line feeds. Empty
 optional fields clear their values. An empty image path removes the avatar.
-The file limit is 1 MiB and each side must be at most 2048 pixels before
+The file limit is 3 MiB and each side must be at most 2048 pixels before
 pixel decoding. The SimpleX pipeline crops and re-encodes the pixels.
 The codec still needs native working memory. Configure an exact AppArmor
 read rule for the daemon-side path.

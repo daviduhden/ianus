@@ -27,9 +27,9 @@ profile to SimpleX Chat 7.1.6 as follows.
 | `full_name` | `Profile.fullName` | 128 characters, single line |
 | `description` | `Profile.shortDescr` | 160 characters |
 | `biography` | `Profile.description` | 2048 characters |
-| `image` | `Profile.image` | Local JPEG or PNG, at most 1 MiB and 2048 pixels per side |
+| `image` | `Profile.image` | Local JPEG or PNG, at most 3 MiB and 2048 pixels per side |
 
-The installer supplies a two-faced Janus avatar at `/etc/ianus/profile.png`
+The installer supplies a 1254 × 1254 PNG avatar at `/etc/ianus/profile.png`
 and preserves existing configuration and avatar files on upgrades. The default
 short description is “A self-hosted gateway for SimpleX Chat group invitations, with one configured SMP relay and one XFTP server.”
 The default public biography is `Source code: https://github.com/daviduhden/ianus`.

@@ -21,7 +21,7 @@ import qualified Data.ByteString as B
 import Ianus.Profile (loadAvatar)
 import Ianus.Security (AdminError (..))
 import Simplex.Chat.Types (ImageData)
-import System.Directory (removeDirectoryRecursive)
+import System.Directory (copyFile, removeDirectoryRecursive)
 import System.FilePath ((</>))
 import System.Posix.Files (createNamedPipe, createSymbolicLink, setFileMode)
 import System.Posix.Temp (mkdtemp)
@@ -38,6 +38,10 @@ profileTests = bracket (mkdtemp "/tmp/ianus-avatar-") removeDirectoryRecursive $
             case result of
                 Left _ -> pure ()
                 Right _ -> fail label
+    let bundled = dir </> "default.png"
+    copyFile "config/profile.png" bundled
+    setFileMode bundled 0o600
+    _ <- loadAvatar bundled
     B.writeFile plain (header <> pixels)
     B.writeFile annotated (header <> metadata <> pixels)
     setFileMode plain 0o600
@@ -182,7 +186,7 @@ profileTests = bracket (mkdtemp "/tmp/ianus-avatar-") removeDirectoryRecursive $
     B.writeFile mismatch (header <> pixels)
     setFileMode mismatch 0o600
     refused "PNG with JPEG extension was accepted" mismatch
-    B.writeFile large (B.replicate 1048577 0)
+    B.writeFile large (B.replicate (3 * 1024 * 1024 + 1) 0)
     setFileMode large 0o600
     result <- try (loadAvatar large) :: IO (Either AdminError ImageData)
     case result of

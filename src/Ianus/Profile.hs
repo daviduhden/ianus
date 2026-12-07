@@ -72,7 +72,7 @@ loadAvatar path = convert `catch` encoderFailed
         either reject pure $ validateImagePath (T.pack path)
         let ext = map toLower (takeExtension path)
         unless (ext `elem` [".jpg", ".jpeg", ".png"]) $ reject "Use a JPEG or PNG profile image."
-        bytes <- readTrustedInput path 1048576
+        bytes <- readTrustedInput path (3 * 1024 * 1024)
         (w, h) <-
             if ext == ".png"
                 then do
