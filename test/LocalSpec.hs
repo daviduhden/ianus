@@ -74,8 +74,8 @@ localTests = bracket (mkdtemp "/tmp/ianus-local-") removeDirectoryRecursive $ \d
     assert "invitation creation requires a versioned frame" $ parseCommand "create-invitation" == Nothing
     let message = SendText 17 "α\nremove-confirmed 2"
         frame = encodeRequest message
-        groupReads = [GroupStatus 4, GroupInvitations, GroupInvitationsAfter 5]
-        groupWrites = [GroupAccept 6, GroupReject 7, GroupReconcile 8, GroupLeave 9]
+        groupReads = [StorageStatus, LimitsStatus, GroupStatus 4, GroupInvitations, GroupInvitationsAfter 5]
+        groupWrites = [GroupAccept 6, GroupReject 7, GroupReconcile 8, GroupRevokeLink 10, GroupLeave 9]
         commands =
             groupReads
                 ++ groupWrites
@@ -114,6 +114,9 @@ localTests = bracket (mkdtemp "/tmp/ianus-local-") removeDirectoryRecursive $ \d
                             `elem` ( groupReads
                                         ++ groupWrites
                                         ++ [ Status
+                                           , Invitations
+                                           , InvitationsAfter 2
+                                           , RevokeInvitation 3
                                            , Address
                                            , GroupLink
                                            , GroupLinkFor 2
@@ -168,6 +171,23 @@ localTests = bracket (mkdtemp "/tmp/ianus-local-") removeDirectoryRecursive $ \d
     stateJson <- jsonResult (GroupStatus 12) "link-available"
     assert "group status keeps its identifier separate from its state" $
         stateJson == object ["group_id" .= ("12" :: T.Text), "state" .= ("link-available" :: T.Text)]
+    let registryMetrics = "allocated_bytes=8192\neffective_limit_bytes=65536\nreusable_bytes=0\npage_size_bytes=4096\nwrites=suspended"
+    storageJson <- jsonResult StorageStatus registryMetrics
+    assert "storage metrics use JSON numbers and explicit write state" $
+        storageJson == object ["allocated_bytes" .= (8192 :: Int), "effective_limit_bytes" .= (65536 :: Int), "reusable_bytes" .= (0 :: Int), "page_size_bytes" .= (4096 :: Int), "writes" .= ("suspended" :: T.Text)]
+    rateJson <- jsonResult LimitsStatus "per_conversation_per_minute=3\nglobal_per_minute=30"
+    assert "limit metrics preserve numeric types across field ordering" $
+        rateJson == object ["global_per_minute" .= (30 :: Int), "per_conversation_per_minute" .= (3 :: Int)]
+    mapM_
+        (expectRejected "invalid storage status" . jsonResult StorageStatus)
+        [ T.replace "writes=suspended" "writes=unknown" registryMetrics
+        , T.replace "reusable_bytes" "allocated_bytes" registryMetrics
+        , T.replace "page_size_bytes" "private_detail" registryMetrics
+        , T.replace "8192" "-2" registryMetrics
+        , T.replace "8192" "08192" registryMetrics
+        , T.replace "65536" "9223372036854775808" registryMetrics
+        , T.replace "\nwrites=suspended" "" registryMetrics
+        ]
     expectRejected "malformed daemon row in JSON mode" $ jsonResult Contacts "3 missing separator"
     gate <- newMVar True
     reserved <- withAddressChange gate True $ tryReadMVar gate

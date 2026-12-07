@@ -89,6 +89,8 @@ options json config runtime args = do
         ["config", "generate"] -> B.putStr $(embedFile "config/ianus.toml")
         ["init"] -> withConfig $ \conf -> initialize conf runtime
         ["run"] -> withConfig $ \conf -> runDaemonWithConfig conf runtime (readConfig config)
+        ["storage", "status"] -> call Control.StorageStatus
+        ["limits", "status"] -> call Control.LimitsStatus
         ["status"] -> call Control.Status
         ["group", "link"] -> call Control.GroupLink
         ["group", "link", "--qr"] -> groupQr Control.GroupLink
@@ -98,10 +100,11 @@ options json config runtime args = do
         ["group", "invitations"] -> call Control.GroupInvitations
         ["group", "invitations", "--after", gid] -> byId Control.GroupInvitationsAfter gid
         ["group", "accept", gid] -> byId Control.GroupAccept gid
+        ["group", "revoke-link", gid, "--yes"] -> byId Control.GroupRevokeLink gid
         ["group", "reconcile", gid, "--yes"] -> byId Control.GroupReconcile gid
         ["group", "reject", gid, "--yes"] -> byId Control.GroupReject gid
         ["group", "leave", gid, "--yes"] -> byId Control.GroupLeave gid
-        ["group", op, gid] | op `elem` ["reject", "leave", "reconcile"] -> identifier gid >> requireYes
+        ["group", op, gid] | op `elem` ["reject", "leave", "reconcile", "revoke-link"] -> identifier gid >> requireYes
         ["group", "list"] -> call Control.Groups
         ["group", "list", "--after", gid] -> byId Control.GroupsAfter gid
         ["invitation", "list"] -> call Control.Invitations
@@ -160,6 +163,8 @@ options json config runtime args = do
 -- IDs stay decimal strings so JSON clients retain all 63 positive bits.
 jsonResult :: Control.Command -> T.Text -> IO Value
 jsonResult op answer = case op of
+    Control.StorageStatus -> statusObject ["allocated_bytes", "effective_limit_bytes", "reusable_bytes", "page_size_bytes", "writes"]
+    Control.LimitsStatus -> statusObject ["global_per_minute", "per_conversation_per_minute"]
     Control.Groups -> groupIds
     Control.GroupsAfter _ -> groupIds
     Control.GroupInvitations -> groupIds
@@ -178,6 +183,29 @@ jsonResult op answer = case op of
     Control.ProfileShow -> toJSON . M.fromList <$> mapM splitRow (T.lines answer)
     _ -> pure (toJSON answer)
   where
+    statusObject keys = do
+        -- All status messages fit in 256 characters even at the largest
+        -- supported limits. Bound row splitting on a malformed reply.
+        unless (T.null $ T.drop 256 answer) $ reject invalidStatus
+        let rows = T.splitOn "\n" answer
+        unless (length rows == length keys) $ reject invalidStatus
+        pairs <- mapM (statusField keys) rows
+        let fields = M.fromList pairs
+        unless (M.size fields == length keys) $ reject invalidStatus
+        pure $ toJSON fields
+    statusField keys row = do
+        let (key, suffix) = T.breakOn "=" row
+        unless (key `elem` keys && not (T.null suffix)) $ reject invalidStatus
+        let value = T.drop 1 suffix
+        if key == "writes"
+            then case value of
+                "enabled" -> pure (key, toJSON value)
+                "suspended" -> pure (key, toJSON value)
+                _ -> reject invalidStatus
+            else case if value == "0" then Just 0 else Control.parseContactId (TE.encodeUtf8 value) of
+                Just number -> pure (key, toJSON number)
+                Nothing -> reject invalidStatus
+    invalidStatus = "Invalid status fields in the daemon response."
     groupIds = toJSON <$> mapM validId (T.lines answer)
     validId key = case Control.parseContactId (TE.encodeUtf8 key) of
         Just _ -> pure key
@@ -196,7 +224,7 @@ jsonResult op answer = case op of
 whenJsonUnsupported :: Bool -> [String] -> IO ()
 whenJsonUnsupported True ("group" : rest) | "--qr" `notElem` rest = pure ()
 whenJsonUnsupported True (cmd : rest)
-    | cmd `elem` ["status", "contacts", "message", "profile", "address", "invitation"] && rest `notElem` [["--qr"], ["create", "--qr"]] = pure ()
+    | cmd `elem` ["storage", "limits", "status", "contacts", "message", "profile", "address", "invitation"] && rest `notElem` [["--qr"], ["create", "--qr"]] = pure ()
 whenJsonUnsupported True _ = reject "--json requires an administrative command with text output."
 whenJsonUnsupported False _ = pure ()
 
@@ -234,12 +262,14 @@ help =
     unlines
         [ "ianus [--config FILE] [--runtime-dir DIR] [--json] COMMAND"
         , "  init | run                         Initialize identity or run the gateway"
+        , "  storage status | limits status     Inspect registry capacity or configured request limits"
         , "  status                             Query the running local daemon"
         , "  group list [--after ID]            List eligible local group IDs"
         , "  group show ID | status ID          Inspect the current local group state"
         , "  group invitations [--after ID]     List pending local group invitation IDs"
         , "  group accept ID | reject ID --yes"
         , "  group reconcile ID --yes | leave ID --yes"
+        , "  group revoke-link ID --yes         Revoke the bot's link for this group"
         , "  group link [ID] [--qr]             Export a group invitation link"
         , "  invitation list [--after ID] | revoke ID --yes"
         , "  invitation create [--qr]           Create a one-time private contact invitation"

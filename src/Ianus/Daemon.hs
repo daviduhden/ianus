@@ -21,8 +21,10 @@ import Control.Concurrent.MVar
 import Control.Exception (Exception, Handler (..), IOException, bracket, catches, throwIO)
 import Control.Monad (void)
 import qualified Data.Text as T
-import Ianus.Config (Config, cfgEncrypted, cfgGroupEnabled, cfgRequestsPerMinute, cfgStorageDirectory)
+import Ianus.Config (Config, cfgEncrypted, cfgGroupEnabled, cfgPublicPerConversation, cfgRequestsPerMinute, cfgStorageDirectory)
+import Ianus.Contact (gatewayRegistry, gatewayStatus)
 import Ianus.Control
+import Ianus.LinkRegistry (registryStatus)
 import Ianus.Logging
 import qualified Ianus.Profile as P
 import Ianus.Protocol (ProfileField (..), allowedInGroupMode, mutating)
@@ -78,13 +80,16 @@ dispatch cfg _ _ command
     , not (allowedInGroupMode command) =
         reject "Direct contact administration is disabled in group invitation mode."
 dispatch cfg reload bot command = case command of
-    Status -> pure "ready"
+    StorageStatus -> registryStatus (gatewayRegistry bot)
+    LimitsStatus -> pure $ T.intercalate "\n" ["global_per_minute=" <> T.pack (show $ cfgRequestsPerMinute cfg), "per_conversation_per_minute=" <> T.pack (show $ cfgPublicPerConversation cfg)]
+    Status -> gatewayStatus bot
     Address -> getAddress bot >>= maybe (reject "The permanent address is revoked.") pure
     GroupStatus gid -> groupStatus bot gid
     GroupInvitations -> groupIds <$> pendingGroups bot 0
     GroupInvitationsAfter cursor -> groupIds <$> pendingGroups bot cursor
     GroupAccept gid -> acceptGroup bot gid
     GroupReject gid -> rejectGroup bot gid
+    GroupRevokeLink gid -> revokeGroupLink bot gid
     GroupReconcile gid -> reconcileGroup bot gid
     GroupLeave gid -> leaveGroup bot gid
     GroupLink -> groupInvitationLink bot
@@ -96,7 +101,7 @@ dispatch cfg reload bot command = case command of
     InvitationsAfter n -> rows <$> listInvitationPage bot n
     RevokeInvitation n -> revokeInvitation bot n >> pure "revoked"
     Revoke -> identityChange $ revokeAddressWith bot (recordRevocation dir) >> pure "revoked"
-    Regenerate -> identityChange $ rotateAddress bot (recordRevocation dir) $ do
+    Regenerate -> rotateAddressWithRecovery identityChange bot (recordRevocation dir) $ do
         markAddressPublished (databasePrefix dir)
         clearRevocation dir
     LegacyContacts -> do

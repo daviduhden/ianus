@@ -46,6 +46,9 @@ Open the stores, establish the address policy, and serve until
 SIGTERM or SIGINT.
 .It Cm status
 Query readiness over the local socket.
+The state
+.Cm public-commands-suspended
+indicates that reconnect tracking exceeded its bound.
 .It Cm group list Op Fl Fl after Ar group-id
 List eligible local group IDs.
 .It Cm group status Ar group-id
@@ -128,6 +131,12 @@ Delete the direct chat and connection.
 Use the positive decimal identifier printed by
 .Cm contacts list
 without a sign or leading zeros.
+.It Cm group revoke-link Ar id Fl Fl yes
+Revoke the current link managed by this identity for the selected group.
+.It Cm storage status
+Report registry capacity and page usage through the protected control socket.
+.It Cm limits status
+Report the configured global and per-conversation request budgets.
 .It Cm config check
 Validate the TOML configuration, check the state location and read any
 configured profile image using the caller's permissions.
@@ -136,6 +145,13 @@ Write the example configuration to standard output.
 .It Cm version , help
 Display the version or usage.
 .El
+.Sh SIMPLEX CHAT COMMANDS
+An accepted contact can send
+.Cm !invite
+to obtain a new one-use invitation in that direct chat.
+An active member can send
+.Cm /link
+in a managed group to request its current link in the same group.
 .Sh ENVIRONMENT
 .Ev CREDENTIALS_DIRECTORY
 names a restricted directory containing the
@@ -147,6 +163,10 @@ credential when storage encryption is enabled.
 Site configuration.
 .It Pa /var/lib/ianus
 Default encrypted chat and agent stores and address revocation state.
+.It Pa /var/lib/ianus/links.sqlite3
+Private, plaintext SQLite registry containing unique link URIs.
+The default maximum file size is 1,000,000,000 bytes, configurable with
+.Va storage.link_registry_max_bytes .
 .It Pa /run/ianus/control.sock
 Local administration socket.
 .El

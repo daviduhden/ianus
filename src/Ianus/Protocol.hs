@@ -36,6 +36,8 @@ import Text.Read (readMaybe)
 data ProfileField = Name | FullName | Description | Biography | Image deriving (Eq, Enum, Bounded, Show)
 data Command
     = Status
+    | StorageStatus
+    | LimitsStatus
     | Address
     | GroupLink
     | GroupLinkFor Int64
@@ -55,6 +57,7 @@ data Command
     | GroupInvitationsAfter Int64
     | GroupAccept Int64
     | GroupReject Int64
+    | GroupRevokeLink Int64
     | GroupReconcile Int64
     | GroupLeave Int64
     | ProfileShow
@@ -74,6 +77,11 @@ data Command
 -- on a group gateway until their scope has been reviewed.
 allowedInGroupMode :: Command -> Bool
 allowedInGroupMode cmd = case cmd of
+    StorageStatus -> True
+    LimitsStatus -> True
+    Invitations -> True
+    InvitationsAfter _ -> True
+    RevokeInvitation _ -> True
     Status -> True
     Address -> True
     Contacts -> True
@@ -94,6 +102,7 @@ allowedInGroupMode cmd = case cmd of
     GroupInvitationsAfter _ -> True
     GroupAccept _ -> True
     GroupReject _ -> True
+    GroupRevokeLink _ -> True
     GroupReconcile _ -> True
     GroupLeave _ -> True
     GroupLink -> True
@@ -105,6 +114,8 @@ allowedInGroupMode cmd = case cmd of
 -- A command can contain private text. Never derive Show for this type.
 mutating :: Command -> Bool
 mutating cmd = case cmd of
+    StorageStatus -> False
+    LimitsStatus -> False
     Status -> False
     Address -> False
     GroupLinkFor _ -> False
@@ -143,6 +154,8 @@ encodeRequest cmd = "IANUS/1 " <> decimal (B.length body) <> "\n" <> body
     decimal :: (Show a) => a -> B.ByteString
     decimal = C.pack . show
     body = case cmd of
+        StorageStatus -> "storage-status"
+        LimitsStatus -> "limits-status"
         Status -> "status"
         Address -> "address"
         GroupStatus gid -> "group-status " <> decimal gid
@@ -150,6 +163,7 @@ encodeRequest cmd = "IANUS/1 " <> decimal (B.length body) <> "\n" <> body
         GroupInvitationsAfter gid -> "group-invitations-after " <> decimal gid
         GroupAccept gid -> "group-accept " <> decimal gid
         GroupReject gid -> "group-reject-confirmed " <> decimal gid
+        GroupRevokeLink gid -> "group-revoke-link-confirmed " <> decimal gid
         GroupReconcile gid -> "group-reconcile-confirmed " <> decimal gid
         GroupLeave gid -> "group-leave-confirmed " <> decimal gid
         GroupLink -> "group-link"
@@ -189,11 +203,14 @@ parseCommand input = do
             body <- B.stripPrefix "\n" rest
             guard (count == C.pack (show $ B.length body))
             case C.break (== ' ') body of
+                ("storage-status", "") -> Just StorageStatus
+                ("limits-status", "") -> Just LimitsStatus
                 ("group-status", arg) -> GroupStatus <$> ident arg
                 ("group-invitations", "") -> Just GroupInvitations
                 ("group-invitations-after", arg) -> GroupInvitationsAfter <$> ident arg
                 ("group-accept", arg) -> GroupAccept <$> ident arg
                 ("group-reject-confirmed", arg) -> GroupReject <$> ident arg
+                ("group-revoke-link-confirmed", arg) -> GroupRevokeLink <$> ident arg
                 ("group-reconcile-confirmed", arg) -> GroupReconcile <$> ident arg
                 ("group-leave-confirmed", arg) -> GroupLeave <$> ident arg
                 ("group-link", "") -> Just GroupLink
