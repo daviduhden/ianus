@@ -154,7 +154,9 @@ and investigate offline before reopening the service.
 
 Set a filesystem quota on state storage and plan for migrations and backups.
 The unit limits CPU time to one full CPU, memory to 1 GiB, tasks to 128 and
-open descriptors to 4096. Tune CPUQuota, MemoryMax, TasksMax and LimitNOFILE
+open descriptors to 4096. On cgroup v2 it also sets a 768 MiB memory
+pressure threshold and disables swap for the service. Tune CPUQuota,
+MemoryHigh, MemoryMax, MemorySwapMax, TasksMax and LimitNOFILE
 through a systemd drop-in. Startup has a 15-minute budget for migrations and
 the first address. Allow more for a large offline store or a slow relay.
 Ordinary service retries back off from 10 seconds to five minutes. Five
