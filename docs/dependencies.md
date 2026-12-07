@@ -192,3 +192,9 @@ that entry point. Keep the existing interpreter behavior for ordinary callers.
 Review lock acquisition in the subscriber, APIGroupInfo and APIGetGroupLink
 before updating the pinned Chat revision. A permission change that has not
 yet reached the local subscriber remains outside this guarantee.
+
+The opt-in `simplex-chat-quiet-group-rejection.patch` reuses the pinned
+subscriber's discard operation for group-link refusals. Without this option,
+a rejected request from a recent client can create a persistent member and
+queue a rejection reply even after Ianus has exhausted its admission budget.
+Other Chat clients retain their original rejection behavior.

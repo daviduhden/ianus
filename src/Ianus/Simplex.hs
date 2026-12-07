@@ -58,7 +58,7 @@ module Ianus.Simplex (
 ) where
 
 import Control.Concurrent.Async (link, wait, withAsync)
-import Control.Concurrent.MVar (modifyMVar, newMVar)
+import Control.Concurrent.MVar (modifyMVar, newMVar, putMVar, tryTakeMVar)
 import Control.Concurrent.STM (TVar, atomically, newTVarIO, putTMVar, readTVarIO, writeTVar)
 import Control.Exception (bracket, finally)
 import Control.Monad (unless, void, when)
@@ -80,7 +80,7 @@ import Ianus.Simplex.Command (sendChatCmd)
 import Ianus.Storage (StoreState (..), addressWasPublished, databasePrefix, inspectStores, markAddressPublished, markEstablished, recordRevocation, requireEncryptionBackend, requireQuiescentTransfers)
 import Options.Applicative (defaultPrefs, execParserPure, getParseResult, info)
 import Simplex.Chat (defaultChatConfig, newChatController)
-import Simplex.Chat.Controller (ChatCommand (APISetChatItemTTL, ShowActiveUser), ChatConfig (chatHooks, confirmMigrations), ChatController (currentUser, smpAgent), ChatDatabase (ChatDatabase), ChatHooks (acceptMember), ChatResponse (CRActiveUser, CRCmdOk))
+import Simplex.Chat.Controller (ChatCommand (APISetChatItemTTL, ShowActiveUser), ChatConfig (chatHooks, confirmMigrations), ChatController (currentUser, smpAgent), ChatDatabase (ChatDatabase), ChatHooks (acceptMember, dropRejectedGroupRequests), ChatResponse (CRActiveUser, CRCmdOk))
 import Simplex.Chat.Library.Commands (startChatController, stopChatController)
 import Simplex.Chat.Options (ChatOpts (coreOptions), CoreChatOpts (dbOptions, headless), chatOptsP)
 import Simplex.Chat.Options.SQLite (ChatDbOpts (..), agentSuffix, chatDBFunctions, chatSuffix, toDBOpts)
@@ -224,42 +224,49 @@ withController operation cfg prefix key use = do
 groupHooks :: Config -> DBStore -> TVar (Maybe ChatController) -> ChatHooks -> IO ChatHooks
 groupHooks cfg store liveController hooks = do
     limiter <- newLimiter (cfgRequestsPerMinute cfg)
+    inspection <- newMVar ()
     reservations <- newMVar Nothing
     let denied = Left $ GRRUnknown "Admission unavailable"
         decide candidateGroup@GroupInfo{groupId = actual} GroupLinkInfo{groupId = target, memberRole = role} _
             | managedGroup cfg candidateGroup && actual == target && (role == GRMember || role == GRObserver) = do
                 ok <- admit limiter
-                topology <- if ok then readTVarIO liveController >>= maybe (pure QueuesUnknown) (\cc -> knownGroupQueues cfg cc actual) else pure QueuesUnknown
-                if topology /= QueuesAllowed
+                if not ok
                     then pure denied
-                    else modifyMVar reservations $ \prior -> do
-                        remaining <- withTransaction store $ \db -> do
-                            links <-
-                                DB.query
-                                    db
-                                    "SELECT l.conn_req_contact,l.group_link_id,COALESCE(l.group_link_member_role,'member') \
-                                    \ FROM user_contact_links l JOIN users u ON l.user_id=u.user_id \
-                                    \ JOIN group_members m ON m.group_id=l.group_id AND m.user_id=l.user_id \
-                                    \ WHERE u.active_user=1 AND l.group_id=? AND m.member_category='user' \
-                                    \ AND m.member_role IN ('admin','owner') AND m.member_status IN ('connected','complete','creator') LIMIT 2"
-                                    (Only actual)
-                            case links of
-                                [(uri, token, storedRole)] | storedRole == role && validGroupURI cfg token uri -> do
-                                    count <-
-                                        DB.query
-                                            db
-                                            "SELECT COUNT(*) FROM (SELECT 1 FROM group_members m JOIN users u ON u.user_id=m.user_id \
-                                            \ WHERE u.active_user=1 AND m.member_category<>'user' LIMIT ?)"
-                                            (Only $ cfgMaxContacts cfg) ::
-                                            IO [Only Int]
-                                    pure $ case count of
-                                        [Only n] -> max 0 (cfgMaxContacts cfg - n)
-                                        _ -> 0
-                                _ -> pure 0
-                        let free = maybe remaining (min remaining) prior
-                        pure $ if free > 0 then (Just (free - 1), Right (GAAccepted, role)) else (prior, denied)
+                    else bracket (tryTakeMVar inspection) (mapM_ $ putMVar inspection) $ \case
+                        Nothing -> pure denied
+                        Just () -> inspect actual role
         decide _ _ _ = pure denied
-    pure hooks{acceptMember = Just decide}
+        inspect actual role = do
+            topology <- readTVarIO liveController >>= maybe (pure QueuesUnknown) (\cc -> knownGroupQueues cfg cc actual)
+            if topology /= QueuesAllowed
+                then pure denied
+                else modifyMVar reservations $ \prior -> do
+                    remaining <- withTransaction store $ \db -> do
+                        links <-
+                            DB.query
+                                db
+                                "SELECT l.conn_req_contact,l.group_link_id,COALESCE(l.group_link_member_role,'member') \
+                                \ FROM user_contact_links l JOIN users u ON l.user_id=u.user_id \
+                                \ JOIN group_members m ON m.group_id=l.group_id AND m.user_id=l.user_id \
+                                \ WHERE u.active_user=1 AND l.group_id=? AND m.member_category='user' \
+                                \ AND m.member_role IN ('admin','owner') AND m.member_status IN ('connected','complete','creator') LIMIT 2"
+                                (Only actual)
+                        case links of
+                            [(uri, token, storedRole)] | storedRole == role && validGroupURI cfg token uri -> do
+                                count <-
+                                    DB.query
+                                        db
+                                        "SELECT COUNT(*) FROM (SELECT 1 FROM group_members m JOIN users u ON u.user_id=m.user_id \
+                                        \ WHERE u.active_user=1 AND m.member_category<>'user' LIMIT ?)"
+                                        (Only $ cfgMaxContacts cfg) ::
+                                        IO [Only Int]
+                                pure $ case count of
+                                    [Only n] -> max 0 (cfgMaxContacts cfg - n)
+                                    _ -> 0
+                            _ -> pure 0
+                    let free = maybe remaining (min remaining) prior
+                    pure $ if free > 0 then (Just (free - 1), Right (GAAccepted, role)) else (prior, denied)
+    pure hooks{acceptMember = Just decide, dropRejectedGroupRequests = True}
 
 -- Check restored state before the controller resumes any subscriptions.
 -- Merely receiving an invitation creates a local "invited" membership.
