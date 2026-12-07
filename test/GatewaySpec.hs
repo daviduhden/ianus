@@ -94,6 +94,7 @@ runGatewayTests example root = do
     check "group export remains stable across restart" . (== exported) =<< readFixtureLink
     let automatic = config{cfgRequestsPerMinute = 30, cfgStorageDirectory = root </> "automatic-registry", cfgGroupEnabled = True, cfgGroupId = Nothing}
         botPrefix = root </> "automatic-group-bot"
+        runAutomatic :: (Gateway -> IO a) -> IO a
         runAutomatic action = withGateway automatic botPrefix key True action
     peer "InvitingOwner" "inviting-owner" $ \owner@User{userId = ownerId} cc -> do
         (gid, botMember, localId, issued, ownerContact) <- runAutomatic $ \gw -> do
