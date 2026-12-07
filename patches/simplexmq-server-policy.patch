@@ -176,3 +176,55 @@
  
  withRetryWait2 :: forall m. Monad m => (Int64 -> m ()) -> RetryInterval2 -> (RI2State -> (RetryIntervalMode -> m ()) -> m ()) -> m ()
  withRetryWait2 wait RetryInterval2 {riSlow, riFast} action =
+--- a/src/Simplex/Messaging/Protocol.hs
++++ b/src/Simplex/Messaging/Protocol.hs
+@@ -289,7 +289,7 @@
+ import Simplex.Messaging.ServiceScheme
+ import Simplex.Messaging.SimplexName (LabelHash, SimplexDomain (..), SimplexTLD (..), fullDomainName, labelHash)
+ import Simplex.Messaging.Transport
+-import Simplex.Messaging.Transport.Client (TransportHost, TransportHosts (..))
++import Simplex.Messaging.Transport.Client (TransportHost (THIPv6), TransportHosts (..))
+ import Simplex.Messaging.Util (bshow, eitherToMaybe, safeDecodeUtf8, (<$?>))
+ import Simplex.Messaging.Version
+ import Simplex.Messaging.Version.Internal
+@@ -1340,7 +1340,7 @@
+
+ instance ProtocolTypeI p => StrEncoding (ProtocolServer p) where
+   strEncode ProtocolServer {scheme, host, port, keyHash} =
+-    strEncodeServer scheme (strEncode host) port keyHash Nothing
++    strEncodeServer scheme host port keyHash Nothing
+   strP =
+     serverStrP >>= \case
+       (AProtocolServer _ srv, Nothing) -> either fail pure $ checkProtocolType srv
+@@ -1388,7 +1388,7 @@
+
+ instance ProtocolTypeI p => StrEncoding (ProtoServerWithAuth p) where
+   strEncode (ProtoServerWithAuth ProtocolServer {scheme, host, port, keyHash} auth_) =
+-    strEncodeServer scheme (strEncode host) port keyHash auth_
++    strEncodeServer scheme host port keyHash auth_
+   strP = (\(AProtoServerWithAuth _ srv) -> checkProtocolType srv) <$?> strP
+
+ instance StrEncoding AProtoServerWithAuth where
+@@ -1425,12 +1425,18 @@
+
+ legacyStrEncodeServer :: ProtocolTypeI p => ProtocolServer p -> ByteString
+ legacyStrEncodeServer ProtocolServer {scheme, host, port, keyHash} =
+-  strEncodeServer scheme (strEncode $ L.head host) port keyHash Nothing
+-
+-strEncodeServer :: ProtocolTypeI p => SProtocolType p -> ByteString -> ServiceName -> C.KeyHash -> Maybe BasicAuth -> ByteString
+-strEncodeServer scheme host port keyHash auth_ =
++  strEncodeServer scheme (L.head host :| []) port keyHash Nothing
++
++strEncodeServer :: ProtocolTypeI p => SProtocolType p -> NonEmpty TransportHost -> ServiceName -> C.KeyHash -> Maybe BasicAuth -> ByteString
++strEncodeServer scheme hosts port keyHash auth_ =
+   strEncode scheme <> "://" <> strEncode keyHash <> maybe "" ((":" <>) . strEncode) auth_ <> "@" <> host <> portStr
+   where
++    -- Only a final IPv6 alias adjacent to an explicit port needs brackets.
++    -- Preserve other URI spellings and the plain host used by TLS and SOCKS.
++    host = case L.last hosts of
++      ipv6@(THIPv6 _) | not (null port) ->
++        B.intercalate "," (map strEncode (L.init hosts) ++ ["[" <> strEncode ipv6 <> "]"])
++      _ -> strEncode hosts
+     portStr = B.pack $ if null port then "" else ':' : port
+
+ serverStrP :: Parser (AProtocolServer, Maybe BasicAuth)

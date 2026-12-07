@@ -169,3 +169,15 @@ ASCII case folding in the chat-side policy and the patched agent. The MQ
 source revision stays fixed, but its prepared tree changes with the patch.
 If an earlier preparation exists, archive it outside `vendor/simplexmq`
 before preparing again. Preserve any local modifications for review.
+
+
+A numeric IPv6 address may occupy the last position in a multi-host server
+URI. The pinned encoder previously appended the service port to its plain
+IPv6 spelling, so parsing a generated URI could change the address or lose
+the port. The authority encoder brackets that final literal whenever a port
+is present, including in the legacy single-host encoder. Existing clearnet
+and onion names and TLS or SOCKS destination bytes retain their spelling.
+ConfigSpec exercises the patched public and authenticated-server encoders.
+The static review verified the five MQ patches in preparation order against
+the SHA-256-checked 7.1.1.1 source archive. Test real IPv6 link exchange with
+the operator's private relay before deploying the change.

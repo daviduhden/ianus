@@ -34,7 +34,8 @@ import Simplex.Chat (defaultChatConfig)
 import qualified Simplex.Chat.Controller as C
 import qualified Simplex.Messaging.Client as N
 import Simplex.Messaging.Crypto (KeyHash (..))
-import Simplex.Messaging.Protocol (ProtoServerWithAuth (..), ProtocolServer (..))
+import Simplex.Messaging.Encoding.String (strDecode, strEncode)
+import Simplex.Messaging.Protocol (ProtoServerWithAuth (..), ProtocolServer (..), legacyStrEncodeServer)
 import Simplex.Messaging.Transport (TLS, TransportPeer (TClient))
 import Simplex.Messaging.Transport.Client (TransportHost (..), runTransportClient)
 import System.Directory (createDirectory, removeDirectoryRecursive)
@@ -165,6 +166,15 @@ run = do
     check "DNS aliases differing only in case are duplicates"
         $ invalid
         $ T.replace "smp.example.org" "smp.example.org,SMP.EXAMPLE.ORG" valid
+    ipv6Config <- parse $ T.replace "smp.example.org" "smp.example.org,[::1]:443" valid
+    let withPort = NE.head $ cfgSmp ipv6Config
+        publicServer = protoServer withPort
+        authenticatedServer = withPort{serverBasicAuth = Just "fixture"}
+        singleAlias = publicServer{host = NE.singleton (THIPv6 (0, 0, 0, 1))}
+    check "IPv6 alias and explicit port survive native server URI encoding" $
+        strDecode (strEncode authenticatedServer) == Right authenticatedServer
+            && strDecode (strEncode publicServer) == Right publicServer
+            && strDecode (legacyStrEncodeServer singleAlias) == Right singleAlias
     let foreignRelay = dualServer{port = "5555"}
     check "link listener can be receive-only" $ classifyQueues dualConfig GroupListener [dualServer] [] == QueuesAllowed
     check "missing member direction is indeterminate" $ classifyQueues dualConfig MemberConnection [dualServer] [] == QueuesUnknown
