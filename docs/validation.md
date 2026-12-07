@@ -17,6 +17,58 @@ If not, see <https://www.gnu.org/licenses/>.
 
 # Verification record and next gates
 
+## Recorded CI baseline and next authorization
+
+The Actions history reviewed on December 6, 2026 contains eleven build runs;
+all ended in failure. In run 11, the Ubuntu 26.04, Debian 13 and Arch Linux
+amd64 jobs reached executable linking at commit `99260ac`. Both test
+components failed to compile and GitHub skipped the unit test step. The
+knowledge workflow passed at that commit. These observations concern the
+committed source; the public commands, SQLite registry and recent resource
+controls in the working tree have separate validation gates.
+[Build 11](https://github.com/daviduhden/ianus/actions/runs/47683014227) ·
+[Knowledge 5](https://github.com/daviduhden/ianus/actions/runs/47683014267).
+
+| Build runs | Failure pattern observed in the logs | Regression check |
+|---|---|---|
+| 1–2 | Cabal read the project before the local packages existed. | Prepare and verify the source archives before the first Cabal operation. |
+| 3 | The native toolchain could not find the linker during the basement build. | Check the selected linker and exact compiler before dependency resolution. |
+| 4–5 | Deprecated Solo constructors in Aeson and partial positional patterns in its Template Haskell code. | Keep the pinned encoder, decoder and empty-record fixes together. |
+| 6–8 | Client-only MQ flags exposed unused packages, parsers, exports, type aliases and redundant role constraints. | Keep server dependencies conditional and retain type evidence in client builds. |
+| 9 | Chat/MQ warnings, x86-64 blst assembly section diagnostics, an unimported ChatController constructor and an Ianus binder collision. | Check the actual client flags, upstream exports and the verified assembly source before changing compiler options. |
+| 10 | Ianus controller startup and group admission shadowed imported or enclosing names. | Review record selectors and local names in every component. |
+| 11 | Two test variables shadowed the imported server port selector. The integration test used `void` without importing it. Arch's package-key update also emitted a signing error before the Haskell build. | Distinguish the sentinel and bound ports, import the sequencing combinator explicitly, and initialize the ephemeral pacman keyring before upgrade. |
+
+Of the five knowledge runs, number 2 rejected a revision range without a
+substantive guide change. Select a base that includes the full series intended
+for review. Preserve the checker and its substantive-update requirement.
+[Knowledge 2](https://github.com/daviduhden/ianus/actions/runs/47657818437).
+
+For the next authorized round use the same reviewed commit for all stages:
+
+1. Dispatch `agent-knowledge.yml` with the reviewed base, then `check.yml`.
+   Require successful compilation of both test components with warnings
+   treated as errors and an explicit passing unit-suite summary on every
+   matrix leg. Record commit, tool versions, container image digests, native
+   package versions and the resolved Cabal plan. Images and package mirrors
+   move independently of the pinned source archives.
+2. Run `ianus-integration` in the isolated private relay lab described below.
+   Record one-use invitation consumption, group response scope, ordinary
+   sender eligibility, bot demotion, duplicate suppression and identity
+   preservation across restart. The hosted build only compiles this suite.
+3. Exercise registry-full and crash recovery on disposable storage. Check
+   that no new URI is delivered after a failed write, previous rows remain
+   readable, and the effective page count fits the configured byte ceiling.
+   Budget rollback journals separately. Inspect actual permissions of data,
+   journal and backup files. Logs and test artifacts must exclude URIs.
+4. In the operator's lab, measure bounded queue depth, retained memory,
+   descriptor counts and refusal behavior during sustained mixed traffic.
+   Check the three distributions' service confinement and test Tor outage
+   with a controlled resolver and packet capture. Require zero unauthorized
+   egress, clean termination and continued access to local administration
+   during chat saturation. Repeat the native dependency build and these
+   checks on arm64 before making an arm64 support claim.
+
 ## Static review in the initial checkout
 
 The three implementation tracks covered controller/store lifecycle, configuration

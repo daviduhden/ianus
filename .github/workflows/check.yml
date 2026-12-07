@@ -28,6 +28,9 @@ jobs:
       - name: Install native build dependencies
         run: |
           if command -v pacman >/dev/null; then
+            # The minimal Arch job image lacks a local key for package trust updates.
+            pacman-key --init
+            pacman-key --populate archlinux
             set --
             for pkg in base-devel git curl numactl gmp libffi openssl zlib xz diffutils; do
               if ! pacman -Q "$pkg" >/dev/null 2>&1; then set -- "$@" "$pkg"; fi
@@ -62,4 +65,4 @@ jobs:
       - run: scripts/prepare-sources.sh
       - run: cabal update
       - run: cabal build ianus:exe:ianus ianus:test:ianus-unit ianus:test:ianus-integration --ghc-options=-Werror
-      - run: cabal test ianus-unit --test-show-details=direct
+      - run: cabal test ianus-unit --ghc-options=-Werror --test-show-details=direct
