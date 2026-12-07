@@ -25,6 +25,7 @@ module Ianus.Control (
     notifyReady,
 ) where
 
+import Control.Concurrent (threadDelay)
 import Control.Exception (Exception, Handler (..), IOException, bracket, bracketOnError, catches, finally, onException, throwIO)
 import Control.Monad (unless, void, when)
 import qualified Data.ByteString as B
@@ -34,6 +35,7 @@ import qualified Data.Text.Encoding as TE
 import Foreign.Marshal.Alloc (allocaBytes)
 import Foreign.Ptr (castPtr, plusPtr)
 import Ianus.Protocol
+import Ianus.RateLimit (admit, newLimiter)
 import Ianus.Security (AdminError (..), checkControlSocket, reject)
 import Network.Socket
 import qualified Network.Socket.ByteString as NS
@@ -84,17 +86,19 @@ withListener dir action = bracket acquire release (action . fst)
 data OperationTimeout = OperationTimeout deriving (Show)
 instance Exception OperationTimeout
 
-serve :: IO Bool -> Socket -> (Command -> IO T.Text) -> IO ()
-serve stopping listener handle = loop
+serve :: Int -> IO Bool -> Socket -> (Command -> IO T.Text) -> IO ()
+serve limit stopping listener handle = newLimiter limit >>= loop
   where
     -- A shutdown request is sticky. Finish the current response when possible
     -- and check the stop bit before accepting another client.
-    loop = do
+    loop budget = do
         done <- stopping
-        unless done $ bracket (fst <$> accept listener) close respond >> loop
-    respond client = do
+        unless done $ bracket (fst <$> accept listener) close (respond budget) >> loop budget
+    respond budget client = do
         let send parts = void $ timeout 5000000 $ mapM_ (NS.sendAll client) parts
             perform = do
+                permitted <- admit budget
+                unless permitted $ threadDelay 50000 >> reject "Local control rate limit reached."
                 uid <- getEffectiveUserID
                 requirePeer [uid, 0] client
                 cmd <- timely 5000000 $ receiveCommand client
@@ -200,7 +204,8 @@ publicReason reason
     | otherwise = "The local service could not complete the request."
   where
     publicReasons =
-        [ "Local control request timed out."
+        [ "Local control rate limit reached."
+        , "Local control request timed out."
         , "Invalid control request."
         , "This operation requires a current Ianus CLI."
         , "The permanent address is revoked."
@@ -211,6 +216,7 @@ publicReason reason
         , "The configured group invitation is unavailable or violates relay policy."
         , "Permanent address relay is outside the configured SMP policy."
         , "The outstanding invitation limit has been reached."
+        , "Link registry writes suspended. Check storage and restart."
         , "Outstanding invitation not found."
         , "The invitation queues do not meet the configured relay policy."
         , "Pending request not found."

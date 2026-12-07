@@ -21,7 +21,7 @@ import Control.Concurrent.MVar
 import Control.Exception (Exception, Handler (..), IOException, bracket, catches, throwIO)
 import Control.Monad (void)
 import qualified Data.Text as T
-import Ianus.Config (Config, cfgEncrypted, cfgGroupEnabled, cfgStorageDirectory)
+import Ianus.Config (Config, cfgEncrypted, cfgGroupEnabled, cfgRequestsPerMinute, cfgStorageDirectory)
 import Ianus.Control
 import Ianus.Logging
 import qualified Ianus.Profile as P
@@ -59,7 +59,7 @@ runDaemonWithConfig conf runtime reload = withPrivateOutput $ \emit -> do
             withListener runtime $ \listener -> do
                 notifyReady
                 emit Ready
-                serve stopping listener (dispatch conf reload gateway)
+                serve (cfgRequestsPerMinute conf) stopping listener (dispatch conf reload gateway)
     emit Stopped
 
 withTermination :: IO () -> (IO Bool -> IO ()) -> IO ()

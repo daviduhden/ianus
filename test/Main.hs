@@ -27,7 +27,7 @@ import qualified Data.Text as T
 import Data.Time (UTCTime)
 import Data.Word (Word64)
 import Ianus.Protocol (Command (SendText), encodeRequest, parseCommand)
-import Ianus.RateLimit (advance)
+import Ianus.RateLimit (admitSource, advance, emptyWindow)
 import LinkRegistrySpec (linkRegistryTests)
 import LocalSpec (localTests)
 import LoggingSpec (loggingTests)
@@ -52,6 +52,23 @@ propAdmissions (Positive rawLimit) deltas =
             next = if expected then recent ++ [t] else recent
             (updated, accepted) = advance limit t actual
          in accepted == expected && updated == Seq.fromList next && go updated next ts
+
+-- Compare per-conversation and global decisions with an independent log.
+-- Rejected attempts must not extend another conversation's window.
+propPublicWindow :: Positive Int -> Positive Int -> [(NonNegative Int, Int)] -> Bool
+propPublicWindow (Positive globalRaw) (Positive localRaw) = go 0 emptyWindow []
+  where
+    global = 1 + globalRaw `mod` 32
+    local = 1 + localRaw `mod` 8
+    go _ _ _ [] = True
+    go previous window history ((NonNegative delta, source) : rest) =
+        let now = previous + fromIntegral (delta `mod` 11) * 1000000000
+            key = source `mod` 9
+            active = filter (\(stamp, _) -> now - stamp < 60000000000) history
+            expected = length active < global && length (filter ((== key) . snd) active) < local
+            (updated, permitted) = admitSource global local now key window
+            accepted = if expected then (now, key) : active else active
+         in permitted == expected && go now updated accepted rest
 
 -- A byte cut can fall inside an identifier, a UTF-8 character or the
 -- declared length. No strict prefix may become a different valid send.
@@ -93,5 +110,6 @@ main = do
     storeTests
     retryTests
     result <- quickCheckWithResult stdArgs{maxSuccess = 500} propAdmissions
+    public <- quickCheckWithResult stdArgs{maxSuccess = 500} propPublicWindow
     framing <- quickCheckWithResult stdArgs{maxSuccess = 500} propSendFrame
-    unless (isSuccess result && isSuccess framing) exitFailure
+    unless (isSuccess result && isSuccess public && isSuccess framing) exitFailure

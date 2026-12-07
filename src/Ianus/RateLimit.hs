@@ -12,9 +12,12 @@
 -- You should have received a copy of the
 -- GNU Affero General Public License along with this program.
 -- If not, see <https://www.gnu.org/licenses/>.
-module Ianus.RateLimit (Limiter, newLimiter, admit, advance) where
+module Ianus.RateLimit (Limiter, newLimiter, admit, advance, SourceWindow, emptyWindow, admitSource, enqueuePublic) where
 
 import Control.Concurrent.MVar
+import Control.Concurrent.STM (STM, TBQueue, TVar, isFullTBQueue, readTVar, writeTBQueue, writeTVar)
+import Control.Monad (unless, when)
+import qualified Data.Map.Strict as Map
 import Data.Sequence (Seq, (|>))
 import qualified Data.Sequence as Seq
 import Data.Word (Word64)
@@ -37,3 +40,34 @@ admit :: Limiter -> IO Bool
 admit (Limiter limit entries) = modifyMVar entries $ \previous -> do
     now <- getMonotonicTimeNSec
     pure $! advance limit now previous
+
+-- Only accepted attempts occupy memory. Evict in time order so rotating
+-- through unknown senders cannot grow the map beyond the global budget.
+data SourceWindow k = SourceWindow !(Seq (Word64, k)) !(Map.Map k Int)
+
+emptyWindow :: SourceWindow k
+emptyWindow = SourceWindow Seq.empty Map.empty
+
+admitSource :: (Ord k) => Int -> Int -> Word64 -> k -> SourceWindow k -> (SourceWindow k, Bool)
+admitSource total perSource now key = expire
+  where
+    expire (SourceWindow times counts) = case Seq.viewl times of
+        (stamp, old) Seq.:< rest
+            | now - stamp >= 60000000000 ->
+                expire $ SourceWindow rest (Map.update decrement old counts)
+        _
+            | Seq.length times >= total || Map.findWithDefault 0 key counts >= perSource ->
+                (SourceWindow times counts, False)
+            | otherwise -> (SourceWindow (times |> (now, key)) (Map.insertWith (+) key 1 counts), True)
+    decrement n = if n <= 1 then Nothing else Just (n - 1)
+
+-- The budget is spent even if the worker queue is full. Never use a
+-- blocking queue write here: it would stall the upstream event reader.
+enqueuePublic :: (Ord k) => Int -> Int -> Word64 -> k -> TVar (SourceWindow k) -> TBQueue a -> a -> STM ()
+enqueuePublic total perSource now key window queue request = do
+    previous <- readTVar window
+    let (updated, permitted) = admitSource total perSource now key previous
+    writeTVar window $! updated
+    when permitted $ do
+        full <- isFullTBQueue queue
+        unless full $ writeTBQueue queue request

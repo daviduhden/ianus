@@ -19,6 +19,7 @@ module LocalSpec (localTests) where
 
 import Control.Concurrent.Async (concurrently, link, withAsync)
 import Control.Concurrent.MVar (newMVar, readMVar, tryReadMVar)
+import qualified Control.Concurrent.STM as STM
 import Control.Exception (IOException, bracket, throwIO, try)
 import Control.Monad (unless)
 import Data.Aeson (object, toJSON, (.=))
@@ -42,6 +43,7 @@ import System.FilePath ((</>))
 import System.Posix.Files (createSymbolicLink, fileMode, getSymbolicLinkStatus, setFileMode)
 import System.Posix.Process (ProcessStatus (..), exitImmediately, forkProcess, getProcessStatus)
 import System.Posix.Temp (mkdtemp)
+import System.Timeout (timeout)
 
 localTests :: IO ()
 localTests = bracket (mkdtemp "/tmp/ianus-local-") removeDirectoryRecursive $ \dir -> do
@@ -177,6 +179,27 @@ localTests = bracket (mkdtemp "/tmp/ianus-local-") removeDirectoryRecursive $ \d
     readMVar gate >>= assert "failed address change disables admissions" . not
     withAddressChange gate True (pure ())
     readMVar gate >>= assert "completed reconciliation enables admissions"
+    let (senderWindow, firstSender) = admitSource 2 1 0 False emptyWindow
+        (afterRepeat, repeatedSender) = admitSource 2 1 1 False senderWindow
+        (fullWindow, secondSender) = admitSource 2 1 2 True afterRepeat
+        (_, burst) = admitSource 2 2 3 False fullWindow
+        (_, afterExpiry) = admitSource 2 1 60000000000 False fullWindow
+    assert "public budget isolates senders and expires at the window boundary" $
+        firstSender && not repeatedSender && secondSender && not burst && afterExpiry
+    window <- STM.newTVarIO emptyWindow
+    pendingQueue <- STM.newTBQueueIO 1
+    let enqueue key = STM.atomically $ enqueuePublic 3 2 0 key window pendingQueue key
+    finished <- timeout 2000000 $ concurrently (enqueue True) (enqueue True)
+    assert "dropping work at a full queue is nonblocking" (finished == Just ((), ()))
+    firstQueued <- STM.atomically $ STM.tryReadTBQueue pendingQueue
+    enqueue True
+    afterOverflow <- STM.atomically $ STM.tryReadTBQueue pendingQueue
+    enqueue False
+    otherChat <- STM.atomically $ STM.tryReadTBQueue pendingQueue
+    enqueue False
+    atGlobalLimit <- STM.atomically $ STM.tryReadTBQueue pendingQueue
+    assert "a full queue charges attempts without blocking another conversation or leaking capacity" $
+        firstQueued == Just True && afterOverflow == Nothing && otherChat == Just False && atGlobalLimit == Nothing
     let (atStart, first) = advance 1 0 Seq.empty
         (stillLimited, early) = advance 1 59999999999 atStart
         (_, expired) = advance 1 60000000000 stillLimited
@@ -211,7 +234,7 @@ localTests = bracket (mkdtemp "/tmp/ianus-local-") removeDirectoryRecursive $ \d
         clearRevocation dir
         addressRevoked dir >>= assert "explicit regeneration clears intent" . not
         withListener dir $ \sock ->
-            withAsync (serve (pure False) sock $ const $ pure "ok") $ \_ -> do
+            withAsync (serve 30 (pure False) sock $ const $ pure "ok") $ \_ -> do
                 mode <- fileMode <$> getSymbolicLinkStatus (dir </> "control.sock")
                 assert "protected socket" $ mode .&. 0o777 == 0o600
                 request dir Status >>= assert "real control round trip" . (== "ok")
@@ -226,7 +249,7 @@ localTests = bracket (mkdtemp "/tmp/ianus-local-") removeDirectoryRecursive $ \d
             let produce op = pure $ case op of
                     Address -> T.replicate (4 * 1024 * 1024) "界"
                     _ -> "ready"
-            withAsync (serve (pure False) sock produce) $ \worker -> do
+            withAsync (serve 30 (pure False) sock produce) $ \worker -> do
                 link worker
                 oversized <- try (request dir Address)
                 case oversized of
@@ -241,7 +264,7 @@ localTests = bracket (mkdtemp "/tmp/ianus-local-") removeDirectoryRecursive $ \d
         expectRejected "occupied control path rejected" $ withListener dir (const $ pure ())
         removeFile socketPath
         withListener dir $ \sock ->
-            withAsync (serve (pure False) sock $ const $ throwIO $ AdminError "sensitive stored text") $ \worker -> do
+            withAsync (serve 30 (pure False) sock $ const $ throwIO $ AdminError "sensitive stored text") $ \worker -> do
                 link worker
                 bracket (socket AF_UNIX Stream defaultProtocol) close $ \client -> do
                     connect client $ SockAddrUnix socketPath
@@ -255,10 +278,19 @@ localTests = bracket (mkdtemp "/tmp/ianus-local-") removeDirectoryRecursive $ \d
                     raw <- readDiagnostic 128
                     assert "raw clients receive only redacted diagnostics" $
                         raw == "-The local service could not complete the request."
+        withListener dir $ \sock ->
+            withAsync (serve 1 (pure False) sock $ const $ pure "ok") $ \worker -> do
+                link worker
+                request dir Status >>= assert "first control request accepted" . (== "ok")
+                bracket (socket AF_UNIX Stream defaultProtocol) close $ \client -> do
+                    connect client $ SockAddrUnix (dir </> "control.sock")
+                    -- The limiter must answer before reading even one byte.
+                    limited <- timeout 2000000 (NS.recv client 1)
+                    assert "exhausted control quota rejects before parsing" (limited == Just "-")
         unexpectedMutation <- newIORef False
         withListener dir $ \sock ->
             withAsync
-                ( serve (pure False) sock $ \cmd -> case cmd of
+                ( serve 30 (pure False) sock $ \cmd -> case cmd of
                     Status -> pure "ready"
                     _ -> writeIORef unexpectedMutation True >> pure "unexpected"
                 )
