@@ -1,0 +1,63 @@
+# Copyright (c) 2026, David Uhden Collado <david@uhden.dev>
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License
+# as published by the Free Software Foundation, version 3.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+# See the GNU Affero General Public License for more details.
+#
+# You should have received a copy of the
+# GNU Affero General Public License along with this program.
+# If not, see <https://www.gnu.org/licenses/>.
+--- a/src/Simplex/Chat/Library/Commands.hs
++++ b/src/Simplex/Chat/Library/Commands.hs
+@@ -454,6 +454,18 @@
+   cxt <- chatStoreCxt
+   processChatCommand cxt (NRMInteractive' retryNum) cmd
+ 
++-- Run a local policy check inside the same group lock used by the normal
++-- command. Refuse shapes that cannot reach either guarded operation.
++execGuardedGroupCommand :: GroupId -> IO () -> ChatCommand -> CM' (Either ChatError ChatResponse)
++execGuardedGroupCommand expected guardAction cmd = handleCommandError $ do
++  let allowed = case cmd of
++        APISendMessages (SRGroup gid Nothing False) False Nothing False _ -> gid == expected
++        APIDeleteGroupLink gid -> gid == expected
++        _ -> False
++  unless allowed $ throwCmdError "unsupported guarded group operation"
++  cxt <- chatStoreCxt
++  processChatCommandGuarded (liftIO guardAction) cxt (NRMInteractive' 0) cmd
++
+ execRemoteCommand :: RemoteHostId -> ChatCommand -> ByteString -> Int -> CM' (Either ChatError ChatResponse)
+ execRemoteCommand rhId cmd s retryNum = handleCommandError $ getRemoteHostClient rhId >>= \rh -> processRemoteCommand rhId rh cmd s retryNum
+ 
+@@ -470,7 +482,10 @@
+ 
+ -- | Chat API commands interpreted in context of a local zone
+ processChatCommand :: StoreCxt -> NetworkRequestMode -> ChatCommand -> CM ChatResponse
+-processChatCommand cxt nm = \case
++processChatCommand = processChatCommandGuarded (pure ())
++
++processChatCommandGuarded :: CM () -> StoreCxt -> NetworkRequestMode -> ChatCommand -> CM ChatResponse
++processChatCommandGuarded groupCheck cxt nm = \case
+   ShowActiveUser -> withUser' $ pure . CRActiveUser
+   CreateActiveUser NewUser {profile, pastTimestamp, userChatRelay, clientService} -> do
+     forM_ profile $ \p@Profile {displayName, image} -> do
+@@ -781,6 +796,7 @@
+         Just (GCSMemberSupport _) -> when asGroup $ throwCmdError "cannot send as group in support scope"
+         Nothing -> pure ()
+       withGroupLock "sendMessage" chatId $ do
++        groupCheck
+         (gInfo, cmrs) <- withFastStore $ \db -> do
+           gik@(GIK g _) <- getGroupInfoKeys db cxt user chatId
+           (gik,) <$> mapM (composedMessageReqMentions db user g) cms
+@@ -3399,6 +3415,7 @@
+         else pure gLnk
+     pure $ CRGroupLink user gInfo gLnk'
+   APIDeleteGroupLink groupId -> withUser $ \user -> withGroupLock "deleteGroupLink" groupId $ do
++    groupCheck
+     gInfo <- withFastStore $ \db -> getGroupInfo db cxt user groupId
+     deleteGroupLink' user gInfo
+     pure $ CRGroupLinkDeleted user gInfo

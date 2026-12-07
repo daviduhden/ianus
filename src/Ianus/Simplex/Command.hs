@@ -12,13 +12,19 @@
 -- You should have received a copy of the
 -- GNU Affero General Public License along with this program.
 -- If not, see <https://www.gnu.org/licenses/>.
-module Ianus.Simplex.Command (sendChatCmd) where
+module Ianus.Simplex.Command (sendChatCmd, sendGuardedGroupCmd) where
 
 import Control.Monad.Reader (runReaderT)
 import Simplex.Chat.Controller (ChatCommand, ChatController, ChatError, ChatResponse)
-import Simplex.Chat.Library.Commands (execChatCommand')
+import Simplex.Chat.Library.Commands (execChatCommand', execGuardedGroupCommand)
+import Simplex.Chat.Types (GroupId)
 
 -- This is the typed upstream entry point. The equivalent Simplex.Chat.Core
 -- helper belongs to the interactive CLI build of the dependency.
 sendChatCmd :: ChatController -> ChatCommand -> IO (Either ChatError ChatResponse)
 sendChatCmd cc command = runReaderT (execChatCommand' command 0) cc
+
+-- The callback runs under the subscriber's group lock. It must only read
+-- current state and must never acquire that same lock recursively.
+sendGuardedGroupCmd :: ChatController -> GroupId -> IO () -> ChatCommand -> IO (Either ChatError ChatResponse)
+sendGuardedGroupCmd cc gid check command = runReaderT (execGuardedGroupCommand gid check command) cc

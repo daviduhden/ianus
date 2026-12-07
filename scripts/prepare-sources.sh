@@ -53,6 +53,7 @@ publish() {
 github=https://codeload.github.com
 unpack "$github/simplex-chat/simplex-chat/tar.gz/f01bfa84e2963e5218639406bbeddded5682a521" 1e95bb92fd449a85d4beac524f63d46649a2228b67fd4f00b27428b92e6d797e "$stage/simplex-chat"
 git apply --directory="$stage/simplex-chat" patches/simplex-chat-client-warnings.patch
+git apply --directory="$stage/simplex-chat" patches/simplex-chat-group-command-guard.patch
 publish simplex-chat
 
 unpack "$github/simplex-chat/simplexmq/tar.gz/30d3edf0e272c2da0af64f83dce9b7d53a5f1eb2" 4306155f6434071c375da69a93ab63554aadf9c6eec7f0f2f848a26dfb7d3892 "$stage/simplexmq"

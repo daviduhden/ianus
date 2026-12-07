@@ -181,3 +181,14 @@ ConfigSpec exercises the patched public and authenticated-server encoders.
 The static review verified the five MQ patches in preparation order against
 the SHA-256-checked 7.1.1.1 source archive. Test real IPv6 link exchange with
 the operator's private relay before deploying the change.
+
+### Group command authorization
+
+The small Chat command guard in `patches/simplex-chat-group-command-guard.patch`
+exposes a checked entry point for main-group text submission and deletion of
+the bot's own group link. The official command interpreter invokes the local
+check after acquiring the group lock. Other command shapes are rejected by
+that entry point. Keep the existing interpreter behavior for ordinary callers.
+Review lock acquisition in the subscriber, APIGroupInfo and APIGetGroupLink
+before updating the pinned Chat revision. A permission change that has not
+yet reached the local subscriber remains outside this guarantee.
