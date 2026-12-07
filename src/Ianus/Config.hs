@@ -29,6 +29,8 @@ module Ianus.Config (
     cfgEncrypted,
     cfgStrictServers,
     cfgStorageDirectory,
+    cfgLinkRegistryMaxBytes,
+    linkRegistryPath,
     cfgRetentionSeconds,
     cfgMaxContacts,
     cfgMaxGroups,
@@ -37,6 +39,7 @@ module Ianus.Config (
     cfgMaxPendingRequests,
     cfgMaxConcurrentOperations,
     cfgRequestsPerMinute,
+    cfgPublicPerConversation,
     cfgGroupEnabled,
     cfgGroupAutoAccept,
     cfgGroupId,
@@ -90,7 +93,7 @@ import Simplex.Messaging.Protocol (
     XFTPServerWithAuth,
  )
 import Simplex.Messaging.Transport.Client (SocksAuth (..), SocksProxyWithAuth (..), TransportHost (..))
-import System.FilePath (isAbsolute, normalise, splitDirectories)
+import System.FilePath (isAbsolute, normalise, splitDirectories, (</>))
 import Text.Read (readMaybe)
 import qualified Toml
 
@@ -100,7 +103,8 @@ data Config = Config
     { cfgDisplayName, cfgFullName, cfgDescription, cfgBiography, cfgImage, cfgWelcomeMessage :: Text
     , cfgAutoAccept, cfgEncrypted, cfgStrictServers, cfgGroupEnabled, cfgGroupAutoAccept :: Bool
     , cfgStorageDirectory :: FilePath
-    , cfgMaxContacts, cfgMaxGroups, cfgMaxPendingGroupInvitations, cfgMaxGroupConnections, cfgMaxPendingRequests, cfgMaxConcurrentOperations, cfgRequestsPerMinute :: Int
+    , cfgLinkRegistryMaxBytes :: Int64
+    , cfgMaxContacts, cfgMaxGroups, cfgMaxPendingGroupInvitations, cfgMaxGroupConnections, cfgMaxPendingRequests, cfgMaxConcurrentOperations, cfgRequestsPerMinute, cfgPublicPerConversation :: Int
     , cfgGroupId :: Maybe Int64
     , cfgInvitationHosts :: InvitationHosts
     , cfgSmp :: NonEmpty SMPServerWithAuth
@@ -108,6 +112,9 @@ data Config = Config
     , cfgProxy :: Maybe SocksProxyWithAuth
     , cfgConnectTimeout, cfgRetryInitial, cfgRetryMax, cfgRetentionSeconds :: Int
     }
+
+linkRegistryPath :: Config -> FilePath
+linkRegistryPath cfg = cfgStorageDirectory cfg </> "links.sqlite3"
 
 type Checked a = Either String a
 type Credentials = M.Map String B.ByteString
@@ -409,6 +416,7 @@ decodeConfig creds t = do
 
     s <- servers t
     cfgSmp <- serverList creds cfgStrictServers s "smp" "5223"
+    require (null (NE.tail cfgSmp)) "Contact and invitation links require exactly one configured SMP server."
     cfgXftp <- serverList creds cfgStrictServers s "xftp" "443"
     (cfgGroupEnabled, cfgGroupAutoAccept, cfgGroupId) <- case M.lookup "group" t of
         Nothing -> pure (True, True, Nothing)
@@ -432,9 +440,7 @@ decodeConfig creds t = do
             pure (enabled, enabled && accept, groupId)
     when cfgGroupEnabled $ do
         require cfgStrictServers "Group invitations require network.strict_servers = true."
-        require
-            (null (NE.tail cfgSmp) && null (NE.tail cfgXftp))
-            "Group invitations require exactly one configured SMP server and one XFTP server."
+        require (null (NE.tail cfgXftp)) "Group invitations require exactly one configured XFTP server."
     invitationHosts <- if M.member "invitation_hosts" (snd n) then string n "invitation_hosts" else pure "auto"
     cfgInvitationHosts <- case invitationHosts of
         "auto" -> pure AnyHosts
@@ -471,10 +477,18 @@ decodeConfig creds t = do
         hasClearnetHost server = matchesInvitationHosts ClearnetHosts (host $ protoServer server)
     require (enabled || (all hasClearnetHost cfgSmp && all hasClearnetHost cfgXftp)) "An onion-only server requires a SOCKS5 proxy."
 
-    store <- section t "storage" ["directory", "encrypted", "retention_seconds"]
+    store <- section t "storage" ["directory", "encrypted", "retention_seconds", "link_registry_max_bytes"]
     storage <- string store "directory"
     require (safePath storage) "storage.directory must be a dedicated absolute path."
     let cfgStorageDirectory = T.unpack storage
+    cfgLinkRegistryMaxBytes <-
+        if M.member "link_registry_max_bytes" (snd store)
+            then field store "link_registry_max_bytes" $ \v -> case v of
+                -- Keep headroom for the schema; SQLite 3.39 defaults to
+                -- at most 1,073,741,823 pages of 4 KiB each.
+                Toml.Integer x | x >= 65536 && x <= 4398046507008 -> Just (fromInteger x)
+                _ -> Nothing
+            else pure 1000000000
     cfgEncrypted <- bool store "encrypted"
     cfgRetentionSeconds <- if M.member "retention_seconds" (snd store) then bounded store "retention_seconds" 1 3600 else pure 3600
     let authenticated = isJust . serverBasicAuth
@@ -482,7 +496,7 @@ decodeConfig creds t = do
         (cfgEncrypted || not (any authenticated cfgSmp || any authenticated cfgXftp))
         "Server creation passwords require encrypted storage because the agent persists the server list."
 
-    limits <- section t "limits" ["max_contacts", "max_groups", "max_pending_group_invitations", "max_group_connections", "max_pending_requests", "max_concurrent_operations", "connection_requests_per_minute"]
+    limits <- section t "limits" ["max_contacts", "max_groups", "max_pending_group_invitations", "max_group_connections", "max_pending_requests", "max_concurrent_operations", "connection_requests_per_minute", "public_per_conversation_per_minute"]
     let groupBound k hi fallback = if M.member k (snd limits) then bounded limits k 1 hi else pure fallback
     cfgMaxGroups <- groupBound "max_groups" 10000 100
     cfgMaxPendingGroupInvitations <- groupBound "max_pending_group_invitations" 10000 100
@@ -491,6 +505,8 @@ decodeConfig creds t = do
     cfgMaxPendingRequests <- bounded limits "max_pending_requests" 1 10000
     cfgMaxConcurrentOperations <- bounded limits "max_concurrent_operations" 1 1
     cfgRequestsPerMinute <- bounded limits "connection_requests_per_minute" 1 10000
+
+    cfgPublicPerConversation <- groupBound "public_per_conversation_per_minute" 10000 3
 
     logs <- section t "logging" ["level", "log_messages", "log_sensitive_data"]
     level <- string logs "level"

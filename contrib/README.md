@@ -24,15 +24,16 @@ using it. The SMP entry pairs the clearnet and onion names of one relay in a
 single URI. Both aliases must reach the same queue on the same effective port.
 XFTP uses its own fingerprint and may have a different set of aliases.
 
-| Intended deployment | SMP aliases in each URI | network.invitation_hosts | proxy.enabled |
+| Intended deployment | Aliases in the SMP URI | network.invitation_hosts | proxy.enabled |
 |---|---|---|---|
 | Clearnet relay reached directly | Clearnet hostname or IP | `clearnet` | `false` |
 | Clearnet relay reached through Tor | Clearnet hostname or IP | `clearnet` | `true` |
 | Onion-only relay | Onion v3 hostname | `onion` | `true` |
 | One invitation reachable from either network | Both aliases, separated by a comma | `dual` | `true` for Tor egress, or `false` for direct clearnet egress |
 
-For a mix of separate single-network relays, use `auto` and enable the
-proxy if any SMP or XFTP relay is onion-only. The recipient's client chooses
+Configure exactly one SMP URI in either mode. The `auto` policy accepts
+any supported combination of aliases for that relay. Enable the proxy if
+the SMP or an XFTP server is onion-only. The recipient's client chooses
 how to reach the queue advertised in the invitation.
 
 ## Linux service and firewall

@@ -141,7 +141,7 @@ run = do
     check "XFTP-only onion host needs its own usable proxy path" $ invalid $ policyText "clearnet" onionFiles
     check "XFTP alias types need not match the SMP policy" $ not $ invalid $ enableTor $ policyText "clearnet" onionFiles
     check "dual SMP does not require the bot itself to use Tor" $ not $ invalid $ policyText "dual" dual
-    check "separate single-network relays valid in auto mode via Tor" $ not $ invalid $ direct $ enableTor differentRelays
+    check "direct contact links require one configured SMP relay even with Tor" $ invalid $ direct $ enableTor differentRelays
     check "separate single-network relays cannot guarantee dual invitations" $ invalid $ direct $ enableTor $ policyText "dual" differentRelays
     dualConfig <- parse $ policyText "dual" dual
     let ProtoServerWithAuth dualServer _ = NE.head $ cfgSmp dualConfig
@@ -212,6 +212,20 @@ run = do
     check "long description bound" $ invalid $ T.replace body (T.replicate 2049 "界") withBio
     check "shorter retention policy" . (== 60) . cfgRetentionSeconds =<< parse (T.replace "retention_seconds = 3600" "retention_seconds = 60" valid)
     check "legacy retention policy" . (== 3600) . cfgRetentionSeconds =<< parse (T.replace "retention_seconds = 3600" "" valid)
+    let perChat = "public_per_conversation_per_minute = 3"
+    check "old config defaults to three public attempts per conversation" . (== 3) . cfgPublicPerConversation =<< parse (T.replace perChat "" valid)
+    check "per-conversation rate can be configured" . (== 7) . cfgPublicPerConversation =<< parse (T.replace perChat "public_per_conversation_per_minute = 7" valid)
+    check "invalid per-conversation budgets rejected" $ all (invalid . (\v -> T.replace perChat ("public_per_conversation_per_minute = " <> v) valid)) ["0", "-1", "10001", "true"]
+    let registrySetting = "link_registry_max_bytes = 1000000000"
+        registrySettingWith value = T.replace registrySetting ("link_registry_max_bytes = " <> value) valid
+    check "shipped registry size and path" $
+        cfgLinkRegistryMaxBytes cfg == 1000000000 && linkRegistryPath cfg == "/var/lib/ianus/links.sqlite3"
+    check "legacy registry limit defaults to decimal 1 GB" . (== 1000000000) . cfgLinkRegistryMaxBytes =<< parse (T.replace registrySetting "" valid)
+    check "custom registry limit" . (== 65536) . cfgLinkRegistryMaxBytes =<< parse (registrySettingWith "65536")
+    check "large registry limit" . (== 4398046507008) . cfgLinkRegistryMaxBytes =<< parse (registrySettingWith "4398046507008")
+    check "registry follows configured state directory" . (== "/var/db/ianus/links.sqlite3") . linkRegistryPath =<< parse (T.replace "/var/lib/ianus" "/var/db/ianus" valid)
+    forM_ ["-1", "65535", "4398046507009", "'1000000000'", "100000.5"] $ \value ->
+        check "invalid registry limit" $ invalid $ registrySettingWith value
     check "size bound counts UTF-8 bytes" $ invalid $ valid <> "\n#" <> T.replicate 44000 "界"
     bracket (mkdtemp "/tmp/ianus-config-") removeDirectoryRecursive $ \dir -> do
         let path = dir </> "config.toml"

@@ -40,9 +40,9 @@ auto_accept = true
 
 [network]
 strict_servers = true
-# Required aliases of every SMP relay available for new invitations.
+# Required aliases of the SMP relay used for new invitations.
 # auto accepts any combination. clearnet and onion each require that
-# kind of host. dual requires both aliases in each individual server URI.
+# kind of host. dual requires both aliases in the SMP server URI.
 invitation_hosts = "auto"
 connect_timeout = 30
 reconnect = true
@@ -55,6 +55,7 @@ ipv6 = true
 # Replace BOTH placeholders with your server URIs before running Ianus.
 # For a creation password, use e.g. smp = ["credential:server-smp-primary"]
 # and supply the full authenticated URI as that systemd credential.
+# Configure one SMP URI; list any aliases for that relay in the same URI.
 smp = ["smp://FINGERPRINT@smp.example.org"]
 xftp = ["xftp://FINGERPRINT@xftp.example.org"]
 chat_relays = []
@@ -75,6 +76,8 @@ fail_closed = true
 directory = "/var/lib/ianus"
 encrypted = true
 retention_seconds = 3600
+# Maximum bytes in the separate links.sqlite3 file, rounded down to whole pages.
+link_registry_max_bytes = 1000000000
 
 [limits]
 max_contacts = 10000
@@ -85,7 +88,10 @@ max_group_connections = 256
 max_pending_requests = 100
 # Administrative and admission mutations are serialized.
 max_concurrent_operations = 1
+# Independent sliding-minute budgets for public commands, control connections,
+# contact admission, overflow cleanup, group joins and group-link admission.
 connection_requests_per_minute = 30
+public_per_conversation_per_minute = 3
 
 [logging]
 level = "info"
