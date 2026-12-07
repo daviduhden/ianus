@@ -24,7 +24,7 @@ module GatewaySpec (runGatewayTests) where
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (concurrently_)
 import Control.Exception (SomeAsyncException, SomeException, fromException, throwIO, try)
-import Control.Monad (unless, when)
+import Control.Monad (unless, void, when)
 import qualified Data.ByteString as B
 import Data.Int (Int64)
 import Data.List (find, sort)

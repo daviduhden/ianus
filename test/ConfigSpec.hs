@@ -315,7 +315,7 @@ run = do
 -- TCP sentinel: a direct fallback would connect to it. No DNS names, external
 -- relays, credentials or application messages are involved.
 closedProxy :: T.Text -> IO ()
-closedProxy valid = withBound $ \_ proxyPort -> withBound $ \sentinel port -> do
+closedProxy valid = withBound $ \_ proxyPort -> withBound $ \sentinel sentinelPort -> do
     Socket.listen sentinel 1
     let text =
             T.replace "enabled = false" "enabled = true" $
@@ -326,7 +326,7 @@ closedProxy valid = withBound $ \_ proxyPort -> withBound $ \sentinel port -> do
         transport = N.transportClientConfig net N.NRMBackground dest False Nothing
         client :: TLS 'TClient -> IO ()
         client _ = fail "Unexpected TLS connection in the proxy failure test."
-        connect = runTransportClient transport Nothing dest (show port) Nothing client
+        connect = runTransportClient transport Nothing dest (show sentinelPort) Nothing client
     result <- timeout 2000000 (try connect :: IO (Either IOException ()))
     case result of
         Just (Left _) -> pure ()
@@ -342,5 +342,5 @@ closedProxy valid = withBound $ \_ proxyPort -> withBound $ \sentinel port -> do
         Socket.bind sock $ Socket.SockAddrInet 0 $ Socket.tupleToHostAddress (127, 0, 0, 1)
         address <- Socket.getSocketName sock
         case address of
-            Socket.SockAddrInet port _ -> action sock port
+            Socket.SockAddrInet boundPort _ -> action sock boundPort
             _ -> fail "Expected an IPv4 loopback socket."
