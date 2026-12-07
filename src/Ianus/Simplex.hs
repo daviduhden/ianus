@@ -35,6 +35,7 @@ module Ianus.Simplex (
     revokeAddressWith,
     regenerateAddress,
     rotateAddress,
+    rotateAddressWithRecovery,
     withGatewayController,
     withProfileController,
     showContact,
@@ -46,6 +47,7 @@ module Ianus.Simplex (
     sendDirectText,
     recentDirectText,
     groupStatus,
+    revokeGroupLink,
     pendingGroups,
     acceptGroup,
     rejectGroup,
@@ -70,8 +72,9 @@ import Data.Int (Int64)
 import Database.SQLite.Simple (Only (..), Query)
 import Ianus.Config
 import Ianus.Contact
-import Ianus.Group (acceptGroup, groupInvitationLink, groupInvitationLinkFor, groupStatus, joinInvitedGroups, leaveGroup, listInvitationGroups, managedGroup, pendingGroups, reconcileGroup, recordRestoredLinks, rejectGroup, validGroupURI, withGroupLinksOn)
+import Ianus.Group (acceptGroup, groupInvitationLink, groupInvitationLinkFor, groupStatus, joinInvitedGroups, leaveGroup, listInvitationGroups, managedGroup, pendingGroups, publishGroupLinkFor, reconcileGroup, recordRestoredLinks, rejectGroup, revokeGroupLink, validGroupURI, withGroupLinksOn)
 import Ianus.GroupQueues (QueuePolicy (..), knownGroupQueues)
+import Ianus.LinkRegistry (LinkRegistry, hasRegisteredLinks, withLinkRegistry)
 import Ianus.Network (networkConfig, networkOptions)
 import Ianus.Profile
 import Ianus.RateLimit (admit, newLimiter)
@@ -108,51 +111,58 @@ withGateway = withGatewayOperation ServeGateway
 
 withGatewayOperation :: GatewayOperation -> Config -> FilePath -> B.ByteString -> Bool -> (Gateway -> IO a) -> IO a
 withGatewayOperation operation cfg prefix key createAddress use =
-    withController operation cfg prefix key $ \initialState user cc signals reconcile -> do
-        gw <- gatewayAt prefix cfg cc user (contactWake signals)
-        published <- addressWasPublished prefix
-        let recordPublished = unless published $ markAddressPublished prefix
-        if not createAddress
-            then revokeAddress gw >> recordPublished >> reconcile
-            else
-                if not published && initialState == FreshStores
-                    then void (regenerateAddress gw) >> recordPublished >> reconcile
-                    else
-                        configureExistingAddress gw >>= \case
-                            AddressEnabled -> recordPublished >> reconcile
-                            AddressSuspended -> recordPublished
-                            -- A group-only import might never have had a contact address.
-                            AddressMissing | cfgGroupEnabled cfg && not published -> reconcile
-                            AddressMissing -> do
-                                -- Legacy stores cannot distinguish first publication from selective
-                                -- loss. Only an explicit rotation may replace an existing address.
-                                unless (prefix == databasePrefix (takeDirectory prefix)) $
-                                    fail "Published address is missing. Restore a consistent gateway backup."
-                                recordRevocation $ takeDirectory prefix
-                                recordPublished
-                                reconcile
-        case operation of
-            InitializeGateway -> use gw
-            ServeGateway -> do
-                stop <- newTVarIO False
-                withAsync (admissions stop gw) $ \worker ->
-                    ( link worker
-                        >> if cfgGroupEnabled cfg
-                            then withAsync (joinInvitedGroups gw (invitationWake signals)) $ \joins -> link joins >> withGroupLinksOn gw (groupLinkWake signals) (use gw)
-                            else use gw
-                    )
-                        `finally` atomically (writeTVar stop True)
+    withLinkRegistry (linkRegistryPath cfg) (cfgLinkRegistryMaxBytes cfg) $ \registry ->
+        withController (Just registry) operation cfg prefix key $ \initialState user cc signals reconcile -> do
+            gw <- gatewayWithSignals registry prefix cfg cc user signals
+            reconcilePendingInvitations gw
+            published <- addressWasPublished prefix
+            let recordPublished = unless published $ markAddressPublished prefix
+            if not createAddress
+                then revokeAddress gw >> recordPublished >> reconcile
+                else
+                    if not published && initialState == FreshStores
+                        then void (regenerateAddress gw) >> recordPublished >> reconcile
+                        else
+                            configureExistingAddress gw >>= \case
+                                AddressEnabled -> recordPublished >> reconcile
+                                AddressSuspended -> recordPublished
+                                -- A group-only import might never have had a contact address.
+                                AddressMissing | cfgGroupEnabled cfg && not published -> reconcile
+                                AddressMissing -> do
+                                    -- Legacy stores cannot distinguish first publication from selective
+                                    -- loss. Only an explicit rotation may replace an existing address.
+                                    unless (prefix == databasePrefix (takeDirectory prefix)) $
+                                        fail "Published address is missing. Restore a consistent gateway backup."
+                                    recordRevocation $ takeDirectory prefix
+                                    recordPublished
+                                    reconcile
+            case operation of
+                InitializeGateway -> use gw
+                ServeGateway -> do
+                    stop <- newTVarIO False
+                    withAsync (publicInvitations gw (publishGroupLinkFor gw)) $ \publicWorker -> do
+                        link publicWorker
+                        withAsync (admissions stop gw) $ \worker ->
+                            ( link worker
+                                >> if cfgGroupEnabled cfg
+                                    then withAsync (joinInvitedGroups gw (invitationWake signals)) $ \joins -> link joins >> withGroupLinksOn gw (groupLinkWake signals) (use gw)
+                                    else use gw
+                            )
+                                `finally` atomically (writeTVar stop True)
 
 -- Also used by the private-relay integration test to originate real contact
 -- requests with independent chat and agent databases.
 withClient :: Config -> FilePath -> B.ByteString -> (User -> ChatController -> IO a) -> IO a
-withClient cfg prefix key use = withController ServeGateway cfg prefix key $ \_ user cc _ reconcile -> reconcile >> use user cc
+withClient cfg prefix key use = withController Nothing ServeGateway cfg prefix key $ \_ user cc _ reconcile -> reconcile >> use user cc
 
-withController :: GatewayOperation -> Config -> FilePath -> B.ByteString -> (StoreState -> User -> ChatController -> WorkerSignals -> IO () -> IO a) -> IO a
-withController operation cfg prefix key use = do
+withController :: Maybe LinkRegistry -> GatewayOperation -> Config -> FilePath -> B.ByteString -> (StoreState -> User -> ChatController -> WorkerSignals -> IO () -> IO a) -> IO a
+withController registry operation cfg prefix key use = do
     unless (cfgEncrypted cfg == not (B.null key)) $ fail "Database credential and encryption setting disagree."
     when (cfgEncrypted cfg) requireEncryptionBackend
     storeState <- inspectStores prefix
+    when (storeState == FreshStores) $ do
+        remembered <- maybe (pure False) hasRegisteredLinks registry
+        when remembered $ reject "Link history exists for a missing identity. Restore the matching offline backup."
     profile <- desiredProfile cfg
     defaults <-
         maybe (fail "Cannot initialize upstream options.") pure $
@@ -193,11 +203,11 @@ withController operation cfg prefix key use = do
                 initialUser <- maybe (createProfile cc profile) pure existing
                 (user@User{userId = uid}, retention) <- prepareUser cfg chat initialUser
                 atomically $ writeTVar (currentUser cc) (Just user)
-                when (cfgGroupEnabled cfg) $ recordRestoredLinks cfg prefix chat uid
+                when (cfgGroupEnabled cfg) $ recordRestoredLinks registry cfg prefix chat uid
                 markEstablished prefix
                 signals <- newWorkerSignals
                 atomically $ putTMVar (contactWake signals) ()
-                withAsync (drainWorkerEvents cc signals) $ \reader -> do
+                withAsync (drainWorkerEvents (cfgRequestsPerMinute cfg) (cfgPublicPerConversation cfg) cc signals) $ \reader -> do
                     link reader
                     -- Upstream non-main startup selects create-only subscriptions and
                     -- skips the file, delivery and maintenance workers during init.

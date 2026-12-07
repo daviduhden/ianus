@@ -38,8 +38,8 @@ import Ianus.Security (AdminError (..))
 import Ianus.Simplex
 import Ianus.Storage (addressRevoked, clearRevocation, databasePrefix, recordRevocation)
 import ProfileIntegration (profileIntegration)
-import Simplex.Chat.Controller (ChatCommand (APIAddMember, APIConnect, APICreateGroupLink, APIDeleteGroupLink, APIListGroups, APIListMembers, APIMembersRole, APINewGroup, APISendMessages, APISetChatItemTTL, APISetChatTTL, APIShowMyAddress, ListContacts, ShowActiveUser), ChatController (chatStore), ChatResponse (CRActiveUser, CRCmdOk, CRContactsList, CRGroupCreated, CRGroupLinkCreated, CRGroupLinkDeleted, CRGroupMembers, CRGroupsList, CRMembersRoleUser, CRNewChatItems, CRSentConfirmation, CRSentGroupInvitation, CRSentInvitation, CRUserContactLink), ComposedMessage (ComposedMessage), SendRef (SRDirect))
-import Simplex.Chat.Messages (ChatRef (ChatRef), ChatType (CTDirect))
+import Simplex.Chat.Controller (ChatCommand (APIAddMember, APIConnect, APICreateGroupLink, APIDeleteGroupLink, APIListGroups, APIListMembers, APIMembersRole, APINewGroup, APISendMessages, APISetChatItemTTL, APISetChatTTL, APIShowMyAddress, APIUpdateChatItem, ListContacts, ShowActiveUser), ChatController (chatStore), ChatResponse (CRActiveUser, CRChatItemUpdated, CRCmdOk, CRContactsList, CRGroupCreated, CRGroupLinkCreated, CRGroupLinkDeleted, CRGroupMembers, CRGroupsList, CRMembersRoleUser, CRNewChatItems, CRSentConfirmation, CRSentGroupInvitation, CRSentInvitation, CRUserContactLink), ComposedMessage (ComposedMessage), SendRef (SRDirect, SRGroup), UpdatedMessage (UpdatedMessage))
+import Simplex.Chat.Messages (ChatRef (ChatRef), ChatType (CTDirect), aChatItemId)
 import Simplex.Chat.Protocol (MsgContent (MCText))
 import Simplex.Chat.Store (AddressSettings (AddressSettings, autoReply), UserContactLink (UserContactLink, addressSettings), withTransaction)
 import Simplex.Chat.Store.Direct (getDirectChatTTL)
@@ -61,7 +61,7 @@ import System.Timeout (timeout)
 runGatewayTests :: Config -> FilePath -> IO ()
 runGatewayTests example root = do
     let welcome = "Ianus fixture welcome."
-        config = example{cfgRetentionSeconds = 3600, cfgWelcomeMessage = welcome, cfgAutoAccept = True, cfgMaxContacts = 10, cfgMaxPendingRequests = 8, cfgRequestsPerMinute = 1}
+        config = example{cfgStorageDirectory = root, cfgRetentionSeconds = 3600, cfgWelcomeMessage = welcome, cfgAutoAccept = True, cfgMaxContacts = 10, cfgMaxPendingRequests = 8, cfgRequestsPerMinute = 1}
         -- Public fixture string used solely in the disposable test stores.
         key = if cfgEncrypted config then "disposable-local-test-credential" else B.empty
         prefix = databasePrefix root
@@ -87,16 +87,16 @@ runGatewayTests example root = do
             check "restored group creator rejected before subscription" $
                 why == "Restored account has group memberships or connections. Use a dedicated direct-contact identity."
         Right () -> fail "Restored group creator started as a direct gateway."
-    let groupCfg = config{cfgGroupEnabled = True, cfgGroupId = Just fixtureGroup}
+    let groupCfg = config{cfgStorageDirectory = root </> "imported-registry", cfgGroupEnabled = True, cfgGroupId = Just fixtureGroup}
         readFixtureLink = withGateway groupCfg (root </> "imported-group") key True groupInvitationLink
     exported <- readFixtureLink
     check "group export returned the original owner-provisioned URI" (encodeUtf8 exported == expectedGroupLink)
     check "group export remains stable across restart" . (== exported) =<< readFixtureLink
-    let automatic = config{cfgGroupEnabled = True, cfgGroupId = Nothing}
+    let automatic = config{cfgRequestsPerMinute = 30, cfgStorageDirectory = root </> "automatic-registry", cfgGroupEnabled = True, cfgGroupId = Nothing}
         botPrefix = root </> "automatic-group-bot"
         runAutomatic action = withGateway automatic botPrefix key True action
     peer "InvitingOwner" "inviting-owner" $ \owner@User{userId = ownerId} cc -> do
-        (gid, botMember, localId, issued) <- runAutomatic $ \gw -> do
+        (gid, botMember, localId, issued, ownerContact) <- runAutomatic $ \gw -> do
             withGatewayController gw $ \_ bot ->
                 sendChatCmd bot ShowActiveUser >>= \case
                     Right (CRActiveUser User{userId = botId}) ->
@@ -154,9 +154,37 @@ runGatewayTests example root = do
                 check "a changed pin suspends the same local group topology" . (== QueuesUnauthorized) =<< knownGroupQueues changed bot localId
             check "reconcile observed the stored link" . (== "link-available") =<< reconcileGroup gw localId
             link <- groupInvitationLink gw
+            sendChatCmd cc (APISendMessages (SRGroup gid Nothing False) False Nothing False (ComposedMessage Nothing Nothing (MCText "/link") mempty :| [])) >>= \case
+                Right CRNewChatItems{} -> pure ()
+                _ -> fail "Could not request the group link."
+            eventually "group command returns its own current link" $ withTransaction (chatStore cc) $ \db -> do
+                hits <- DB.query db "SELECT 1 FROM chat_items WHERE user_id=? AND group_id=? AND item_sent=0 AND item_text=? LIMIT 1" (ownerId, gid, link) :: IO [Only Int]
+                pure (hits == [Only 1])
+            peer "OrdinaryLinkRequester" "ordinary-link-member" $ \ordinary@User{userId = ordinaryId} participant -> do
+                request link ordinary participant
+                let memberGroup =
+                        sendChatCmd participant (APIListGroups ordinaryId Nothing Nothing) >>= \case
+                            Right (CRGroupsList _ [info@GroupInfo{membership = m@GroupMember{memberRole = GRMember}}]) | memberActive m -> pure (Just $ groupId' info)
+                            _ -> pure Nothing
+                eventually "new participant joined with ordinary member role" $ (/= Nothing) <$> memberGroup
+                memberGid <- memberGroup >>= maybe (fail "Ordinary group membership disappeared.") pure
+                eventually "joined participant has policy-compliant queues" $
+                    withGatewayController gw $
+                        \cfg bot -> (== QueuesAllowed) <$> knownGroupQueues cfg bot localId
+                let incoming = withTransaction (chatStore participant) $ \db ->
+                        DB.query db "SELECT COUNT(*) FROM chat_items WHERE user_id=? AND group_id=? AND item_sent=0 AND item_text=?" (ordinaryId, memberGid, link) :: IO [Only Int]
+                before <- incoming
+                sendChatCmd participant (APISendMessages (SRGroup memberGid Nothing False) False Nothing False (ComposedMessage Nothing Nothing (MCText "/link") mempty :| [])) >>= \case
+                    Right CRNewChatItems{} -> pure ()
+                    _ -> fail "Ordinary member could not post the group command."
+                eventually "ordinary member received a fresh group reply" $ do
+                    after <- incoming
+                    pure $ case (before, after) of
+                        ([Only old], [Only new]) -> new == old + 1
+                        _ -> False
             void $ reconcileGroup gw localId
             check "repeated reconciliation preserved the capability" . (== link) =<< groupInvitationLinkFor gw localId
-            pure (gid, botMember, localId, link)
+            pure (gid, botMember, localId, link, target)
         runAutomatic $ \gw -> do
             check "the automatic administrator link survived restart" . (== issued) =<< groupInvitationLinkFor gw localId
             withGatewayController gw $ \_ bot ->
@@ -170,6 +198,10 @@ runGatewayTests example root = do
             check "explicit reconciliation issued a replacement" . (== "link-available") =<< reconcileGroup gw localId
             replacement <- groupInvitationLinkFor gw localId
             check "the revoked capability was not returned" (replacement /= issued)
+            void $ revokeGroupLink gw localId
+            expectExportDenied gw localId
+            check "operator revocation suppresses automatic replacement" . (== "link-missing-after-issue") =<< groupStatus gw localId
+            void $ reconcileGroup gw localId
             changeRole cc gid botMember GRMember
             eventually "demotion removed the group from the bot's eligible list" $ null <$> listInvitationGroups gw 0
             expectExportDenied gw localId
@@ -180,12 +212,11 @@ runGatewayTests example root = do
             expectExportDenied gw localId
         let manual = automatic{cfgGroupAutoAccept = False}
         withGateway manual botPrefix key True $ \gw -> do
-            target <- onlyContactId cc
             let invite name = do
                     let fixtureProfile = GroupProfile name "" Nothing Nothing Nothing Nothing Nothing Nothing Nothing
                     sent <-
                         sendChatCmd cc (APINewGroup ownerId False fixtureProfile) >>= \case
-                            Right (CRGroupCreated _ info) -> sendChatCmd cc (APIAddMember (groupId' info) target GRMember)
+                            Right (CRGroupCreated _ info) -> sendChatCmd cc (APIAddMember (groupId' info) ownerContact GRMember)
                             _ -> fail "Could not create manual admission fixture."
                     case sent of
                         Right CRSentGroupInvitation{} -> pure ()
@@ -205,7 +236,7 @@ runGatewayTests example root = do
         sendChatCmd cc (APINewGroup ownerId False group) >>= \case
             Right (CRGroupCreated _ info) -> pure $ groupId' info
             _ -> fail "Could not create the initialization-only fixture."
-    withGatewayOperation InitializeGateway automatic (root </> "init-only") key True $ \gw ->
+    withGatewayOperation InitializeGateway (automatic{cfgStorageDirectory = root </> "init-registry"}) (root </> "init-only") key True $ \gw ->
         check "initialization preserved the unissued group link" . (== "link-missing") =<< groupStatus gw initGroup
     (original, enrolled) <- server config $ \gw -> do
         address <- requiredAddress gw
@@ -278,6 +309,36 @@ runGatewayTests example root = do
             [(firstId, _), second] -> check "contact cursor excludes previous rows" . (== [second]) =<< listContactPage gw firstId
             _ -> fail "Expected two connected clients."
         pure (address, contacts)
+    server (config{cfgRequestsPerMinute = 20}) $ \gw -> do
+        peer "IanusPeerA" "peer-a" $ \User{userId = peerUid} cc -> do
+            target <- onlyContactId cc
+            let post quote body =
+                    sendChatCmd cc (APISendMessages (SRDirect target) False Nothing False (ComposedMessage Nothing quote (MCText body) mempty :| [])) >>= \case
+                        Right (CRNewChatItems _ [item]) -> pure (aChatItemId item)
+                        _ -> fail "Could not post a public-command fixture."
+            draft <- post Nothing "edit this fixture"
+            void $ post (Just draft) "!invite"
+            sendChatCmd cc (APIUpdateChatItem (ChatRef CTDirect target Nothing) draft False (UpdatedMessage (MCText "!invite") mempty)) >>= \case
+                Right CRChatItemUpdated{} -> pure ()
+                _ -> fail "Could not edit the private command fixture."
+            eventually "both ineligible command forms reached the bot" $
+                withGatewayController gw $ \_ bot -> withTransaction (chatStore bot) $ \db -> do
+                    observed <- DB.query_ db "SELECT COUNT(*) FROM chat_items WHERE contact_id IS NOT NULL AND item_sent=0 AND item_text='!invite' AND (quoted_content IS NOT NULL OR item_edited=1)" :: IO [Only Int]
+                    pure (observed == [Only 2])
+            check "quoted and edited commands leave no pending invitations" . null =<< listInvitationPage gw 0
+            sendChatCmd cc (APISendMessages (SRDirect target) False Nothing False (ComposedMessage Nothing Nothing (MCText "!invite") mempty :| [])) >>= \case
+                Right CRNewChatItems{} -> pure ()
+                _ -> fail "Could not request a private invitation."
+            eventually "contact command returns an invitation on the fixture relay" $ do
+                bodies <- withTransaction (chatStore cc) $ \db ->
+                    DB.query db "SELECT item_text FROM chat_items WHERE user_id=? AND contact_id=? AND item_sent=0 ORDER BY chat_item_id DESC LIMIT 8" (peerUid, target) :: IO [Only Text]
+                case [u | Only body <- bodies, Right u <- [strDecode (encodeUtf8 body)]] of
+                    [uri] -> checkInvitationRelay config uri >> pure True
+                    _ -> pure False
+        reservations <- listInvitationPage gw 0
+        case reservations of
+            [(ident, "pending")] -> revokeInvitation gw ident
+            _ -> fail "Expected one invitation from the public command."
     -- Existing peers can have chat-specific TTL overrides and a stricter
     -- account policy. Reopening must remove the opt-out and keep shorter TTLs.
     let verifyRetention name peerPrefix expected = peer name peerPrefix $ \user cc -> do
@@ -446,6 +507,15 @@ runGatewayTests example root = do
         check "missing published address was not silently replaced" . (== Nothing) =<< getAddress gw
         addressRevoked root >>= check "missing published address switched to revoked policy"
         check "recovery preserved existing contacts" . (== enrolled) . sort =<< listContacts gw
+    -- A surviving archive is independently sufficient evidence against
+    -- first-run identity creation, even when both store markers are absent.
+    let missingPrefix = root </> "unmarked-missing-identity"
+    remembered <- try (withGateway config missingPrefix key True (const $ pure ())) :: IO (Either AdminError ())
+    check "orphaned link history prevents creating an unrelated identity" $ case remembered of
+        Left (AdminError why) -> why == "Link history exists for a missing identity. Restore the matching offline backup."
+        Right () -> False
+    newFiles <- mapM (doesPathExist . (missingPrefix <>)) ["_chat.db", "_agent.db"]
+    check "orphaned link history creates no replacement files" (not $ or newFiles)
     -- Simulate accidental loss of both stores in this disposable fixture.
     -- Reopening an established instance must fail before SQLite creates a pair.
     let pair = map (prefix <>) ["_chat.db", "_agent.db"]

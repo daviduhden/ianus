@@ -32,6 +32,7 @@ import LinkRegistrySpec (linkRegistryTests)
 import LocalSpec (localTests)
 import LoggingSpec (loggingTests)
 import ProfileSpec (profileTests)
+import PublicCommandSpec (publicCommandTests)
 import RetrySpec (retryTests)
 import StoreSpec (storeTests)
 import System.Exit (exitFailure)
@@ -107,6 +108,7 @@ main = do
     localTests
     loggingTests
     profileTests
+    publicCommandTests
     storeTests
     retryTests
     result <- quickCheckWithResult stdArgs{maxSuccess = 500} propAdmissions
