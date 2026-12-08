@@ -97,6 +97,11 @@ Leaving it empty checks only the dispatched commit against its first parent.
 Inspect the same range locally before dispatch. If the range lacks guidance,
 record the maintenance decision alongside the change.
 
+When upgrading SimpleX Chat, check the release tag against the version in
+its Cabal manifest. Pin the source archive to the release commit and use
+the declared package version in Ianus. When selecting MQ independently,
+compare both upstream cabal.project files and verify its native gitlinks.
+
 Use .sh for POSIX shell scripts and .ksh for Korn shell scripts. When renaming one,
 check Cabal source lists, workflow commands and installation examples. Install
 the OpenBSD service script as /etc/rc.d/ianus so rcctl uses the service name.
