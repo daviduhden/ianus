@@ -427,8 +427,8 @@ runGatewayTests example root = do
                 check "suspended address blocks live profile mutation" $
                     why == "Permanent address relay is outside the configured SMP policy."
             Right () -> fail "An unauthorized relay was available for profile mutation."
-        exported <- try (getAddress gw) :: IO (Either AdminError (Maybe Text))
-        case exported of
+        addressResult <- try (getAddress gw) :: IO (Either AdminError (Maybe Text))
+        case addressResult of
             Left (AdminError why) ->
                 check "address export diagnosed removed relay" $
                     why == "Permanent address relay is outside the configured SMP policy."
