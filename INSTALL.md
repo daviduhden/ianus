@@ -42,7 +42,7 @@ From the repository root, after authorization:
 
 Run source preparation in a trusted checkout. It checks SHA-256 digests for
 the Chat and MQ archives, all three MQ native submodules, the SimpleX Aeson fork and the
-text-iso8601 release. It applies the Chat, MQ and Aeson patches before
+text-iso8601 release, and the direct-sqlcipher fork. It applies the Chat, MQ and Aeson patches before
 publishing each completed tree. GNU diffutils is required
 to compare existing directories.
 
@@ -51,7 +51,7 @@ Each existing destination must match the freshly prepared files and symlink
 targets. If it differs, the helper stops and preserves the existing tree for
 inspection. An interrupted or concurrent preparation can be retried. After a
 forced termination, confirm the owner of any vendor/.prepare.* directory and
-that its preparation has stopped before removal. Cabal uses the four local
+that its preparation has stopped before removal. Cabal uses the prepared local
 packages and the pinned forks in cabal.project. Inspect each new dependency
 revision. Keep build directories away from the daemon account.
 

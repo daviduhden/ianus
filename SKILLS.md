@@ -152,3 +152,7 @@ constructors, store columns and broker timestamp semantics. Test exact text
 and group scope separately from CLI parsing. Validate that an ordinary
 member can request a link while revoked or unavailable authority prevents
 export. Keep storage accounting independent of link enumeration.
+
+Keep direct-sqlcipher on the checksum-verified archive path. Check which C
+sources its Cabal manifest compiles before updating the SQLCipher pin. The
+tracked amalgamation does not require the separate gitlink or its history.

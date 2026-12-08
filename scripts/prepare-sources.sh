@@ -79,3 +79,7 @@ publish aeson
 
 unpack "https://hackage-content.haskell.org/package/text-iso8601-0.1.1.2/text-iso8601-0.1.1.2.tar.gz" ddbb13aec70a2fd54c7a25bf85e38a467d0d5599980d21f4925b3c706f8f7398 "$stage/text-iso8601"
 publish text-iso8601
+
+# The Cabal build uses the checked-in amalgamation, not the upstream gitlink.
+unpack "$github/simplex-chat/direct-sqlcipher/tar.gz/2330df3dc8c4b660674d3c02d76bb86f66c2abee" 3fd469a49cef7e71ec4c4239e1aea2e6ecc14fd55009bd7ea68fd1245f3c79a6 "$stage/direct-sqlcipher"
+publish direct-sqlcipher

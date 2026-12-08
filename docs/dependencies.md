@@ -65,6 +65,9 @@ and systemlib is disabled. SQLite alone accepts unknown pragmas silently.
 Ianus checks cipher_version on an in-memory connection before opening an
 encrypted database pair. MQ links libcrypto and uses portable blst C and
 assembly. OpenSSL development headers must match the target architecture.
+Source preparation verifies the pinned direct-sqlcipher archive. Its Cabal
+package compiles the tracked `cbits/sqlite3.c` amalgamation, so it does not
+fetch the unused SQLCipher submodule or its historical Git objects.
 
 The pinned JPEG and PNG bindings include mozjpeg at 08265790774cd0714832c9e675522acbe5581437,
 libspng at fb768002d4288590083a476af628e51c3f1d47cd and miniz at
