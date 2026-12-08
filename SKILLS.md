@@ -91,6 +91,12 @@ against the changed behavior. Use --format json for automation. Exit
 codes are 0 for success, 1 for a policy finding and 2 for an input or
 Git error.
 
+For a manual dispatch covering several atomic commits, set the workflow's
+`base` input to the commit immediately before the first change under review.
+Leaving it empty checks only the dispatched commit against its first parent.
+Inspect the same range locally before dispatch. If the range lacks guidance,
+record the maintenance decision alongside the change.
+
 Use .sh for POSIX shell scripts and .ksh for Korn shell scripts. When renaming one,
 check Cabal source lists, workflow commands and installation examples. Install
 the OpenBSD service script as /etc/rc.d/ianus so rcctl uses the service name.

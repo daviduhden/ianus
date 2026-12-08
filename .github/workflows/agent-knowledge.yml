@@ -17,7 +17,7 @@ on:
   workflow_dispatch:
     inputs:
       base:
-        description: Base revision for comparison (defaults to the dispatched commit's parent)
+        description: Commit before the first change under review (empty checks only the last commit)
         type: string
         required: false
 permissions:
