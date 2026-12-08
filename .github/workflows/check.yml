@@ -28,6 +28,10 @@ jobs:
       - name: Install native build dependencies
         run: |
           if command -v pacman >/dev/null; then
+            # Pacman's tmpfiles hook expands %m before this container has booted.
+            if ! grep -Eq '^[0-9a-f]{32}$' /etc/machine-id 2>/dev/null; then
+              tr -d '-' < /proc/sys/kernel/random/uuid > /etc/machine-id
+            fi
             # The minimal Arch job image lacks a local key for package trust updates.
             pacman-key --init
             pacman-key --populate archlinux
