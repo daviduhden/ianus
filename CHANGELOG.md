@@ -19,6 +19,9 @@ If not, see <https://www.gnu.org/licenses/>.
 
 ## 0.1.0.0 (unreleased)
 
+Updated to SimpleX Chat release 7.1.7 and SimpleXMQ 7.2.0.0, including
+the MQ revisions of sqlcipher-simple, wide-word and libsecp256k1.
+
 Public chat commands now support scoped group link replies and one-time
 private invitations with per-conversation and global rate limits. The
 protected CLI reports registry usage and limits, and can revoke the bot's

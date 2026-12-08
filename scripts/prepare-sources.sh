@@ -57,12 +57,13 @@ git apply --directory="$stage/simplex-chat" patches/simplex-chat-group-command-g
 git apply --directory="$stage/simplex-chat" patches/simplex-chat-quiet-group-rejection.patch
 publish simplex-chat
 
-unpack "$github/simplex-chat/simplexmq/tar.gz/30d3edf0e272c2da0af64f83dce9b7d53a5f1eb2" 4306155f6434071c375da69a93ab63554aadf9c6eec7f0f2f848a26dfb7d3892 "$stage/simplexmq"
+unpack "$github/simplex-chat/simplexmq/tar.gz/58b9ad474a6c49d2a7537d5bc4373567363feafe" 453a5f10d271012c0bb1ed81b4588a2510a774d20a968bad06d0535b32f533a0 "$stage/simplexmq"
 unpack "$github/supranational/blst/tar.gz/db3defd0d501cc2bb1cdd59cb955d1a421821441" 960c397b801b891e5ca14890c5f9ece050b6c10d5dd6bdcbe8a658e769ac2c8e "$stage/simplexmq/cbits/blst"
 # assembly.S combines these ELF inputs. Let the assembler infer the
 # GNU-stack section type, preserving its empty (non-executable) flags.
 sed -i 's/^\([.]section[[:space:]][[:space:]]*[.]note[.]GNU-stack,""\),@progbits$/\1/' "$stage"/simplexmq/cbits/blst/build/elf/*-x86_64.s
 unpack "$github/simplex-chat/libbbs/tar.gz/5a51a4307e7983d76165e654f34507def5ed409f" dd068067699cddf00fc7a0d707ed180ab667278a5782ed48414e230f52987e46 "$stage/simplexmq/cbits/libbbs"
+unpack "$github/bitcoin-core/secp256k1/tar.gz/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d" 3fe9fd705f4fdf2fe90d6e04b6c1fedd7e8f244a119315886f6468f52c2dfc33 "$stage/simplexmq/cbits/libsecp256k1"
 git apply --directory="$stage/simplexmq" patches/simplexmq-server-policy.patch
 git apply --directory="$stage/simplexmq" patches/simplexmq-client-dependencies.patch
 git apply --directory="$stage/simplexmq" patches/simplexmq-unused-parsers.patch

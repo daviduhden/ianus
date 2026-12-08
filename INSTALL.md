@@ -41,7 +41,7 @@ From the repository root, after authorization:
     cabal list-bin exe:ianus --with-compiler=ghc-9.6.3
 
 Run source preparation in a trusted checkout. It checks SHA-256 digests for
-the Chat and MQ archives, both MQ native submodules, the SimpleX Aeson fork and the
+the Chat and MQ archives, all three MQ native submodules, the SimpleX Aeson fork and the
 text-iso8601 release. It applies the Chat, MQ and Aeson patches before
 publishing each completed tree. GNU diffutils is required
 to compare existing directories.
