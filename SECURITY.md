@@ -29,7 +29,7 @@ daemon UID or root privileges can obtain private data and administer the gateway
 
 ## Server and proxy boundaries
 
-SimpleX Chat 7.1.6's newChatController accepts separate lists of SMP and XFTP
+SimpleX Chat 7.1.7's newChatController accepts separate lists of SMP and XFTP
 servers. Both must be nonempty. The upstream agent also processes server
 addresses supplied by peers and restored from its stores. Choosing one's own
 servers for queue creation alone is insufficient to restrict outbound traffic.

@@ -19,7 +19,7 @@ If not, see <https://www.gnu.org/licenses/>.
 
 | Component | Source examined | Use |
 |---|---|---|
-| SimpleX Chat 7.1.6.0 | tag v7.1.6, commit f01bfa84e2963e5218639406bbeddded5682a521 | Controller, typed commands, profile, address, subscriptions, migrations |
+| SimpleX Chat 7.1.7 | tag v7.1.7, commit 8a2524bc8fd621ac9ee3912b566a596ecadb1470 | Controller, typed commands, profile, address, subscriptions, migrations |
 | SimpleXMQ 7.1.1.1 | 30d3edf0e272c2da0af64f83dce9b7d53a5f1eb2 with patches/simplexmq-server-policy.patch | Agent, encryption, retry engine, SMP/XFTP transports, store handles |
 | hs-socks | a30cc7a79a08d8108316094f8f2f82a0c5e1ac51 | Upstream SOCKS path |
 | direct-sqlcipher / sqlcipher-simple | 2330df3dc8c4b660674d3c02d76bb86f66c2abee / a46bd361a19376c5211f1058908fc0ae6bf42446 | Encrypted SQLite with OpenSSL; schema-specific read-only request census |
@@ -27,12 +27,8 @@ If not, see <https://www.gnu.org/licenses/>.
 | aeson / text-iso8601 | SimpleX fork 2.2.1.0 at aab7b5a14d6c5ea64c64dcaee418de1bb00dcc2b with numeric bounds backport, text-iso8601 0.1.1.2 | JSON decoding in the controller and agent, date parsing and CLI JSON output |
 | toml-parser / qrcode-core | 1.3.x / 0.9.9 series | Strict schema decoder and offline QR generation |
 
-The Chat v7.1.6 tag retains the Haskell source tree from v7.1.5
-(Git tree 57508ea136e87d52903f853df0da6b5653349bc5). Its project selects
-the MQ revision above. The MQ revision changes the Cabal package version
-and the native libbbs gitlink. The Ianus transport and retry patch targets
-unchanged Haskell sources. Native linkage and behavior still require
-validation with the updated submodule.
+Chat release v7.1.7 still declares Cabal package version 7.1.6.0 and
+pins MQ 7.1.1.1 upstream.
 
 The client_library flags omit the terminal/bot executables and server-only
 modules. Ianus uses execChatCommand' in the official controller's ReaderT.
@@ -158,9 +154,9 @@ service. A binary release also needs an inventory of resolved native and
 Haskell dependencies and their notices. No binary distribution is part of
 this initial delivery.
 
-Sources: [Chat at the pin](https://github.com/simplex-chat/simplex-chat/tree/f01bfa84e2963e5218639406bbeddded5682a521),
+Sources: [Chat at the pin](https://github.com/simplex-chat/simplex-chat/tree/8a2524bc8fd621ac9ee3912b566a596ecadb1470),
 [MQ at the pin](https://github.com/simplex-chat/simplexmq/tree/30d3edf0e272c2da0af64f83dce9b7d53a5f1eb2),
-[upstream dependency list](https://github.com/simplex-chat/simplex-chat/blob/f01bfa84e2963e5218639406bbeddded5682a521/cabal.project),
+[upstream dependency list](https://github.com/simplex-chat/simplex-chat/blob/8a2524bc8fd621ac9ee3912b566a596ecadb1470/cabal.project),
 [MQ license](https://github.com/simplex-chat/simplexmq/blob/30d3edf0e272c2da0af64f83dce9b7d53a5f1eb2/LICENSE).
 
 The queue audit uses the already pinned MQ agent's local

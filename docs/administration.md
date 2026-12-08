@@ -150,8 +150,8 @@ recover missed events after a restart. The directory's catalogue approval
 and publication are separate operations. In Ianus the administrator exports
 the link through the local socket and decides who receives it.
 
-See the pinned [directory event mapping](https://github.com/simplex-chat/simplex-chat/blob/f01bfa84e2963e5218639406bbeddded5682a521/apps/simplex-directory-service/src/Directory/Events.hs#L82-L101)
-and [group link handler](https://github.com/simplex-chat/simplex-chat/blob/f01bfa84e2963e5218639406bbeddded5682a521/apps/simplex-directory-service/src/Directory/Service.hs#L1344-L1362).
+See the pinned [directory event mapping](https://github.com/simplex-chat/simplex-chat/blob/8a2524bc8fd621ac9ee3912b566a596ecadb1470/apps/simplex-directory-service/src/Directory/Events.hs#L82-L101)
+and [group link handler](https://github.com/simplex-chat/simplex-chat/blob/8a2524bc8fd621ac9ee3912b566a596ecadb1470/apps/simplex-directory-service/src/Directory/Service.hs#L1344-L1362).
 
 ## One-time invitations and relay addresses
 

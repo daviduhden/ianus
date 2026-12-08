@@ -51,7 +51,7 @@ publish() {
 }
 
 github=https://codeload.github.com
-unpack "$github/simplex-chat/simplex-chat/tar.gz/f01bfa84e2963e5218639406bbeddded5682a521" 1e95bb92fd449a85d4beac524f63d46649a2228b67fd4f00b27428b92e6d797e "$stage/simplex-chat"
+unpack "$github/simplex-chat/simplex-chat/tar.gz/8a2524bc8fd621ac9ee3912b566a596ecadb1470" f1ba33227d837fb266b35447a31b6748ce927b774a62cbe8dee227f3ba3dfe57 "$stage/simplex-chat"
 git apply --directory="$stage/simplex-chat" patches/simplex-chat-client-warnings.patch
 git apply --directory="$stage/simplex-chat" patches/simplex-chat-group-command-guard.patch
 git apply --directory="$stage/simplex-chat" patches/simplex-chat-quiet-group-rejection.patch

@@ -19,7 +19,7 @@ If not, see <https://www.gnu.org/licenses/>.
 
 The default SimpleX display name is `IANUS`. To customize it, set
 `profile.display_name` in the TOML configuration. Ianus maps the public
-profile to SimpleX Chat 7.1.6 as follows.
+profile to SimpleX Chat 7.1.7 as follows.
 
 | Setting | SimpleX field | Ianus input limit |
 | --- | --- | --- |
@@ -43,7 +43,7 @@ existing long text to `biography` and supply the desired short description.
 The bot peer type and disabled file preference come from gateway policy.
 Contact links, verified domain claims and badges have separate upstream
 semantics. Applying TOML preserves those fields and other preferences on an
-existing account. See the [pinned profile type and conversion](https://github.com/simplex-chat/simplex-chat/blob/f01bfa84e2963e5218639406bbeddded5682a521/src/Simplex/Chat/Types.hs).
+existing account. See the [pinned profile type and conversion](https://github.com/simplex-chat/simplex-chat/blob/8a2524bc8fd621ac9ee3912b566a596ecadb1470/src/Simplex/Chat/Types.hs).
 
 ## Updating a running instance
 
@@ -76,7 +76,7 @@ binding separately caps a chunk at 1 MiB and its chunk cache at 64 MiB.
 Its pixel-buffer limit alone does not bound the whole process. See the
 [pinned native binding](https://github.com/simplex-chat/hs-jpeg-turbo/blob/d0a4d954038ee5bcb5c4dc9372a6fb0b05fed77c/JuicyPixels-spng/src/Codec/Picture/Spng.hsc). The configured
 profile must also fit upstream's 14,694-byte encoded connection-info envelope.
-See the [pinned image pipeline](https://github.com/simplex-chat/simplex-chat/blob/f01bfa84e2963e5218639406bbeddded5682a521/src/Simplex/Chat/Image.hs).
+See the [pinned image pipeline](https://github.com/simplex-chat/simplex-chat/blob/8a2524bc8fd621ac9ee3912b566a596ecadb1470/src/Simplex/Chat/Image.hs).
 
 A profile change uses the same user, agent identity, profile row and full
 contact address. SimpleX may refresh short-link metadata before saving the
@@ -87,4 +87,4 @@ change. Repeating an unchanged profile is a no-op, including after a partial
 fan-out failure. Inspect `ianus profile show` after an interrupted command
 and inspect the submission counts of the original response when available.
 The gateway has no durable per-contact delivery ledger. See the
-[pinned update implementation](https://github.com/simplex-chat/simplex-chat/blob/f01bfa84e2963e5218639406bbeddded5682a521/src/Simplex/Chat/Library/Commands.hs).
+[pinned update implementation](https://github.com/simplex-chat/simplex-chat/blob/8a2524bc8fd621ac9ee3912b566a596ecadb1470/src/Simplex/Chat/Library/Commands.hs).

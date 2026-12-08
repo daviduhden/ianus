@@ -14,7 +14,7 @@
 -- If not, see <https://www.gnu.org/licenses/>.
 packages: . vendor/simplex-chat vendor/simplexmq vendor/aeson vendor/text-iso8601
 
--- Keep the dependency forks and index synchronized with SimpleX Chat 7.1.6.
+-- Keep the dependency forks and index synchronized with SimpleX Chat 7.1.7.
 index-state: 2023-12-11T23:46:17Z
 
 package cryptostore

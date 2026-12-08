@@ -17,7 +17,7 @@ If not, see <https://www.gnu.org/licenses/>.
 
 # Static consolidation and first build handoff
 
-The implementation targets SimpleX Chat 7.1.6.0 and patched SimpleXMQ
+The implementation targets SimpleX Chat 7.1.7 and patched SimpleXMQ
 7.1.1.1. No compiler, type checker, solver, project executable or test was
 run during this phase. Use the [dependency audit](dependencies.md) for
 source revisions and applicable advisory ranges.
@@ -75,7 +75,7 @@ creation-intent checks now cover these paths.
 | Isolation | Group mode permits bootstrap contacts and group administration. Direct-only mode has its own startup restrictions. A privileged local socket client must also present the required Unix UID. |
 | Availability | Separate group, invitation backlog and queue inspection budgets limit operator-facing work. Oversized or changing inventories can keep a legitimate group unavailable. Independent disk quotas, supervision and native failure tests remain necessary. |
 
-The lifecycle implementation uses the pinned [chat command handlers](https://github.com/simplex-chat/simplex-chat/blob/f01bfa84e2963e5218639406bbeddded5682a521/src/Simplex/Chat/Library/Commands.hs)
+The lifecycle implementation uses the pinned [chat command handlers](https://github.com/simplex-chat/simplex-chat/blob/8a2524bc8fd621ac9ee3912b566a596ecadb1470/src/Simplex/Chat/Library/Commands.hs)
 and the [MQ agent](https://github.com/simplex-chat/simplexmq/blob/30d3edf0e272c2da0af64f83dce9b7d53a5f1eb2/src/Simplex/Messaging/Agent.hs).
 The [operator guide](administration.md#status-admission-and-recovery)
 describes the state labels, confirmation requirements and recovery procedure.
