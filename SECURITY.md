@@ -33,22 +33,19 @@ SimpleX Chat 7.1.7's newChatController accepts separate lists of SMP and XFTP
 servers. Both must be nonempty. The upstream agent also processes server
 addresses supplied by peers and restored from its stores. Choosing one's own
 servers for queue creation alone is insufficient to restrict outbound traffic.
-Ianus supplies a patched NetworkConfig in strict mode. The patch checks protocol,
-every advertised host, effective TCP port and CA fingerprint on SMP/NTF, XFTP
-and SMP forwarding paths before the relevant connection. Unknown peers' relays
-will therefore cause legitimate connections or replies to fail. Coordinate
-permitted relays with clients. The upstream table for decoding indexed short
-links remains intact; an entry in that table conveys no transport permission.
-
-With strict_servers=false, queue creation still uses configured servers, but
-peers may introduce unlisted destinations. Direct operation permits DNS and
+Ianus checks its own invitation listeners and issued links against the configured
+SMP identity. A peer can choose a different server for a reply queue or for
+an invitation it sends to Ianus. The peer's relay can see connections from
+Ianus. Operators should independently restrict access to internal networks
+and metadata endpoints, including through DNS resolution and SOCKS.
+Direct operation permits DNS and
 discloses the host IP to a relay. With SOCKS enabled, the configured listener
 is numeric, SOCKS applies to all transport hosts, and the SOCKS branch supplies
 hostnames to the proxy. The reviewed connection path contains no direct retry
 after a SOCKS failure. SMP relay forwarding and its direct fallback are
 disabled. Tor requires a separately administered SOCKS listener. A SOCKS proxy
 can observe destinations and traffic timing; SOCKS alone does not provide
-anonymity. A DNS name on the allowlist can resolve to a different IP, which
+anonymity. A relay DNS name can resolve to a different IP, which
 receives a connection attempt before the TLS pin can be checked.
 
 In strict mode, exporting a restored permanent address also checks each queue

@@ -171,3 +171,6 @@ tracked amalgamation does not require the separate gitlink or its history.
 Compare split SMP and XFTP configuration entries with the native multi-host
 URI in tests. Preserve host order and verify authentication, port and pin
 before passing the combined host list to the controller.
+
+Check peer-selected reply routes separately from Ianus-issued invitation listeners.
+Test a foreign peer relay for transport and reject the same relay in an issued link.

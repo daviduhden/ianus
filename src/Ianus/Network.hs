@@ -28,7 +28,7 @@ import qualified Simplex.Chat.Options as O
 import qualified Simplex.Messaging.Agent.Env.SQLite as A
 import qualified Simplex.Messaging.Agent.RetryInterval as Retry
 import qualified Simplex.Messaging.Client as N
-import Simplex.Messaging.Protocol (ProtoServerWithAuth (..), ProtocolServer (..), ProtocolTypeI)
+import Simplex.Messaging.Protocol (ProtoServerWithAuth (..), ProtocolServer (..))
 import Simplex.Messaging.Transport.Client (TransportHost (..))
 
 -- Supplying *both* options makes newChatController replace previous per-user
@@ -99,10 +99,8 @@ networkConfig config chat =
     secured =
         N.defaultNetworkConfig
             { N.tcpConnectTimeout = N.NetworkTimeout timeout timeout
-            , N.allowedServerEndpoints =
-                if cfgStrictServers config
-                    then Just $ endpoints "5223" (cfgSmp config) ++ endpoints "443" (cfgXftp config)
-                    else Nothing
+            , -- Peer reply queues may use any relay selected by the peer.
+              N.allowedServerEndpoints = Nothing
             }
     retry =
         Retry.RetryInterval
@@ -110,12 +108,6 @@ networkConfig config chat =
             , Retry.increaseAfter = 0
             , Retry.maxInterval = fromIntegral (cfgRetryMax config) * 1000000
             }
-
-endpoints :: (ProtocolTypeI p) => String -> NonEmpty (ProtoServerWithAuth p) -> [N.ServerEndpoint]
-endpoints defaultPort = concatMap keys
-  where
-    keys (ProtoServerWithAuth srv@ProtocolServer{port} _) =
-        N.serverEndpoints srv (if null port then defaultPort else port)
 
 -- Safety gate for the opt-in live tests, applied before opening any database
 -- or starting the upstream controller. DNS, onion aliases and proxies fail it.

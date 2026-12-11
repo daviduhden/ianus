@@ -308,17 +308,9 @@ run = do
     let upperDns = srv{host = NE.singleton $ THDomainName "SMP.EXAMPLE.ORG"}
     check "DNS letter case is equivalent for admission and actual transport" $
         configuredSmpServer cfg upperDns && N.serverAllowed policy upperDns "5223"
-    check "unlisted port rejected" (not $ checkSmp "443")
-    check "unlisted fingerprint rejected" $ not $ N.serverAllowed policy (srv{keyHash = KeyHash "unlisted"}) "5223"
-    check "unlisted host rejected before DNS" $ not $ N.serverAllowed policy (srv{host = NE.singleton $ THDomainName "unauthorized.invalid"}) "5223"
-    check "unlisted alias on an otherwise allowed server rejected"
-        $ not
-        $ N.serverAllowed policy (srv{host = host srv <> NE.singleton (THIPv4 (127, 0, 0, 1))}) "5223"
-    -- Identical host/port/key with a different wire protocol is a distinct endpoint.
-    let ProtoServerWithAuth xsrv _ = NE.head $ cfgXftp cfg
-    check "XFTP cannot use an SMP-only authorization"
-        $ not
-        $ N.serverAllowed policy (xsrv{host = host srv, keyHash = keyHash srv}) "5223"
+    let peer = srv{host = NE.singleton $ THDomainName "peer.invalid", keyHash = KeyHash "peer"}
+    check "peer-selected relay permits transport but cannot back an issued link" $
+        N.serverAllowed policy peer "5555" && not (invitationServerAllowed cfg peer)
   where
     invalid = either (const True) (const False) . parseConfig
     check label ok = unless ok $ fail label

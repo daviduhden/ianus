@@ -93,7 +93,8 @@ the selection is unambiguous. These commands read the current state; repeated
 exports do not rotate the link. Treat the link and QR as admission capabilities.
 Stopping the daemon interrupts its processing of new requests. The stored
 link persists for reuse on restart. Other participants control their own
-infrastructure; a peer that requires a different relay may be unreachable.
+infrastructure. Ianus can contact their relays to accept invitations and send replies.
+An operating-system egress filter can still restrict those connections.
 XFTP is the configured file server and does not appear in the group invitation.
 
 The one-shot `ianus init` uses upstream create-only subscriptions and skips
