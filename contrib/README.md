@@ -31,7 +31,7 @@ XFTP uses its own fingerprint and may have a different set of aliases.
 | Onion-only relay | Onion v3 hostname | `onion` | `true` |
 | One invitation reachable from either network | Both aliases, separated by a comma | `dual` | `true` for Tor egress, or `false` for direct clearnet egress |
 
-Configure exactly one SMP URI in either mode. The `auto` policy accepts
+Configure one SMP relay in either mode. Its aliases may share a URI or span entries. The `auto` policy accepts
 any supported combination of aliases for that relay. Enable the proxy if
 the SMP or an XFTP server is onion-only. The recipient's client chooses
 how to reach the queue advertised in the invitation.

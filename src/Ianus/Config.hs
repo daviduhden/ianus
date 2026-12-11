@@ -61,14 +61,14 @@ module Ianus.Config (
 ) where
 
 import Control.Exception (IOException, catch)
-import Control.Monad (unless, when)
+import Control.Monad (foldM, unless, when)
 import Data.ByteArray.Encoding (Base (Base32), convertFromBase)
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Char8 as BC
 import Data.Char (isAscii, isAsciiLower, isAsciiUpper, isControl, isDigit, toLower, toUpper)
 import Data.Foldable (traverse_)
 import Data.Int (Int64)
-import Data.List (isSuffixOf, nub, sort)
+import Data.List (isSuffixOf, nub)
 import Data.List.NonEmpty (NonEmpty)
 import qualified Data.List.NonEmpty as NE
 import qualified Data.Map.Strict as M
@@ -83,7 +83,7 @@ import Simplex.Chat.Operators.Presets (allPresetServers, fluxXFTPServers)
 import Simplex.FileTransfer.Client.Presets (defaultXFTPServers)
 import Simplex.Messaging.Client (canonicalServerHost)
 import Simplex.Messaging.Crypto (KeyHash (..), sha3_256)
-import Simplex.Messaging.Encoding.String (strDecode)
+import Simplex.Messaging.Encoding.String (strDecode, strEncode)
 import Simplex.Messaging.Protocol (
     ProtoServerWithAuth (..),
     ProtocolServer (..),
@@ -218,13 +218,24 @@ asciiAlnum c = isAsciiLower c || isAsciiUpper c || isDigit c
 serverList :: (ProtocolTypeI p) => Credentials -> Bool -> Section -> String -> String -> Checked (NonEmpty (ProtoServerWithAuth p))
 serverList creds strict s k defaultPort = do
     xs <- strings s k >>= traverse one
-    require (length (nub $ map identity xs) == length xs) $ "Duplicate server in servers." ++ k ++ "."
-    maybe (Left $ "Configure at least one pinned server in servers." ++ k ++ ".") Right $ NE.nonEmpty xs
+    grouped <- foldM addServer [] xs
+    maybe (Left $ "Configure at least one pinned server in servers." ++ k ++ ".") Right $ NE.nonEmpty grouped
   where
-    -- Upstream equality includes alias order and the literal port. Keep
-    -- those intact for the agent, but detect equivalent configured entries.
-    identity (ProtoServerWithAuth ProtocolServer{host, port, keyHash} _) =
-        (keyHash, if null port then defaultPort else port, sort $ map canonicalServerHost $ NE.toList host)
+    -- Chat 7.1.7 reports USETooManyHosts above two SMP hosts.
+    hostLimit = if k == "smp" then 2 else 8
+    endpoint srv = (keyHash srv, if null (port srv) then defaultPort else port srv)
+    -- Preserve the operator's host order in the single upstream server value.
+    addServer seen entry@(ProtoServerWithAuth srv auth) =
+        case break ((== endpoint srv) . endpoint . protoServer) seen of
+            (_, []) -> pure $ seen ++ [entry]
+            (before, ProtoServerWithAuth first firstAuth : after) -> do
+                require (auth == firstAuth) "Aliases for one server must use identical authentication."
+                let hosts = host first <> host srv
+                    names = map canonicalServerHost $ NE.toList hosts
+                    merged = ProtoServerWithAuth (first{host = hosts}) auth
+                require (length names <= hostLimit && length (nub names) == length names) "Duplicate or excessive server aliases."
+                require (B.length (strEncode merged) <= 4096) "Combined server URI exceeds its size limit."
+                pure $ before ++ (merged : after)
     one item = do
         (uri, private) <- case T.stripPrefix "credential:" $ T.pack item of
             Nothing -> pure (TE.encodeUtf8 $ T.pack item, False)
@@ -241,7 +252,7 @@ serverList creds strict s k defaultPort = do
         -- by the upstream permissive parser, as well as duplicate host aliases.
         let authority = BC.drop 1 $ BC.dropWhile (/= '@') uri
         require (validAuthority authority) "Invalid server host or port."
-        require (length host <= 8 && length (nub $ map canonicalServerHost $ NE.toList host) == length host) "Invalid server host list."
+        require (length host <= hostLimit && length (nub $ map canonicalServerHost $ NE.toList host) == length host) "Invalid server host list."
         traverse_ checkHost host
         when strict $ require (not $ isPreset srv) "Public preset infrastructure is prohibited in strict mode."
         pure server

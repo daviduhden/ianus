@@ -167,3 +167,7 @@ export. Keep storage accounting independent of link enumeration.
 Keep direct-sqlcipher on the checksum-verified archive path. Check which C
 sources its Cabal manifest compiles before updating the SQLCipher pin. The
 tracked amalgamation does not require the separate gitlink or its history.
+
+Compare split SMP and XFTP configuration entries with the native multi-host
+URI in tests. Preserve host order and verify authentication, port and pin
+before passing the combined host list to the controller.

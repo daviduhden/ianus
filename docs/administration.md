@@ -71,7 +71,7 @@ rotation or chat deletion step.
 ## Group invitation links
 
 Group operation is enabled by default, including in configurations that omit
-`[group]`. Configure exactly one SMP URI and one XFTP URI and keep
+`[group]`. Configure exactly one SMP relay and one XFTP relay and keep
 `network.strict_servers = true`. Multiple clearnet/onion aliases in a single
 server URI still identify one server. Existing deployments that require
 direct-contact-only operation should explicitly set `[group]` with
@@ -198,11 +198,12 @@ with the actual CA fingerprint and the relay operator's v3 onion hostname.
     smp://<PIN>@<V3-HOST>.onion
     smp://<PIN>@smp.example.org,<V3-HOST>.onion
 
-With two separately configured single-network relays, use `auto` if either
-kind of invitation is acceptable. For a link usable from both networks,
-configure the same dual-address relay as one URI with comma-separated
-aliases. Every SMP entry must meet the chosen policy since the agent selects
-a relay for the queue. The setting preserves all advertised aliases. To
+For either protocol, aliases can share a comma-separated URI or appear in
+separate TOML array entries. Ianus combines entries with the same CA pin and
+effective port in configuration order. Authentication must agree, hosts must
+be distinct, and the combined limit is two hosts for SMP (as in SimpleX Chat 7.1.7)
+and eight for XFTP (the Ianus input limit). The invitation
+host policy applies to the combined SMP relay. The setting preserves all advertised aliases. To
 advertise only an onion address, supply only that alias in the SMP URI.
 A configuration change cannot rewrite invitations already issued.
 

@@ -55,7 +55,7 @@ ipv6 = true
 # Replace BOTH placeholders with your server URIs before running Ianus.
 # For a creation password, use e.g. smp = ["credential:server-smp-primary"]
 # and supply the full authenticated URI as that systemd credential.
-# Configure one SMP URI; list any aliases for that relay in the same URI.
+# List relay aliases in one URI or separate entries with the same pin, port and authentication.
 smp = ["smp://FINGERPRINT@smp.example.org"]
 xftp = ["xftp://FINGERPRINT@xftp.example.org"]
 chat_relays = []

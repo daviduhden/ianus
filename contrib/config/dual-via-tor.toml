@@ -46,7 +46,7 @@ ipv6 = true
 # Use the actual 56-character onion service name supplied by the SMP operator.
 # For a creation password, use e.g. smp = ["credential:server-smp-primary"]
 # and supply the full authenticated URI as that systemd credential.
-# Configure one SMP URI; list any aliases for that relay in the same URI.
+# List relay aliases in one URI or separate entries with the same pin, port and authentication.
 smp = ["smp://SMP_FINGERPRINT@smp.example.org,ONION_SERVICE_NAME.onion"]
 xftp = ["xftp://XFTP_FINGERPRINT@xftp.example.org"]
 chat_relays = []

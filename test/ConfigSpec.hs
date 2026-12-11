@@ -96,10 +96,12 @@ run = do
         onionOnly = T.replace "smp.example.org" onionHost valid
         dualHosts = "smp.example.org," <> onionHost
         dual = T.replace "smp.example.org" dualHosts valid
-        differentRelays = T.replace "smp.example.org" ("smp.example.org\", \"smp://" <> T.replicate 43 "A" <> "=@" <> onionHost) valid
+        splitSmp = T.replace "smp.example.org" ("smp.example.org\", \"smp://" <> T.replicate 43 "A" <> "=@" <> onionHost) valid
+        differentPin = "B" <> T.replicate 42 "A" <> "="
+        differentRelays = T.replace ("smp://" <> T.replicate 43 "A" <> "=@" <> onionHost) ("smp://" <> differentPin <> "@" <> onionHost) splitSmp
     let withGroup groupId = T.replace "[group]" ("[group]\nid = " <> groupId)
         direct = T.replace "[group]\nenabled = true" "[group]\nenabled = false"
-        moreXftp = T.replace "xftp.example.org" ("xftp.example.org\", \"xftp://" <> T.replicate 43 "A" <> "=@second.invalid") valid
+        moreXftp = T.replace "xftp.example.org" ("xftp.example.org\", \"xftp://" <> differentPin <> "@second.invalid") valid
     check "default group management discovers eligible groups" $ cfgGroupEnabled cfg && cfgGroupId cfg == Nothing
     reviewed <- parse $ T.replace "auto_accept = true\n# Optional" "auto_accept = false\n# Optional" valid
     check "manual group review does not change contact admission" $ cfgAutoAccept reviewed && not (cfgGroupAutoAccept reviewed)
@@ -144,6 +146,13 @@ run = do
     check "direct contact links require one configured SMP relay even with Tor" $ invalid $ direct $ enableTor differentRelays
     check "separate single-network relays cannot guarantee dual invitations" $ invalid $ direct $ enableTor $ policyText "dual" differentRelays
     dualConfig <- parse $ policyText "dual" dual
+    splitConfig <- parse $ policyText "dual" splitSmp
+    check "separate SMP aliases produce the same native server as a multi-host URI" $ cfgSmp splitConfig == cfgSmp dualConfig
+    let splitFiles = T.replace "xftp.example.org" ("xftp.example.org\", \"xftp://" <> T.replicate 43 "A" <> "=@" <> onionHost <> ":443") valid
+    check "third SMP alias rejected across separate entries" $ invalid $ T.replace "smp.example.org" "smp.example.org,other.invalid" splitSmp
+    splitFileConfig <- parse splitFiles
+    combinedFileConfig <- parse $ T.replace "xftp.example.org" ("xftp.example.org," <> onionHost) valid
+    check "separate XFTP aliases preserve host order and normalize the default port" $ cfgXftp splitFileConfig == cfgXftp combinedFileConfig
     let ProtoServerWithAuth dualServer _ = NE.head $ cfgSmp dualConfig
     check "dual policy preserves the complete official alias list" $
         NE.toList (host dualServer) == [THDomainName "smp.example.org", THOnionHost (TEncoding.encodeUtf8 onionHost)]
@@ -259,6 +268,8 @@ run = do
         let restore = maybe (unsetEnv "CREDENTIALS_DIRECTORY") (setEnv "CREDENTIALS_DIRECTORY") previous
         bracket_ (setEnv "CREDENTIALS_DIRECTORY" credentialsDir) restore $ do
             loadConfig path >>= check "read credential from protected directory" . either (const False) (const True)
+            T.writeFile path (T.replace "credential:server-local" ("credential:server-local\", \"" <> T.replace "smp.example.org" "alias.invalid" uri) reference)
+            loadConfig path >>= check "aliases cannot drop the server creation password" . either (const True) (const False)
             T.writeFile path (T.replace "encrypted = true" "encrypted = false" reference)
             loadConfig path >>= check "authenticated relay credentials require encrypted stores" . either (const True) (const False)
             -- Even a parseable value under this reserved name must be ignored.
