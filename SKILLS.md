@@ -174,3 +174,7 @@ before passing the combined host list to the controller.
 
 Check peer-selected reply routes separately from Ianus-issued invitation listeners.
 Test a foreign peer relay for transport and reject the same relay in an issued link.
+
+When auditing SQLite qualifier warnings, trace writes through the pointer
+returned by string functions. Shadow-table lookup copies the base name
+with the database allocator and preserves the full name for validation.

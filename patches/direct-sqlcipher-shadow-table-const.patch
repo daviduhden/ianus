@@ -1,0 +1,41 @@
+# Copyright (c) 2026, David Uhden Collado <david@uhden.dev>
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License
+# as published by the Free Software Foundation, version 3.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+# See the GNU Affero General Public License for more details.
+#
+# You should have received a copy of the
+# GNU Affero General Public License along with this program.
+# If not, see <https://www.gnu.org/licenses/>.
+--- a/cbits/sqlite3.c
++++ b/cbits/sqlite3.c
+@@ -122898,17 +122898,18 @@
+ ** Return true if zName is a shadow table name in the current database
+ ** connection.
+ **
+-** zName is temporarily modified while this routine is running, but is
+-** restored to its original value prior to this routine returning.
++** Look up the base table using a copy of the prefix before the last "_".
+ */
+ SQLITE_PRIVATE int sqlite3ShadowTableName(sqlite3 *db, const char *zName){
+-  char *zTail;                  /* Pointer to the last "_" in zName */
++  const char *zTail;            /* Pointer to the last "_" in zName */
++  char *zPrefix;
+   Table *pTab;                  /* Table that zName is a shadow of */
+   zTail = strrchr(zName, '_');
+   if( zTail==0 ) return 0;
+-  *zTail = 0;
+-  pTab = sqlite3FindTable(db, zName, 0);
+-  *zTail = '_';
++  zPrefix = sqlite3DbStrNDup(db, zName, (int)(zTail-zName));
++  if( zPrefix==0 ) return 0;
++  pTab = sqlite3FindTable(db, zPrefix, 0);
++  sqlite3DbFree(db, zPrefix);
+   if( pTab==0 ) return 0;
+   if( !IsVirtual(pTab) ) return 0;
+   return sqlite3IsShadowTableOf(db, pTab, zName);

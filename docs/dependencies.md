@@ -68,6 +68,8 @@ assembly. OpenSSL development headers must match the target architecture.
 Source preparation verifies the pinned direct-sqlcipher archive. Its Cabal
 package compiles the tracked `cbits/sqlite3.c` amalgamation, so it does not
 fetch the unused SQLCipher submodule or its historical Git objects.
+The local shadow-table patch looks up the base name without writing into
+the caller's read-only string. It preserves the pinned schema search order.
 
 The pinned JPEG and PNG bindings include mozjpeg at 08265790774cd0714832c9e675522acbe5581437,
 libspng at fb768002d4288590083a476af628e51c3f1d47cd and miniz at

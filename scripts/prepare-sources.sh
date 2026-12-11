@@ -82,4 +82,5 @@ publish text-iso8601
 
 # The Cabal build uses the checked-in amalgamation, not the upstream gitlink.
 unpack "$github/simplex-chat/direct-sqlcipher/tar.gz/2330df3dc8c4b660674d3c02d76bb86f66c2abee" 3fd469a49cef7e71ec4c4239e1aea2e6ecc14fd55009bd7ea68fd1245f3c79a6 "$stage/direct-sqlcipher"
+git apply --directory="$stage/direct-sqlcipher" patches/direct-sqlcipher-shadow-table-const.patch
 publish direct-sqlcipher
