@@ -181,8 +181,7 @@ when upgrading older configurations, omission enables group management.
 Direct-only startup still checks for existing group state. Switching the
 configuration does not leave groups or remove their connections.
 
-The join worker checks the queues in each stored invitation against the SMP
-allowlist. The optional local `group.id` restricts the invitations it joins
+The join worker accepts structurally valid invitations from peers using other SMP relays. The optional local `group.id` restricts the invitations it joins
 and the groups for which it manages links. Joining a group and admitting
 others through its link are separate operations. The latter requires an
 active local administrator or owner role and a permitted link. The bot
@@ -193,9 +192,8 @@ disappears from recipients' devices. Stopping Ianus suspends its processing
 and preserves the durable link.
 
 One configured SMP relay and one configured XFTP server constrain Ianus's
-transport choices. A group's reusable link advertises the SMP queues.
-Members select their own infrastructure, and the strict local policy can
-prevent communication with participants using other servers. The admission
+selection for its own queues and uploads. A group's reusable link advertises the SMP queues.
+Members select their own infrastructure for their queues. The admission
 rate window is local to this process. Link admission reserves capacity
 conservatively, and aborted joins can consume capacity until restart.
 Account-level member counts include persisted membership records. Resource

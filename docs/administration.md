@@ -136,7 +136,7 @@ erase a URI already distributed to a recipient.
 `limits.max_pending_group_invitations` suspends automatic joins when the
 review backlog exceeds the cap. Operators can still inspect and reject
 pending rows. `limits.max_group_connections` bounds the locally visible
-member and link connections inspected for each group. Missing queues,
+member and link connections counted for each group. Missing listener queues,
 excessive fanout or an incomplete check suspend link operations. A group
 with an authorized link can still contain participants whose connections
 to one another are invisible to Ianus.

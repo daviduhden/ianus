@@ -27,7 +27,7 @@ import qualified Data.Text.Encoding as TEncoding
 import qualified Data.Text.IO as T
 import Ianus.Config
 import Ianus.CredentialFile (matchesServiceReadACL)
-import Ianus.GroupQueues (QueuePolicy (..), QueueUse (..), classifyQueues)
+import Ianus.GroupQueues (QueuePolicy (..), classifyQueues)
 import Ianus.Network
 import qualified Network.Socket as Socket
 import Simplex.Chat (defaultChatConfig)
@@ -185,11 +185,10 @@ run = do
             && strDecode (strEncode publicServer) == Right publicServer
             && strDecode (legacyStrEncodeServer singleAlias) == Right singleAlias
     let foreignRelay = dualServer{port = "5555"}
-    check "link listener can be receive-only" $ classifyQueues dualConfig GroupListener [dualServer] [] == QueuesAllowed
-    check "missing member direction is indeterminate" $ classifyQueues dualConfig MemberConnection [dualServer] [] == QueuesUnknown
-    check "all queue rotation endpoints are checked" $
-        classifyQueues dualConfig MemberConnection [dualServer, foreignRelay] [dualServer] == QueuesUnauthorized
-            && classifyQueues dualConfig MemberConnection [dualServer] [dualServer, foreignRelay] == QueuesUnauthorized
+    check "link listener requires a known receive queue" $
+        classifyQueues dualConfig [dualServer] == QueuesAllowed && classifyQueues dualConfig [] == QueuesUnknown
+    check "foreign replacement listener is rejected" $
+        classifyQueues dualConfig [dualServer, foreignRelay] == QueuesUnauthorized
     check "issued dual queue matches its configured relay" $ invitationServerAllowed dualConfig dualServer
     check "an issued dual invitation cannot lose its onion alias"
         $ not

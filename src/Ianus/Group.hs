@@ -226,7 +226,7 @@ inspectGroup gw cfg cc gid = do
                 if relayed || businessChat /= Nothing
                     then pure UnsupportedGroup
                     else case memberStatus of
-                        GSMemInvited -> invitationPermitted cfg cc uid gid >>= \ok -> pure $ if ok then Invited else PolicyViolation
+                        GSMemInvited -> invitationPermitted cc uid gid >>= \ok -> pure $ if ok then Invited else PolicyViolation
                         GSMemRejected -> pure InvitationRejected
                         GSMemLeft -> pure LeftGroup
                         GSMemRemoved -> pure Removed
@@ -391,8 +391,8 @@ pendingIds cfg cc cursor pageSize = do
 pendingGroups :: Gateway -> Int64 -> IO [Int64]
 pendingGroups gw cursor = withGatewayController gw $ \cfg cc -> pendingIds cfg cc cursor 256
 
-invitationPermitted :: Config -> ChatController -> Int64 -> Int64 -> IO Bool
-invitationPermitted cfg cc uid gid = do
+invitationPermitted :: ChatController -> Int64 -> Int64 -> IO Bool
+invitationPermitted cc uid gid = do
     rows <- withTransaction (chatStore cc) $ \db ->
         DB.query
             db
@@ -402,7 +402,7 @@ invitationPermitted cfg cc uid gid = do
             IO [Only B.ByteString]
     pure $ case rows of
         [Only encoded] -> case strDecode encoded :: Either String ConnReqInvitation of
-            Right (CRInvitationUri details _) -> all (configuredSmpServer cfg . qServer) (crSmpQueues details)
+            Right (CRInvitationUri _ _) -> True
             Left _ -> False
         _ -> False
 
