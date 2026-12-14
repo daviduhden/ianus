@@ -27,10 +27,10 @@ rc_bg=YES
 # shellcheck disable=SC2034
 rc_reload=NO
 rc_pre() {
-    install -d -o _ianus -g _ianus -m 0700 /var/run/ianus
+	install -d -o _ianus -g _ianus -m 0700 /var/run/ianus
 }
 rc_start() {
-    # rc_exec starts a fresh login environment for daemon_user.
-    rc_exec "CREDENTIALS_DIRECTORY=/etc/ianus/credentials ${daemon} ${daemon_flags}"
+	# rc_exec starts a fresh login environment for daemon_user.
+	rc_exec "CREDENTIALS_DIRECTORY=/etc/ianus/credentials ${daemon} ${daemon_flags}"
 }
 rc_cmd "$1"
