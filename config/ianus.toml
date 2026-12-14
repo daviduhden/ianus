@@ -27,7 +27,15 @@ permanent_address = true
 auto_accept = true
 allow_incognito = true
 # Sent only in direct-contact mode. Group bootstrap contacts receive no auto-reply.
-welcome_message = "Welcome."
+welcome_message = "Welcome. Send !help for available commands or !invite for a single-use invitation."
+
+[bot]
+# Default reply language, en or es. The welcome message is site-provided text.
+language = "en"
+
+[administration]
+# Keep off unless the local operator has reviewed and enabled remote access.
+remote_enabled = false
 
 # Accept group invitations and maintain a reusable link for each eligible
 # group where the bot has administrator or owner privileges.
@@ -37,6 +45,16 @@ enabled = true
 auto_accept = true
 # Optional local group ID to restrict automatic joins and managed links.
 # id = 42
+
+[group.commands]
+help = true
+info = true
+link = true
+admin_requests = false
+
+# Override only the selected keys for a local group ID.
+# [group.commands.overrides.42]
+# link = false
 
 [network]
 strict_servers = true
@@ -94,6 +112,7 @@ max_concurrent_operations = 1
 # contact admission, overflow cleanup, group joins and group-link admission.
 connection_requests_per_minute = 30
 public_per_conversation_per_minute = 3
+public_per_member_per_minute = 2
 
 [logging]
 level = "info"

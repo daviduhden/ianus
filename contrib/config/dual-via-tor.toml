@@ -16,17 +16,41 @@
 display_name = "IANUS"
 full_name = "Ianus SimpleX Gateway"
 # Short public description (up to 160 characters).
-description = "Self-hosted SimpleX gateway"
+description = "A self-hosted gateway for SimpleX Chat group invitations, with one configured SMP relay and one XFTP server."
 # Long public description (up to 2048 characters). TOML multiline strings are supported.
 biography = "Source code: https://github.com/daviduhden/ianus"
 # Absolute path to a local avatar image, or "" to omit.
-image = ""
+image = "/etc/ianus/profile.png"
 
 [contact]
 permanent_address = true
 auto_accept = true
 allow_incognito = true
-welcome_message = "Welcome."
+welcome_message = "Welcome. Send !help for available commands or !invite for a single-use invitation."
+
+[bot]
+# Default reply language, en or es. The welcome message is site-provided text.
+language = "en"
+
+[administration]
+# Keep off unless the local operator has reviewed and enabled remote access.
+remote_enabled = false
+
+[group]
+# For a separate direct-only identity, set enabled = false before first start.
+enabled = true
+# Set false to review invitations before joining.
+auto_accept = true
+
+[group.commands]
+help = true
+info = true
+link = true
+admin_requests = false
+
+# Override only the selected keys for a local group ID.
+# [group.commands.overrides.42]
+# link = false
 
 [network]
 strict_servers = true
@@ -66,6 +90,8 @@ fail_closed = true
 [storage]
 directory = "/var/lib/ianus"
 encrypted = true
+# Choose before first initialization. Requires a separate links-key credential.
+encrypt_links = false
 retention_seconds = 3600
 # Maximum bytes in the separate links.sqlite3 file, rounded down to whole pages.
 link_registry_max_bytes = 1000000000
@@ -83,6 +109,7 @@ max_concurrent_operations = 1
 # contact admission, overflow cleanup, group joins and group-link admission.
 connection_requests_per_minute = 30
 public_per_conversation_per_minute = 3
+public_per_member_per_minute = 2
 
 [logging]
 level = "info"

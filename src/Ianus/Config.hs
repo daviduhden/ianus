@@ -25,6 +25,8 @@ module Ianus.Config (
     cfgBiography,
     cfgImage,
     cfgWelcomeMessage,
+    cfgBotSpanish,
+    cfgRemoteEnabled,
     cfgAutoAccept,
     cfgEncrypted,
     cfgEncryptLinks,
@@ -41,9 +43,11 @@ module Ianus.Config (
     cfgMaxConcurrentOperations,
     cfgRequestsPerMinute,
     cfgPublicPerConversation,
+    cfgMemberLimit,
     cfgGroupEnabled,
     cfgGroupAutoAccept,
     cfgGroupId,
+    groupCommandEnabled,
     cfgSmp,
     cfgXftp,
     cfgProxy,
@@ -102,6 +106,9 @@ import qualified Toml
 data Config = Config
     { cfgDisplayName, cfgFullName, cfgDescription, cfgBiography, cfgImage, cfgWelcomeMessage :: Text
     , cfgAutoAccept, cfgEncrypted, cfgEncryptLinks, cfgStrictServers, cfgGroupEnabled, cfgGroupAutoAccept :: Bool
+    , cfgBotSpanish, cfgRemoteEnabled :: Bool
+    , cfgMemberLimit :: Int
+    , cfgGroupCommands :: GroupCommands
     , cfgStorageDirectory :: FilePath
     , cfgLinkRegistryMaxBytes :: Int64
     , cfgMaxContacts, cfgMaxGroups, cfgMaxPendingGroupInvitations, cfgMaxGroupConnections, cfgMaxPendingRequests, cfgMaxConcurrentOperations, cfgRequestsPerMinute, cfgPublicPerConversation :: Int
@@ -115,6 +122,19 @@ data Config = Config
 
 linkRegistryPath :: Config -> FilePath
 linkRegistryPath cfg = cfgStorageDirectory cfg </> "links.sqlite3"
+
+-- A policy only filters requests. It grants no membership or controller role.
+data GroupCommands = GroupCommands (M.Map String Bool) (M.Map Int64 (M.Map String Bool))
+
+groupCommandEnabled :: Config -> Int64 -> String -> Bool
+groupCommandEnabled cfg gid command =
+    cfgGroupEnabled cfg
+        && gid > 0
+        && maybe True (== gid) (cfgGroupId cfg)
+        && (command /= "admin_requests" || cfgRemoteEnabled cfg)
+        && M.findWithDefault False command (M.findWithDefault defaults gid overrides)
+  where
+    GroupCommands defaults overrides = cfgGroupCommands cfg
 
 type Checked a = Either String a
 type Credentials = M.Map String B.ByteString
@@ -160,6 +180,11 @@ section :: Toml.Table -> String -> [String] -> Checked Section
 section table name keys = case M.lookup name table of
     Just (Toml.Table t) -> known keys (name, t) >> pure (name, t)
     _ -> Left $ "Expected table [" ++ name ++ "]."
+
+optionalSection :: Toml.Table -> String -> [String] -> Checked Section
+optionalSection table name keys
+    | M.member name table = section table name keys
+    | otherwise = pure (name, M.empty)
 
 require :: Bool -> String -> Checked ()
 require ok why = unless ok $ Left why
@@ -395,9 +420,36 @@ validateImagePath path = require (T.null path || safePath path) "profile.image m
 cleanMultiline :: Text -> Bool
 cleanMultiline = T.all (\c -> not (isControl c) || c == '\n')
 
+decodeGroupCommands :: Bool -> Toml.Table -> Checked GroupCommands
+decodeGroupCommands remoteEnabled group = do
+    let standard = M.fromList [("help", True), ("info", True), ("link", True), ("admin_requests", False)]
+        keys = M.keys standard
+        readPolicy table = do
+            let policy = ("group.commands", table)
+            known keys policy
+            values <- M.traverseWithKey (\key _ -> bool policy key) table
+            require (remoteEnabled || M.lookup "admin_requests" values /= Just True) "Group administration requests require administration.remote_enabled = true."
+            pure values
+    (_, commands) <- optionalSection group "commands" ("overrides" : keys)
+    defaults <- (`M.union` standard) <$> readPolicy (M.delete "overrides" commands)
+    let override (key, Toml.Table settings)
+            | length key <= 19
+            , all isDigit key
+            , Just n <- (readMaybe key :: Maybe Integer)
+            , n > 0 && n <= toInteger (maxBound :: Int64)
+            , show n == key = do
+                changes <- readPolicy settings
+                pure (fromInteger n, changes `M.union` defaults)
+        override _ = Left "Expected group.commands.overrides tables keyed by positive decimal group IDs."
+    overrides <- case M.lookup "overrides" commands of
+        Nothing -> pure M.empty
+        Just (Toml.Table table) | M.size table <= 10000 -> M.fromList <$> traverse override (M.toList table)
+        _ -> Left "Expected at most 10000 group command overrides."
+    pure $ GroupCommands defaults overrides
+
 decodeConfig :: Credentials -> Toml.Table -> Checked Config
 decodeConfig creds t = do
-    known ["profile", "contact", "network", "servers", "proxy", "storage", "limits", "logging", "group"] ("configuration", t)
+    known ["profile", "contact", "network", "servers", "proxy", "storage", "limits", "logging", "group", "bot", "administration"] ("configuration", t)
     p <- section t "profile" ["display_name", "full_name", "description", "biography", "image"]
     cfgDisplayName <- string p "display_name"
     cfgFullName <- string p "full_name"
@@ -421,6 +473,13 @@ decodeConfig creds t = do
     cfgWelcomeMessage <- string contact "welcome_message"
     require (T.length cfgWelcomeMessage <= 1024 && cleanMultiline cfgWelcomeMessage) "Invalid contact.welcome_message."
 
+    bot <- optionalSection t "bot" ["language"]
+    language <- if M.member "language" (snd bot) then string bot "language" else pure "en"
+    require (language `elem` ["en", "es"]) "Expected bot.language to be en or es."
+    let cfgBotSpanish = language == "es"
+    administration <- optionalSection t "administration" ["remote_enabled"]
+    cfgRemoteEnabled <- if M.member "remote_enabled" (snd administration) then bool administration "remote_enabled" else pure False
+
     n <- section t "network" ["strict_servers", "connect_timeout", "reconnect", "ipv4", "ipv6", "retry_initial", "retry_max", "invitation_hosts"]
     cfgStrictServers <- bool n "strict_servers"
     cfgConnectTimeout <- bounded n "connect_timeout" 1 300
@@ -437,26 +496,24 @@ decodeConfig creds t = do
     cfgSmp <- serverList creds cfgStrictServers s "smp" "5223"
     require (null (NE.tail cfgSmp)) "Contact and invitation links require exactly one configured SMP server."
     cfgXftp <- serverList creds cfgStrictServers s "xftp" "443"
-    (cfgGroupEnabled, cfgGroupAutoAccept, cfgGroupId) <- case M.lookup "group" t of
-        Nothing -> pure (True, True, Nothing)
-        Just _ -> do
-            g <- section t "group" ["enabled", "auto_accept", "id"]
-            enabled <- if M.member "enabled" (snd g) then bool g "enabled" else pure True
-            accept <- if M.member "auto_accept" (snd g) then bool g "auto_accept" else pure True
-            groupId <-
-                if M.member "id" (snd g)
-                    then
-                        Just
-                            <$> field
-                                g
-                                "id"
-                                ( \v -> case v of
-                                    Toml.Integer x | x > 0 && x <= toInteger (maxBound :: Int64) -> Just $ fromInteger x
-                                    _ -> Nothing
-                                )
-                    else pure Nothing
-            require (enabled || not (isJust groupId)) "group.id requires group.enabled = true."
-            pure (enabled, enabled && accept, groupId)
+    g <- optionalSection t "group" ["enabled", "auto_accept", "id", "commands"]
+    cfgGroupEnabled <- if M.member "enabled" (snd g) then bool g "enabled" else pure True
+    accept <- if M.member "auto_accept" (snd g) then bool g "auto_accept" else pure True
+    let cfgGroupAutoAccept = cfgGroupEnabled && accept
+    cfgGroupId <-
+        if M.member "id" (snd g)
+            then
+                Just
+                    <$> field
+                        g
+                        "id"
+                        ( \v -> case v of
+                            Toml.Integer x | x > 0 && x <= toInteger (maxBound :: Int64) -> Just $ fromInteger x
+                            _ -> Nothing
+                        )
+            else pure Nothing
+    require (cfgGroupEnabled || not (isJust cfgGroupId)) "group.id requires group.enabled = true."
+    cfgGroupCommands <- decodeGroupCommands cfgRemoteEnabled (snd g)
     when cfgGroupEnabled $ do
         require cfgStrictServers "Group invitations require network.strict_servers = true."
         require (null (NE.tail cfgXftp)) "Group invitations require exactly one configured XFTP server."
@@ -517,7 +574,7 @@ decodeConfig creds t = do
         (cfgEncrypted || not (any authenticated cfgSmp || any authenticated cfgXftp))
         "Server creation passwords require encrypted storage because the agent persists the server list."
 
-    limits <- section t "limits" ["max_contacts", "max_groups", "max_pending_group_invitations", "max_group_connections", "max_pending_requests", "max_concurrent_operations", "connection_requests_per_minute", "public_per_conversation_per_minute"]
+    limits <- section t "limits" ["max_contacts", "max_groups", "max_pending_group_invitations", "max_group_connections", "max_pending_requests", "max_concurrent_operations", "connection_requests_per_minute", "public_per_conversation_per_minute", "public_per_member_per_minute"]
     let groupBound k hi fallback = if M.member k (snd limits) then bounded limits k 1 hi else pure fallback
     cfgMaxGroups <- groupBound "max_groups" 10000 100
     cfgMaxPendingGroupInvitations <- groupBound "max_pending_group_invitations" 10000 100
@@ -528,6 +585,7 @@ decodeConfig creds t = do
     cfgRequestsPerMinute <- bounded limits "connection_requests_per_minute" 1 10000
 
     cfgPublicPerConversation <- groupBound "public_per_conversation_per_minute" 10000 3
+    cfgMemberLimit <- groupBound "public_per_member_per_minute" 10000 2
 
     logs <- section t "logging" ["level", "log_messages", "log_sensitive_data"]
     level <- string logs "level"

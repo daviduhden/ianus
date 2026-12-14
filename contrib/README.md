@@ -47,7 +47,26 @@ Relays do not initiate an inbound connection to Ianus. Use the
 [installation guide](../INSTALL.md) for credential provisioning, AppArmor
 and OpenBSD service paths.
 
-## Export a one-time invitation
+## Export a group invitation
+
+The dual example enables automatic joins. Set `group.auto_accept = false`
+for manual review. Install the supplied profile image or set `profile.image`
+to an empty string. Choose an eligible group from `ianus group list` and
+replace 42 with its local ID. From a private operator-owned directory run
+
+```sh
+(umask 077; set -C; sudo -u ianus ianus group link 42 --qr > group.pbm)
+```
+
+Check the exit status before distributing the file. A failed redirection
+or export can leave an empty or incomplete file. Re-exporting the stored
+group link preserves the URI.
+
+## Export a one-time invitation in direct mode
+
+For this example, provision a dedicated identity with `group.enabled = false`.
+The default group configuration declines CLI creation of direct invitations.
+Changing this switch cannot remove memberships from an existing account.
 
 Run the following from a private operator-owned directory on a configured
 instance. The shell opens the output file, so set its permissions before
@@ -57,7 +76,7 @@ invoking the CLI. Noclobber prevents replacing an existing regular file.
 (umask 077; set -C; sudo -u ianus ianus invitation create --qr > invitation.pbm)
 ```
 
-Each call creates a new invitation. Share the QR privately. If export fails,
+Each successful call creates a new invitation. Share the QR privately. If export fails,
 inspect `ianus invitation list` before retrying and revoke an unused
 reservation with `ianus invitation revoke ID --yes`. The [administration
 guide](../docs/administration.md) describes the permanent address and

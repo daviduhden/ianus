@@ -92,7 +92,7 @@ run = do
     let policyText mode = T.replace "invitation_hosts = \"auto\"" ("invitation_hosts = \"" <> mode <> "\"")
         -- Synthetic key bytes 0..31, Tor v3 version 03 and checksum b510.
         onionHost = "aaaqeayeaudaocajbifqydiob4ibceqtcqkrmfyydenbwha5dyp3kead.onion"
-        enableTor = T.replace "enabled = false" "enabled = true"
+        enableTor = T.replace "[proxy]\nenabled = false" "[proxy]\nenabled = true"
         onionOnly = T.replace "smp.example.org" onionHost valid
         dualHosts = "smp.example.org," <> onionHost
         dual = T.replace "smp.example.org" dualHosts valid
@@ -103,20 +103,49 @@ run = do
         direct = T.replace "[group]\nenabled = true" "[group]\nenabled = false"
         moreXftp = T.replace "xftp.example.org" ("xftp.example.org\", \"xftp://" <> differentPin <> "@second.invalid") valid
     check "default group management discovers eligible groups" $ cfgGroupEnabled cfg && cfgGroupId cfg == Nothing
+    check "default welcome explains commands" $ "!help" `T.isInfixOf` cfgWelcomeMessage cfg
+    check "remote access and group delegation default off" $ not (cfgRemoteEnabled cfg || groupCommandEnabled cfg 42 "admin_requests")
+    check "default group policy permits ordinary operations only" $
+        all (groupCommandEnabled cfg 42) ["help", "info", "link"] && not (groupCommandEnabled cfg 42 "unknown")
+    check "initial language and member limit" $ not (cfgBotSpanish cfg) && cfgMemberLimit cfg == 2
+    let remoteConfig = T.replace "remote_enabled = false" "remote_enabled = true"
+        override gid body = "\n[group.commands.overrides." <> gid <> "]\n" <> body <> "\n"
+        restrictedGroup = valid <> override "42" "link = false\nadmin_requests = true"
+    check "group overrides require opt-in for administration" $ invalid restrictedGroup
+    custom <- parse $ remoteConfig $ T.replace "language = \"en\"" "language = \"es\"" restrictedGroup
+    check "language and remote opt-in parsed" $ cfgBotSpanish custom && cfgRemoteEnabled custom
+    check "overrides inherit defaults without crossing groups" $
+        groupCommandEnabled custom 42 "help"
+            && groupCommandEnabled custom 42 "admin_requests"
+            && not (groupCommandEnabled custom 42 "link")
+            && not (groupCommandEnabled custom 43 "admin_requests")
+            && groupCommandEnabled custom 43 "link"
+    forM_ ["0", "-1", "042", "9223372036854775808", "name"] $ \bad ->
+        check "reject ambiguous group policy target" $ invalid $ valid <> override bad "link = false"
+    forM_ ["unexpected = false", "help = 0", "link = true\nlink = false"] $ \bad ->
+        check "reject malformed group override" $ invalid $ valid <> override "42" bad
     reviewed <- parse $ T.replace "auto_accept = true\n# Optional" "auto_accept = false\n# Optional" valid
     check "manual group review does not change contact admission" $ cfgAutoAccept reviewed && not (cfgGroupAutoAccept reviewed)
     let (beforeGroup, groupAndNetwork) = T.breakOn "[group]" valid
         (_, fromNetwork) = T.breakOn "[network]" groupAndNetwork
     implicit <- parse (beforeGroup <> fromNetwork)
     check "omitting group table enables group management" $ cfgGroupEnabled implicit && cfgGroupId implicit == Nothing
+    let (beforeBot, _) = T.breakOn "[bot]" beforeGroup
+    legacyBot <- parse $ T.replace "public_per_member_per_minute = 2" "" (beforeBot <> fromNetwork)
+    check "legacy configuration defaults to local administration and public links" $
+        not (cfgRemoteEnabled legacyBot || cfgBotSpanish legacyBot)
+            && groupCommandEnabled legacyBot 42 "link"
+            && cfgMemberLimit legacyBot == 2
     groupCfg <- parse $ withGroup "42" dual
     check "one dual-address relay is a single group server" $ cfgGroupEnabled groupCfg && cfgGroupId groupCfg == Just 42
+    check "group selection constrains commands" $ groupCommandEnabled groupCfg 42 "info" && not (groupCommandEnabled groupCfg 43 "info")
     forM_ ["0", "-1", "9223372036854775808", "1.5", "\"42\""] $ \value ->
         check "invalid group ID rejected" $ invalid $ withGroup value valid
     check "invalid group switch" $ invalid $ T.replace "[group]\nenabled = true" "[group]\nenabled = 'yes'" valid
     check "unknown group key rejected" $ invalid $ T.replace "[group]" "[group]\nname = 'group'" valid
     directCfg <- parse $ direct valid
     check "direct mode explicitly opts out of group management" $ not $ cfgGroupEnabled directCfg
+    check "no group commands in direct mode" $ not $ groupCommandEnabled directCfg 42 "link"
     check "a group ID is incompatible with disabled management" $ invalid $ withGroup "42" $ direct valid
     manualContacts <- parse $ T.replace "permanent_address = true\nauto_accept = true" "permanent_address = true\nauto_accept = false" valid
     check "manual contact admission can coexist with automatic group joins" $ not (cfgAutoAccept manualContacts) && cfgGroupAutoAccept manualContacts
@@ -289,7 +318,7 @@ run = do
     check "DNS configuration rejected by loopback tests" (not $ integrationSafe cfg)
     let local = T.replace "smp.example.org" "127.0.0.1" $ T.replace "xftp.example.org" "[::1]" valid
     parse local >>= check "loopback-only configuration allowed for live tests" . integrationSafe
-    parse (T.replace "enabled = false" "enabled = true" local) >>= check "proxied live fixture rejected" . not . integrationSafe
+    parse (enableTor local) >>= check "proxied live fixture rejected" . not . integrationSafe
     parse (direct $ T.replace "strict_servers = true" "strict_servers = false" local) >>= check "non-strict live fixture rejected" . not . integrationSafe
     forM_ invalidEdits $ \(before, after) -> do
         check "invalid test edits target the template" $ before `T.isInfixOf` valid
@@ -298,7 +327,7 @@ run = do
     check "unknown key" $ invalid $ valid <> "\nunknown_field = false\n"
     check "duplicate key" $ invalid $ valid <> "\nlevel = \"info\"\n"
 
-    proxyCfg <- parse $ T.replace "enabled = false" "enabled = true" valid
+    proxyCfg <- parse $ enableTor valid
     let proxied = C.netCfg $ C.presetServers $ networkConfig proxyCfg defaultChatConfig
     check "all protocol hosts require the configured SOCKS proxy" $
         isJust (N.socksProxy proxied) && N.socksMode proxied == N.SMAlways
@@ -332,6 +361,11 @@ run = do
         , ("retry_max = 180", "retry_max = 1")
         , ("ipv4 = true", "ipv4 = false")
         , ("max_pending_requests = 100", "max_pending_requests = 0")
+        , ("language = \"en\"", "language = \"fr\"")
+        , ("remote_enabled = false", "remote_enabled = 1")
+        , ("admin_requests = false", "admin_requests = true")
+        , ("public_per_member_per_minute = 2", "public_per_member_per_minute = 0")
+        , ("public_per_member_per_minute = 2", "public_per_member_per_minute = 10001")
         , ("max_concurrent_operations = 1", "max_concurrent_operations = 2")
         , ("log_messages = false", "log_messages = true")
         , ("encrypted = true", "encrypted = 1")
@@ -348,7 +382,7 @@ closedProxy :: T.Text -> IO ()
 closedProxy valid = withBound $ \_ proxyPort -> withBound $ \sentinel sentinelPort -> do
     Socket.listen sentinel 1
     let text =
-            T.replace "enabled = false" "enabled = true" $
+            T.replace "[proxy]\nenabled = false" "[proxy]\nenabled = true" $
                 T.replace "port = 9050" ("port = " <> T.pack (show proxyPort)) valid
     cfg <- either fail pure $ parseConfig text
     let net = C.netCfg $ C.presetServers $ networkConfig cfg defaultChatConfig
