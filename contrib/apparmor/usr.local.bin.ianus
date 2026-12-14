@@ -33,6 +33,7 @@ profile ianus /usr/local/bin/ianus {
   /etc/ianus/ianus.toml r,
   /etc/ianus/profile.{png,jpg,jpeg} r,
   /run/credentials/ianus.service/db-key r,
+  /run/credentials/ianus.service/links-key r,
   /run/credentials/ianus.service/server-* r,
   owner /var/lib/ianus/ rwk,
   owner /var/lib/ianus/** rwk,

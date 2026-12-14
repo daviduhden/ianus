@@ -92,6 +92,23 @@ LoadCredentialEncrypted. Add separate LoadCredential entries when using
 `credential:server-NAME` URI references. Restrict source credential files to
 mode 0400 or 0600. The template contains no real URI or key.
 
+For a new registry only, choose `storage.encrypt_links = true` before
+initialization to encrypt bearer links with SQLCipher. Keep
+`storage.encrypted = true`. Generate an independent credential once.
+
+    sudo sh -c 'umask 077; set -C; openssl rand -hex 32 > /etc/ianus/links-key'
+
+Add the following to a local service drop-in alongside the existing database
+credential. Supply the same two credential names for manual initialization
+and deployment checks. On other supervisors use the private credentials
+directory. Back up the two keys separately from state.
+
+    [Service]
+    LoadCredential=links-key:/etc/ianus/links-key
+
+Existing registries must keep their original mode. See
+[offline recovery](docs/recovery.md#registry-confidentiality-decision).
+
 1. Edit /etc/ianus/ianus.toml with both complete server lists. Each URI needs
    the actual base64url SHA-256 CA fingerprint. Supply authenticated URIs only
    through named credential files. Ensure the daemon can read the configuration.
@@ -115,7 +132,8 @@ mode 0400 or 0600. The template contains no real URI or key.
 4. With plain public URIs, `ianus config check` validates the TOML directly.
    For credential references run the check with the same credential directory
    and permissions as the service. The check also validates separation of state
-   and runtime paths. Relay reachability requires an independent check.
+   and runtime paths. The packaged unit always loads `db-key` and assumes
+   encrypted storage.
 5. After approving the configuration, use `systemctl daemon-reload` and
    `systemctl enable --now ianus.service`. Query the private socket with
    `sudo -u ianus /usr/local/bin/ianus status` and `ianus address` as that user.
@@ -123,7 +141,8 @@ mode 0400 or 0600. The template contains no real URI or key.
 
 StateDirectory and RuntimeDirectory create private directories. For foreground
 operation create the directory parents first, run as the dedicated account,
-and set CREDENTIALS_DIRECTORY to a protected directory containing db-key.
+and set CREDENTIALS_DIRECTORY to a protected directory containing db-key
+and, when configured, links-key.
 Global options precede the command:
 
     ianus --config /etc/ianus/ianus.toml --runtime-dir /var/run/ianus run

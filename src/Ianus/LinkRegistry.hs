@@ -18,7 +18,11 @@
 module Ianus.LinkRegistry (
     LinkRegistry,
     LinkKind (..),
+    LinkKey,
+    linkKey,
+    linkCredential,
     withLinkRegistry,
+    withLinkRegistryKey,
     recordLink,
     recordNewLink,
     requireRegistryWritable,
@@ -36,9 +40,10 @@ import Data.List (sort)
 import Data.Maybe (catMaybes, isJust)
 import Data.Text (Text)
 import qualified Data.Text as T
+import qualified Data.Text.Encoding as TE
 import qualified Database.SQLite.Simple as SQL
-import Ianus.Security (ensurePrivateDirectory, reject)
-import Ianus.Storage (fileStatus, markEstablished, privateRegularFile, wasEstablished)
+import Ianus.Security (ensurePrivateDirectory, readPrivateCredential, reject)
+import Ianus.Storage (fileStatus, markEstablished, privateRegularFile, requireEncryptionBackend, wasEstablished)
 import System.FilePath (takeDirectory)
 import System.IO (hClose)
 import System.Posix.Files (fileSize, getFdStatus)
@@ -77,8 +82,27 @@ schema = map table names ++ concatMap guards [(contacts, generated), (generated,
                 <> " BEGIN SELECT RAISE(ABORT, 'immutable link'); END"
         ]
 
+-- No Show instance. Keep the key outside Config, the registry and diagnostics.
+newtype LinkKey = LinkKey B.ByteString
+
+linkKey :: B.ByteString -> B.ByteString -> IO LinkKey
+linkKey identity raw = do
+    let key = maybe raw id (B.stripSuffix "\n" raw)
+        hex c = (c >= 48 && c <= 57) || (c >= 97 && c <= 102)
+    unless (B.length key == 64 && B.all hex key && key /= identity && not (B.null identity)) $
+        reject "Use an independent links-key with 64 lowercase hexadecimal digits and an optional final LF."
+    pure (LinkKey key)
+
+linkCredential :: Bool -> B.ByteString -> IO (Maybe LinkKey)
+linkCredential False _ = pure Nothing
+linkCredential True identity = Just <$> (readPrivateCredential "links-key" 65 >>= linkKey identity)
+
 withLinkRegistry :: FilePath -> Int64 -> (LinkRegistry -> IO a) -> IO a
-withLinkRegistry path maxBytes use = do
+withLinkRegistry = withLinkRegistryKey Nothing
+
+withLinkRegistryKey :: Maybe LinkKey -> FilePath -> Int64 -> (LinkRegistry -> IO a) -> IO a
+withLinkRegistryKey key path maxBytes use = do
+    when (isJust key) $ registrySQL requireEncryptionBackend
     unless (maxBytes >= 65536 && maxBytes <= 4398046507008) $ reject "Invalid link registry size limit."
     ensurePrivateDirectory (takeDirectory path)
     established <- wasEstablished path
@@ -104,12 +128,14 @@ withLinkRegistry path maxBytes use = do
         st <- getFdStatus fd
         unless (privateRegularFile uid st) $ reject "Unsafe link registry file."
         when (toInteger (fileSize st) > toInteger maxBytes) $ reject "Link registry exceeds its configured size limit."
-        -- A closed WAL database can have no companion files. Check its
-        -- persistent format before SQLite has a chance to open a WAL.
-        when (fileSize st >= 20) $
+        -- Only plaintext exposes the persistent journal mode in its header.
+        when (fileSize st > 0) $
             bracket (bracketOnError (dup fd) closeFd fdToHandle) hClose $ \handle -> do
                 header <- B.hGet handle 20
-                when (B.take 16 header == "SQLite format 3\NUL" && B.elem 2 (B.drop 18 header)) $
+                let plain = B.take 16 header == "SQLite format 3\NUL"
+                when (B.length header /= 20 || plain == isJust key) $
+                    reject "Link registry format does not match configuration. Check the original registry and credentials."
+                when (plain && B.elem 2 (B.drop 18 header)) $
                     reject "Unsupported link registry journal mode."
     bracket (registrySQL $ SQL.open path) (registrySQL . SQL.close) $ \db -> do
         registrySQL $ initialize established db
@@ -118,6 +144,13 @@ withLinkRegistry path maxBytes use = do
         use registry
   where
     initialize established db = do
+        case key of
+            Nothing -> pure ()
+            Just (LinkKey passphrase) -> do
+                -- PRAGMA does not bind parameters. Only the closed hex alphabet
+                -- accepted above can enter this statement. Never trace queries.
+                applied <- SQL.query_ db (SQL.Query $ "PRAGMA key = '" <> TE.decodeUtf8 passphrase <> "'") :: IO [SQL.Only Text]
+                unless (applied == [SQL.Only "ok"]) $ reject "Cannot key link registry."
         SQL.execute_ db "PRAGMA trusted_schema=OFF"
         SQL.execute_ db "PRAGMA synchronous=FULL"
         SQL.execute_ db "PRAGMA temp_store=MEMORY"

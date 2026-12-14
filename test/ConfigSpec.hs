@@ -224,6 +224,11 @@ run = do
     check "old config defaults to three public attempts per conversation" . (== 3) . cfgPublicPerConversation =<< parse (T.replace perChat "" valid)
     check "per-conversation rate can be configured" . (== 7) . cfgPublicPerConversation =<< parse (T.replace perChat "public_per_conversation_per_minute = 7" valid)
     check "invalid per-conversation budgets rejected" $ all (invalid . (\v -> T.replace perChat ("public_per_conversation_per_minute = " <> v) valid)) ["0", "-1", "10001", "true"]
+    let secureLinks = T.replace "encrypt_links = false" "encrypt_links = true" valid
+    check "link encryption opt-in" . cfgEncryptLinks =<< parse secureLinks
+    check "legacy link storage" . not . cfgEncryptLinks =<< parse (T.replace "encrypt_links = false" "" valid)
+    check "link encryption requires encrypted identity" $ invalid $ T.replace "encrypted = true" "encrypted = false" secureLinks
+    check "invalid link encryption setting" $ invalid $ T.replace "encrypt_links = false" "encrypt_links = 1" valid
     let registrySetting = "link_registry_max_bytes = 1000000000"
         registrySettingWith value = T.replace registrySetting ("link_registry_max_bytes = " <> value) valid
     check "shipped registry size and path" $

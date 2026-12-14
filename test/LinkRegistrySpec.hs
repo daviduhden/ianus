@@ -79,6 +79,8 @@ linkRegistryTests = bracket (mkdtemp "/tmp/ianus-links-XXXXXX") removeDirectoryR
     let actual = fileSize st
     assert "Registry exceeded its configured size." (toInteger actual <= toInteger budget)
     SQL.withConnection path $ \db -> do
+        integrity <- SQL.query_ db "PRAGMA integrity_check" :: IO [SQL.Only Text]
+        assert "Registry integrity check failed." (integrity == [SQL.Only "ok"])
         contacts <- contents db "contact_links"
         generated <- contents db "generated_links"
         assert "Unexpected contact link rows." (contacts == [SQL.Only contact])
@@ -88,6 +90,50 @@ linkRegistryTests = bracket (mkdtemp "/tmp/ianus-links-XXXXXX") removeDirectoryR
     withLinkRegistry path budget $ \registry -> do
         recordLink registry ContactLink contact
         rejected (recordNewLink registry invitation) >>= assert "A restart lost duplicate protection."
+    let encryptedPath = dir </> "protected.sqlite3"
+        identity = B.replicate 64 97
+        separate = B.replicate 64 98
+        invalidKey raw = rejected (linkKey identity raw >> pure ()) >>= assert "Invalid registry credential accepted."
+    mapM_ invalidKey [identity, B.take 63 separate, separate <> "\n\n", B.cons 39 (B.tail separate), B.replicate 64 103]
+    good <- linkKey identity (separate <> "\n")
+    wrong <- linkKey identity (B.replicate 64 99)
+    let protected = withLinkRegistryKey (Just good) encryptedPath budget
+        openOnly k file = withLinkRegistryKey k file budget (const $ pure ())
+    rejected (openOnly (Just good) path) >>= assert "Plaintext registry silently converted."
+    protected $ \registry -> do
+        recordLink registry ContactLink contact
+        recordNewLink registry invitation
+        status <- registryStatus registry
+        assert "Encrypted archive lost its page budget." ("effective_limit_bytes=65536" `elem` T.lines status)
+    ciphertext <- B.readFile encryptedPath
+    assert "Unexpected encrypted registry size." (not (B.null ciphertext) && toInteger (B.length ciphertext) <= toInteger budget)
+    assert "Plaintext found in protected archive."
+        $ not
+        $ any (`B.isInfixOf` ciphertext) ["SQLite format 3\NUL", "test-contact", "test-invitation", "generated_links"]
+    rejected (openOnly Nothing encryptedPath) >>= assert "Encrypted registry accepted without a key."
+    rejected (openOnly (Just wrong) encryptedPath) >>= assert "Wrong registry key accepted."
+    B.readFile encryptedPath >>= assert "Rejected open changed the encrypted registry." . (== ciphertext)
+    protected $ \registry -> do
+        hasRegisteredLinks registry >>= assert "Encrypted registry lost its history."
+        rejected (recordNewLink registry invitation) >>= assert "Encrypted registry forgot a duplicate."
+        rejected (recordNewLink registry contact) >>= assert "Encrypted registry lost cross-table uniqueness."
+    let encryptedWal = encryptedPath <> "-wal"
+    B.writeFile encryptedWal ""
+    setFileMode encryptedWal 0o600
+    rejected (openOnly (Just good) encryptedPath) >>= assert "Encrypted archive accepted a WAL sidecar."
+    removeFile encryptedWal
+    SQL.withConnection encryptedPath $ \db -> do
+        let fixtureKey = SQL.Query $ "PRAGMA key = '" <> T.replicate 64 "b" <> "'"
+        applied <- SQL.query_ db fixtureKey :: IO [SQL.Only Text]
+        assert "Cannot key disposable archive." (applied == [SQL.Only "ok"])
+        pages <- SQL.query_ db "PRAGMA cipher_integrity_check" :: IO [SQL.Only Text]
+        structure <- SQL.query_ db "PRAGMA integrity_check" :: IO [SQL.Only Text]
+        assert "Encrypted registry integrity failure." (null pages && structure == [SQL.Only "ok"])
+        mode <- SQL.query_ db "PRAGMA journal_mode=WAL" :: IO [SQL.Only Text]
+        assert "Cannot prepare encrypted WAL fixture." (mode == [SQL.Only "wal"])
+    rejected (openOnly (Just good) encryptedPath) >>= assert "Closed encrypted WAL archive accepted."
+    removeFile encryptedPath
+    rejected (openOnly (Just good) encryptedPath) >>= assert "Lost encrypted registry recreated."
     let alias = dir </> "alias.sqlite3"
     createSymbolicLink path alias
     rejected (withLinkRegistry alias budget (const $ pure ())) >>= assert "Link registry followed a symlink."
@@ -137,6 +183,8 @@ linkRegistryTests = bracket (mkdtemp "/tmp/ianus-links-XXXXXX") removeDirectoryR
         recordLink registry ContactLink contact
         recordNewLink registry invitation
     SQL.withConnection crashPath $ \db -> do
+        integrity <- SQL.query_ db "PRAGMA integrity_check" :: IO [SQL.Only Text]
+        assert "Registry integrity check failed." (integrity == [SQL.Only "ok"])
         contacts <- contents db "contact_links"
         generated <- contents db "generated_links"
         assert "Recovery lost a committed link or retained interrupted data." $

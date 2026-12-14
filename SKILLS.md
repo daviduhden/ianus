@@ -160,6 +160,12 @@ GHC checks for shadowing of imported names as well as local bindings.
 
 Check link issuance against the configured SMP identity. Review the registry schema and private directory permissions together. The registry stores URI text only and must detect duplicates across both tables.
 
+Check the registry mode before opening a backup. Plaintext exposes the WAL
+flag directly. With SQLCipher reject WAL sidecars before opening and check
+journal mode on the keyed connection. Keep the key pragma first, restrict
+its input alphabet and test wrong keys against a closed disposable copy.
+Never enable SQL tracing or load deployment links-key in a test fixture.
+
 Compare public commands with the pinned controller's received-item
 constructors, store columns and broker timestamp semantics. Test exact text
 and group scope separately from CLI parsing. Validate that an ordinary

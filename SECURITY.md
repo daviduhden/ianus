@@ -73,10 +73,12 @@ arrival time, profile reuse and other behavior.
 
 ## State, messages and abuse
 
-The link registry is a separate, unencrypted SQLite file, including when
-SQLCipher protects the two SimpleX identity stores. Anyone able to read it
-can recover invitation URIs, including active bearer links. Protect the
-service directory and backups with filesystem permissions and disk encryption.
+The link registry defaults to plaintext SQLite even with encrypted identity
+stores. Anyone able to read that file can recover active bearer links.
+For new installations, `storage.encrypt_links = true` selects SQLCipher
+with an independent `links-key`. The running service still has access to
+all three databases. Keep query tracing disabled to avoid exposing keys.
+Protect the service directory and backups with filesystem permissions and disk encryption.
 The registry records only URIs. The official stores also contain the contact,
 group and connection state required by the protocol.
 

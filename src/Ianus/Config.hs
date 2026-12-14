@@ -27,6 +27,7 @@ module Ianus.Config (
     cfgWelcomeMessage,
     cfgAutoAccept,
     cfgEncrypted,
+    cfgEncryptLinks,
     cfgStrictServers,
     cfgStorageDirectory,
     cfgLinkRegistryMaxBytes,
@@ -100,7 +101,7 @@ import qualified Toml
 -- be present after resolving credentials. Only the decoder can construct it.
 data Config = Config
     { cfgDisplayName, cfgFullName, cfgDescription, cfgBiography, cfgImage, cfgWelcomeMessage :: Text
-    , cfgAutoAccept, cfgEncrypted, cfgStrictServers, cfgGroupEnabled, cfgGroupAutoAccept :: Bool
+    , cfgAutoAccept, cfgEncrypted, cfgEncryptLinks, cfgStrictServers, cfgGroupEnabled, cfgGroupAutoAccept :: Bool
     , cfgStorageDirectory :: FilePath
     , cfgLinkRegistryMaxBytes :: Int64
     , cfgMaxContacts, cfgMaxGroups, cfgMaxPendingGroupInvitations, cfgMaxGroupConnections, cfgMaxPendingRequests, cfgMaxConcurrentOperations, cfgRequestsPerMinute, cfgPublicPerConversation :: Int
@@ -495,7 +496,7 @@ decodeConfig creds t = do
         hasClearnetHost server = matchesInvitationHosts ClearnetHosts (host $ protoServer server)
     require (enabled || (all hasClearnetHost cfgSmp && all hasClearnetHost cfgXftp)) "An onion-only server requires a SOCKS5 proxy."
 
-    store <- section t "storage" ["directory", "encrypted", "retention_seconds", "link_registry_max_bytes"]
+    store <- section t "storage" ["directory", "encrypted", "encrypt_links", "retention_seconds", "link_registry_max_bytes"]
     storage <- string store "directory"
     require (safePath storage) "storage.directory must be a dedicated absolute path."
     let cfgStorageDirectory = T.unpack storage
@@ -508,6 +509,8 @@ decodeConfig creds t = do
                 _ -> Nothing
             else pure 1000000000
     cfgEncrypted <- bool store "encrypted"
+    cfgEncryptLinks <- if M.member "encrypt_links" (snd store) then bool store "encrypt_links" else pure False
+    require (not cfgEncryptLinks || cfgEncrypted) "Link encryption requires encrypted identity stores."
     cfgRetentionSeconds <- if M.member "retention_seconds" (snd store) then bounded store "retention_seconds" 1 3600 else pure 3600
     let authenticated = isJust . serverBasicAuth
     require

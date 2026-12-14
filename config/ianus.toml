@@ -75,6 +75,8 @@ fail_closed = true
 [storage]
 directory = "/var/lib/ianus"
 encrypted = true
+# Choose before first initialization. Requires a separate links-key credential.
+encrypt_links = false
 retention_seconds = 3600
 # Maximum bytes in the separate links.sqlite3 file, rounded down to whole pages.
 link_registry_max_bytes = 1000000000

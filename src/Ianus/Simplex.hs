@@ -74,7 +74,7 @@ import Ianus.Config
 import Ianus.Contact
 import Ianus.Group (acceptGroup, groupInvitationLink, groupInvitationLinkFor, groupStatus, joinInvitedGroups, leaveGroup, listInvitationGroups, managedGroup, pendingGroups, publishGroupLinkFor, reconcileGroup, recordRestoredLinks, rejectGroup, revokeGroupLink, validGroupURI, withGroupLinksOn)
 import Ianus.GroupQueues (QueuePolicy (..), knownGroupQueues)
-import Ianus.LinkRegistry (LinkRegistry, hasRegisteredLinks, withLinkRegistry)
+import Ianus.LinkRegistry (LinkRegistry, hasRegisteredLinks, linkCredential, withLinkRegistryKey)
 import Ianus.Network (networkConfig, networkOptions)
 import Ianus.Profile
 import Ianus.RateLimit (admit, newLimiter)
@@ -110,8 +110,9 @@ withGateway :: Config -> FilePath -> B.ByteString -> Bool -> (Gateway -> IO a) -
 withGateway = withGatewayOperation ServeGateway
 
 withGatewayOperation :: GatewayOperation -> Config -> FilePath -> B.ByteString -> Bool -> (Gateway -> IO a) -> IO a
-withGatewayOperation operation cfg prefix key createAddress use =
-    withLinkRegistry (linkRegistryPath cfg) (cfgLinkRegistryMaxBytes cfg) $ \registry ->
+withGatewayOperation operation cfg prefix key createAddress use = do
+    registryKey <- linkCredential (cfgEncryptLinks cfg) key
+    withLinkRegistryKey registryKey (linkRegistryPath cfg) (cfgLinkRegistryMaxBytes cfg) $ \registry ->
         withController (Just registry) operation cfg prefix key $ \initialState user cc signals reconcile -> do
             gw <- gatewayWithSignals registry prefix cfg cc user signals
             reconcilePendingInvitations gw
