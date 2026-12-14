@@ -64,7 +64,7 @@
  presetServer' enabled = presetServer enabled . (`ProtoServerWithAuth` Nothing)
 --- a/src/Simplex/Chat/Store/Messages.hs
 +++ b/src/Simplex/Chat/Store/Messages.hs
-@@ -149,6 +149,7 @@
+@@ -155,6 +155,7 @@
  import Control.Monad.IO.Class
  import Crypto.Random (ChaChaDRG)
  import Data.Bifunctor (first)
@@ -72,7 +72,14 @@
  import Data.ByteString.Char8 (ByteString)
  import Data.Char (toLower)
  import Data.Either (fromRight, rights)
-@@ -670,19 +671,19 @@
+@@ -170,5 +171,5 @@
+ import qualified Data.Text as T
+ import Data.Time (addUTCTime)
+-import Data.Time.Clock (NominalDiffTime, UTCTime (..), getCurrentTime)
++import Data.Time.Clock (UTCTime (..), getCurrentTime)
+ import Data.Type.Equality (testEquality, (:~:) (Refl))
+ import Simplex.Chat.Badges (BadgeStatus)
+@@ -680,19 +681,19 @@
  insertChatItemMessage_ :: DB.Connection -> ChatItemId -> MessageId -> UTCTime -> IO ()
  insertChatItemMessage_ db ciId msgId ts = DB.execute db "INSERT INTO chat_item_messages (chat_item_id, message_id, created_at, updated_at) VALUES (?,?,?,?)" (ciId, msgId, ts, ts)
  

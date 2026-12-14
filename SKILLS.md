@@ -164,7 +164,10 @@ making the evidence explicit in the implementation.
 When Cabal reports several package diagnostics, check which package
 actually stopped the build. Compare record patterns to their constructor
 imports. Verify dependency patches in preparation order against the
-pinned archives, including backend-specific branches.
+exact commits in the job log or source lock and any fixed archives.
+For unused imports, search the full upstream module including conditional
+backend branches. Check line numbers after earlier patch hunks have shifted
+the diagnostic location.
 
 In controller startup and admission hooks, distinguish database options
 from transaction handles and group records from CLI parser combinators.
