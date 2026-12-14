@@ -211,7 +211,8 @@ installation; an ordinary restart resumes its protocol workers.
 2. Make an encrypted offline copy of the complete state directory. Include
    dotfiles and the `ianus.group-links/` directory. Its private, empty files
    identify groups with previous link issuance or an outstanding creation attempt.
-   Restore the directory from the same snapshot as both databases. Keep an authenticated inventory of paths, modes, sizes and
+   Restore the directory from the same snapshot as both databases. Use the [offline snapshot tool](docs/recovery.md) to seal and verify clean
+   copies. Keep an authenticated inventory of paths, modes, sizes and
    digests alongside the protected backup. Back up the TOML, avatar, server
    credential sources and database key using separately protected storage.
    Runtime sockets and systemd's temporary credential mounts can be recreated.
