@@ -15,115 +15,81 @@ GNU Affero General Public License along with this program.
 If not, see <https://www.gnu.org/licenses/>.
 -->
 
-# Static consolidation and first build handoff
+# Architecture decisions and build handoff
 
-The implementation targets SimpleX Chat 7.1.7 and patched SimpleXMQ
-7.2.0.0. No compiler, type checker, solver, project executable or test was
-run during this phase. Use the [dependency audit](dependencies.md) for
-source revisions and applicable advisory ranges.
+The [validation record](validation.md) separates historical observations
+from pending tests. See [dependencies](dependencies.md) for the actual source
+selection process. Earlier release numbers are historical references.
 
-## Current working-tree verification boundary
+## Decisions to preserve
 
-The latest historical amd64 matrix linked the executable at `99260ac`.
-Both test components had compilation errors and the unit runner was skipped.
-The [CI inventory and acceptance criteria](validation.md#recorded-ci-baseline-and-next-authorization)
-distinguish these observations from the current source.
+### One controller owns one identity
 
-The public group path rechecks the incoming member, chat item, transport
-inventory and current link under the pinned controller's group lock before
-sending. Direct invitations use the originating admitted contact's connection.
-The first pending message can be delivered before the agent's reconnect
-notification. The worker verifies its delivery connection and excludes
-pre-boundary, expired and uncertain requests. Tests include an ordinary member
-in a group with an empty description and private quoted and edited commands.
+Ianus needs typed user, contact, group and chat-item state. The daemon owns
+the official Haskell controller and its messaging agent. All operator mutations use a Unix socket.
+The CLI connects to the private listener. The optional chat adapter uses
+a one-shot socket pair for a single authorized typed command. It lets the CLI run without
+opening the databases, starting a second controller or parsing terminal
+output. In exchange, the project must review constructor, schema and lock
+changes at every upstream revision.
 
-The registry uses one URI column in each of two tables, a cross-table duplicate
-guard, DELETE journaling and a page ceiling. An empty marker protects an
-established archive from implicit recreation. A surviving nonempty archive
-also prevents replacing a missing SimpleX identity. Archive and identity
-stores must be backed up together. Complete loss of the state directory
-cannot be detected by any in-directory marker.
+Both identity stores, their sidecars, the separate URI registry
+and evidence of prior issuance belong in one offline snapshot. A marker
+can detect a missing file while its directory survives. It cannot prove
+that two nonempty stores came from the same backup. Directory and file
+locks protect concurrent use on a local filesystem. An offline restore
+also requires fencing any other host with the same keys.
 
-The operator can inspect effective registry page accounting and configured
-request budgets through the private socket. A refusal in the group admission
-hook follows the pinned agent's local discard path. Saturation of the public
-request queue and saturation of subscription tracking have different recovery
-behavior; see [administration](administration.md#link-registry).
+### Separate operator requests from public commands
 
-The source, TOML, manual, shell syntax and workflow definitions have static
-checks. Public delivery and revocation races, actual disk exhaustion, sustained
-pressure, IPv6 transport, host firewall enforcement and native builds still
-require an authorized dynamic run. Observing a local role change cannot revoke
-copies of a link already held by participants.
+The daemon checks local credentials, readiness and exact frame lengths
+before dispatching mutations. A lost acknowledgement can follow a local
+commit. Clients must inspect the result before attempting another mutation.
 
-## Group operation and recovery review
+Public requests use a separate bounded queue, a global sliding window and a
+per-conversation window. A new item identifies the conversation. The worker
+rechecks the initiating item, membership or contact, freshness and available
+link before replying. This costs a second lookup and can drop requests
+during churn. It keeps replies in the original conversation. Operators can
+inspect aggregate counters through the private socket. See
+[administration](administration.md#link-registry).
 
-The input already implemented persisted identity, contact admissions, event
-wakeups, role-aware link export and direct transport allowlisting. The review
-found three separate gaps: authorization used the saved link but omitted live
-member queues; a missing chat row could trigger another create after an
-uncertain remote outcome; and a group bootstrap contact could inherit a
-direct-chat welcome message. The group state, queue audit and durable
-creation-intent checks now cover these paths.
+### Limit what Ianus issues while allowing peer transport
+
+A recipient's reply queue can reside on a different relay from the one
+Ianus advertises. Enforcing the local invitation policy on every peer route
+would prevent such conversations. Ianus therefore checks local issuance
+and relies on the host and proxy to enforce network isolation. Membership
+changes can reach the local subscriber late. Copies of issued links can
+outlive their distribution here.
 
 | Boundary | Invariant and evidence |
 |---|---|
-| Group state | CLI status projects the active user's own membership, link and policy. Notifications wake workers; they cannot authorize a transition. A prior demotion and a new ordinary member can have the same current state. |
-| Known relay routes | `getConnectionServers` reads local agent send and receive queue information. The bounded check includes replacement queues, verifies the chat route inventory again and suspends the operation on missing information. Peer-to-peer routes between other members are outside this inventory. |
-| Link identity | Only the native link stored by this SimpleX user can be exported. A URI and an issued QR remain bearer capabilities after export. Local permission loss does not prove remote revocation. |
-| Crash recovery | Durable per-group intent precedes agent creation. Existing local group links are recorded before subscriptions resume. An ambiguous create needs an explicit confirmed reconcile. Back up the entire state directory, including `ianus.group-links/`. |
-| Isolation | Group mode permits bootstrap contacts and group administration. Direct-only mode has its own startup restrictions. A privileged local socket client must also present the required Unix UID. |
-| Availability | Separate group, invitation backlog and queue inspection budgets limit operator-facing work. Oversized or changing inventories can keep a legitimate group unavailable. Independent disk quotas, supervision and native failure tests remain necessary. |
+| Group state | Re-read the active user's own membership and selected group. Notifications only wake workers. |
+| Relay inventory | Count local member and listener connections for issuance and export. Revocation checks the listener separately. Verify local invitation receive queues against the configured SMP identity. Recheck the scoped inventory after querying the agent. |
+| Link identity | Export only a native token held by the local user with a current administrator or owner role. Verify the advertised aliases on the link. |
+| Recovery | Persist creation intent before calling the agent. A missing link after an ambiguous create requires an explicit confirmed reconcile. Back up `ianus.group-links/`. |
+| Capacity | Record a URI before delivery and preserve pending reservations after uncertain sends. Monitor page accounting and provision a separate filesystem quota for all state. |
+| Service lifetime | `init` uses create-only subscriptions. The running daemon starts the background workers and only signals readiness after binding its control socket. |
 
-The lifecycle implementation uses the pinned [chat command handlers](https://github.com/simplex-chat/simplex-chat/blob/8a2524bc8fd621ac9ee3912b566a596ecadb1470/src/Simplex/Chat/Library/Commands.hs)
-and the [MQ agent](https://github.com/simplex-chat/simplexmq/blob/58b9ad474a6c49d2a7537d5bc4373567363feafe/src/Simplex/Messaging/Agent.hs).
 The [operator guide](administration.md#status-admission-and-recovery)
 describes the state labels, confirmation requirements and recovery procedure.
 
-## Issues addressed in source
+### Resolve both upstream branches at preparation time
 
-- A partial unversioned mutation could be interpreted as a complete shorter
-  command. Version 1 accepts mutations only after validating the exact
-  declared byte length and UTF-8 argument boundaries.
-- An unrestricted contact listing could allocate an entire restored contact
-  set before enforcing the reply limit. The current CLI uses cursor pages.
-- A missing saved address row could cause startup to allocate a replacement
-  without approval. Existing stores with no address now enter recovery with
-  admissions closed. A store pair with no identity requires inspection.
-- SQLite accepts unknown pragmas silently. Encrypted startup checks the
-  SQLCipher provider on an in-memory connection before opening store files.
-- Valid image and text components could collectively exceed the upstream
-  connection-info limit. The profile path checks the encoded envelope.
-- Manual and automatic admission share a gate and a rolling rate limiter.
-  A stale request or contact ID is rechecked at the point of action.
-- Short reads use bounded buffers. New text messages address one direct chat,
-  carry one text item and do not support broadcasting, forwarding or files.
-- MQ's queue retry lock could leave sleeping threads after an early wake.
-  The patch scopes the timeout to the wait and jitters SMP resubscriptions.
-
-## Additional findings before compilation
-
-| Confirmed in the source | Change and test coverage |
-|---|---|
-| A mutating command could wait in the kernel listen backlog after its caller timed out. | Require a one-byte readiness exchange before sending the command. LocalSpec covers abandonment, old clients and acknowledgement loss after dispatch. |
-| The controller timeout omitted construction of the success frame. UTF-8 output was copied in full to prepend its header. | Count bytes in bounded pieces inside the deadline and send the header only after validation. A multibyte response fixture exceeds the byte limit. |
-| Closing another descriptor to the POSIX record-lock file in the same process can release its lock. | A separate directory descriptor holds a nonblocking file-description lock for the instance lifetime. Cross-process exclusion and read/close cases require testing on the actual filesystem. |
-| A restored permanent address could still be exported after its relay was deauthorized. | Scope address commands to the gateway user and check every queue before publication or admission. Restore the authorized relay configuration or explicitly rotate the address. |
-| The pinned Aeson fork checked only the upper bound of a scientific exponent for certain time and fixed-point conversions. | Keep the upstream fork and apply a targeted bounds fix. The unit suite includes ordinary fixed-point input and both sides of the exponent limit. |
-| A string with the expected number of base32 characters could be accepted as a v3 onion service despite an invalid checksum or version. | Validate the decoded onion address and canonicalize duplicate relay comparisons without changing the aliases supplied to the agent. |
-
-The historical address, storage and control protocol decisions are covered
-in the [validation record](validation.md). In addition to existing gates,
-test the busy-socket timeout and both lock mechanisms under the target
-kernel, Mandatory Access Control policy and filesystem. Check the actual
-resolved Aeson and text-iso8601 package sources in the first solver plan.
+Each preparation records the commits selected independently from both
+`master` branches, including the MQ native gitlinks and local patch hashes.
+Cabal consumes the completed snapshot. New upstream APIs, database migrations
+and changes to the protocol can invalidate a previously working build.
+Keep the source record with the binary and repeat the checks below whenever
+it changes.
 
 ## Remaining gates
 
 | Priority | Evidence and consequence | Required observation |
 |---|---|---|
 | High | Historical CI linked the daemon at commit 99260ac on three x86-64 distributions. The current source and the arm64 native graph still need a clean build. | Build both Linux architectures, retain the solver plan and native library inventory. |
-| High | The source restricts endpoint selection. Socket capture and enforcement by Tor, nftables and AppArmor remain unverified. | Observe DNS, IPv4 and IPv6 under relay loss, proxy loss, restored queues and hostile peer relay selections. |
+| High | The source checks locally issued links and permits peer-selected relays. Socket capture and enforcement by Tor, nftables and AppArmor remain unverified. | Observe DNS, IPv4 and IPv6 under relay loss, proxy loss, restored queues and hostile peer relay selections. |
 | High | Controller/database and filesystem marker updates use distinct transactions. A complete lost state directory also loses local evidence of its identity. | Inject failures on disposable stores and verify an offline restore with only one identity running. |
 | High | The native codec, FFI credential ACL handling and SQLCipher provider checks require platform testing. | Verify actual credential delivery, wrong-key rejection, header checks, metadata removal and peak memory. |
 | Medium | A profile update can commit before all notifications are submitted. A send can commit before an acknowledgement reaches the operator. | Inspect the local profile and individual peer receipts after an interrupted request. |
@@ -143,60 +109,40 @@ Prepare private loopback SMP and XFTP relays separately. The integration
 configuration must pass the fixture's strict numeric-loopback policy.
 
 ```sh
+set -e
 scripts/prepare-sources.sh
+cat vendor/current/sources.lock
 cabal update
 cabal build ianus:exe:ianus ianus:test:ianus-unit ianus:test:ianus-integration \
-  --dry-run --with-compiler=ghc-9.6.3
+  --dry-run --with-compiler=ghc-9.6.3 --ghc-options=-Werror
 cabal build ianus:exe:ianus ianus:test:ianus-unit ianus:test:ianus-integration \
-  --with-compiler=ghc-9.6.3
-cabal test ianus-unit --with-compiler=ghc-9.6.3 --test-show-details=direct
-IANUS_TEST_CONFIG=/absolute/path/to/disposable-loopback.toml \
-  cabal test ianus-integration --with-compiler=ghc-9.6.3 --test-show-details=direct
+  --with-compiler=ghc-9.6.3 --ghc-options=-Werror
 ```
 
-Record dist-newstyle/cache/plan.json, dependency hashes, compiler and C toolchain
+Save the [build inventory](build-record.md) before further Cabal commands
+can replace the plan. Run integration only once the isolated laboratory
+and private relay fixture are ready.
+
+```sh
+set -e
+cabal test ianus-unit --with-compiler=ghc-9.6.3 --ghc-options=-Werror --test-show-details=direct
+IANUS_TEST_CONFIG=/absolute/path/to/disposable-loopback.toml \
+  cabal test ianus-integration --with-compiler=ghc-9.6.3 --ghc-options=-Werror --test-show-details=direct
+```
+
+Record `vendor/current/sources.lock`, dist-newstyle/cache/plan.json, dependency hashes, compiler and C toolchain
 versions and the native architecture. The manual build matrix uses `-Werror`.
 Review diagnostics from all three jobs. In a separate disposable deployment follow
 the [installation guide](../INSTALL.md) and [validation matrix](validation.md).
 Keep test configuration, databases, test messages, packet traces and keys
 outside source control.
 
-## Files touched by the additional review
+## Historical review
 
-- Controller, persistence and protocol: src/Ianus/{Config,Contact,Control,Daemon,Simplex,Storage}.hs (the protocol frame format remains version 1; the socket layer handles readiness).
-- Regression coverage: test/{Main,ConfigSpec,LocalSpec,StoreSpec,GatewaySpec,ProfileIntegration}.hs.
-- Dependency preparation and manual CI: cabal.project, ianus.cabal, scripts/prepare-sources.sh, patches/aeson-bounded-scientific.patch and .github/workflows/check.yml.
-- Deployment and operator guidance: contrib/apparmor/usr.local.bin.ianus, man/ianus.1, AGENTS.md, SKILLS.md, README.md, INSTALL.md, SECURITY.md, CHANGELOG.md and docs/{administration,consolidation,dependencies,profile,validation}.md.
-
-## Initial consolidation inventory
-
-| Area | Paths relative to the project root |
-|---|---|
-| Profile and policy | src/Ianus/Config.hs, src/Ianus/Profile.hs, config/ianus.toml |
-| Controller, contacts and recovery | src/Ianus/Simplex.hs, src/Ianus/Contact.hs, src/Ianus/Storage.hs |
-| Local administration | src/Ianus/CLI.hs, src/Ianus/Protocol.hs, src/Ianus/Control.hs, src/Ianus/Daemon.hs |
-| Build and agent | cabal.project, ianus.cabal, patches/simplexmq-server-policy.patch |
-| Service policy | contrib/systemd/ianus.service, contrib/systemd/tor-only.conf, contrib/apparmor/usr.local.bin.ianus |
-| Verification | test/AvatarFixture.hs, test/ConfigSpec.hs, test/GatewaySpec.hs, test/LocalSpec.hs, test/Main.hs, test/ProfileIntegration.hs, test/ProfileSpec.hs, test/RetrySpec.hs, test/StoreSpec.hs |
-| Operator and maintainer documentation | README.md, INSTALL.md, SECURITY.md, CHANGELOG.md, AGENTS.md, SKILLS.md, man/ianus.1, docs/administration.md, docs/profile.md, docs/dependencies.md, docs/validation.md, docs/consolidation.md |
-
-
-## Current change inventory
-
-| Area | Files in this review |
-|---|---|
-| Groups and transport | `src/Ianus/{Group,GroupQueues,Simplex,Config,Contact}.hs`, `patches/simplexmq-server-policy.patch`, `ianus.cabal`, the TOML templates in `config/` and `contrib/config/` |
-| Local control and recovery | `src/Ianus/{Storage,Protocol,Control,CLI,Daemon}.hs` |
-| Regression fixtures | `test/{ConfigSpec,StoreSpec,LocalSpec,GatewaySpec}.hs` |
-| Deployment | `contrib/systemd/{ianus.service,tor-only.conf}`, `contrib/apparmor/usr.local.bin.ianus`, `contrib/nftables/ianus-tor.nft` |
-| Guidance | `README.md`, `INSTALL.md`, `SECURITY.md`, `AGENTS.md`, `SKILLS.md`, `CHANGELOG.md`, `man/ianus.1`, `docs/{administration,consolidation,dependencies,validation}.md` |
-
-The review compared the lifecycle calls with the pinned command handlers, the
-local queue API with the MQ connection store, and the recovery fixture with
-the actual database prefix used by the running controller. Cross-review also
-identified startup file-worker behavior and the agent/chat creation window.
-One-shot initialization now uses the upstream create-only subscription mode;
-background group provisioning belongs to the running daemon. Initial static
-inspection found 37 distinct upstream SimpleX module imports; source lookup
-is not a type check. The next gates are the solver plan, native build and
-private-relay tests described above.
+Earlier reviews identified unversioned partial mutations, unbounded contact
+listings, silent address recreation, SQLite accepting unknown pragmas,
+oversized profile envelopes, a POSIX record lock released by another close,
+and detached retry timers. Keep regression coverage for these cases.
+The [historical CI and inspection record](validation.md#historical-ci-baseline)
+documents the scope of those observations. Re-evaluate the selected upstream
+sources before relying on old evidence.
