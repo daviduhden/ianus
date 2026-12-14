@@ -17,7 +17,7 @@ module Main (main) where
 import Control.Exception (bracket)
 import Control.Monad (unless, void)
 import GatewaySpec (runGatewayTests)
-import Ianus.Config (cfgGroupEnabled, cfgGroupId, cfgSmp, cfgXftp, loadConfig)
+import Ianus.Config (cfgGroupId, cfgSmp, cfgXftp, loadConfig)
 import Ianus.Logging (withPrivateOutput)
 import Ianus.Network (integrationSafe)
 import System.Directory (removeDirectoryRecursive)
@@ -36,4 +36,4 @@ main = do
     unless (integrationSafe config) $ fail "Integration tests require strict, direct, numeric loopback relays."
     unless (cfgGroupId config == Nothing && length (cfgSmp config) == 1 && length (cfgXftp config) == 1) $
         fail "Use one SMP and one XFTP server and leave group.id unset; the test provisions its own group."
-    withPrivateOutput $ \_ -> bracket (mkdtemp "/tmp/ianus-integration-XXXXXX") removeDirectoryRecursive (runGatewayTests (config{cfgGroupEnabled = False}))
+    withPrivateOutput $ \_ -> bracket (mkdtemp "/tmp/ianus-integration-XXXXXX") removeDirectoryRecursive (runGatewayTests config)

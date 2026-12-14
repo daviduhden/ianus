@@ -23,24 +23,33 @@ module GatewaySpec (runGatewayTests) where
 
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (concurrently_)
-import Control.Exception (SomeAsyncException, SomeException, fromException, throwIO, try)
+import Control.Exception (throwIO, try)
 import Control.Monad (unless, void, when)
+import Control.Monad.Reader (runReaderT)
 import qualified Data.ByteString as B
+import Data.IORef (newIORef, readIORef, writeIORef)
 import Data.Int (Int64)
 import Data.List (find, sort)
 import Data.List.NonEmpty (NonEmpty ((:|)))
 import Data.Text (Text)
 import Data.Text.Encoding (encodeUtf8)
 import Database.SQLite.Simple (Only (..))
+import qualified Database.SQLite.Simple as SQL
 import Ianus.Config
+import Ianus.Contact (gatewaySession)
+import Ianus.Control (authorizedRequest)
 import Ianus.GroupQueues (QueuePolicy (..), knownGroupQueues)
+import Ianus.Protocol (Command (OperatorAdd, OperatorRemove))
+import Ianus.Public.Bot (operatorCommand)
+import Ianus.Public.Session (serialized)
 import Ianus.Security (AdminError (..))
 import Ianus.Simplex
 import Ianus.Storage (addressRevoked, clearRevocation, databasePrefix, recordRevocation)
 import ProfileIntegration (profileIntegration)
-import Simplex.Chat.Controller (ChatCommand (APIAddMember, APIConnect, APICreateGroupLink, APIDeleteGroupLink, APIListGroups, APIListMembers, APIMembersRole, APINewGroup, APISendMessages, APISetChatItemTTL, APISetChatTTL, APIShowMyAddress, APIUpdateChatItem, ListContacts, ShowActiveUser), ChatController (chatStore), ChatResponse (CRActiveUser, CRChatItemUpdated, CRCmdOk, CRContactsList, CRGroupCreated, CRGroupLinkCreated, CRGroupLinkDeleted, CRGroupMembers, CRGroupsList, CRMembersRoleUser, CRNewChatItems, CRSentConfirmation, CRSentGroupInvitation, CRSentInvitation, CRUserContactLink), ComposedMessage (ComposedMessage), SendRef (SRDirect, SRGroup), UpdatedMessage (UpdatedMessage))
-import Simplex.Chat.Messages (ChatRef (ChatRef), ChatType (CTDirect), aChatItemId)
-import Simplex.Chat.Protocol (MsgContent (MCText))
+import Simplex.Chat.Controller (ChatCommand (APIAddMember, APIConnect, APICreateGroupLink, APIDeleteChat, APIDeleteGroupLink, APIListGroups, APIListMembers, APIMembersRole, APINewGroup, APISendMessages, APISetChatItemTTL, APISetChatTTL, APIShowMyAddress, APIUpdateChatItem, ListContacts, ShowActiveUser), ChatController (chatStore), ChatDeleteMode (CDMFull), ChatResponse (CRActiveUser, CRChatItemUpdated, CRCmdOk, CRContactsList, CRGroupCreated, CRGroupLinkCreated, CRGroupLinkDeleted, CRGroupMembers, CRGroupsList, CRMembersRoleUser, CRNewChatItems, CRSentConfirmation, CRSentGroupInvitation, CRSentInvitation, CRUserContactLink), ComposedMessage (ComposedMessage), SendRef (SRDirect, SRGroup), UpdatedMessage (UpdatedMessage))
+import Simplex.Chat.Library.Commands (execGuardedGroupCommand)
+import Simplex.Chat.Messages (ChatRef (ChatRef), ChatType (CTDirect, CTGroup), aChatItemId)
+import Simplex.Chat.Protocol (MsgContent (MCText), MsgPriority (MPNormal))
 import Simplex.Chat.Store (AddressSettings (AddressSettings, autoReply), UserContactLink (UserContactLink, addressSettings), withTransaction)
 import Simplex.Chat.Store.Direct (getDirectChatTTL)
 import Simplex.Chat.Store.Messages (getChatItemTTL)
@@ -51,7 +60,7 @@ import qualified Simplex.Messaging.Agent.Store.DB as DB
 import Simplex.Messaging.Crypto (KeyHash (..))
 import Simplex.Messaging.Encoding.String (strDecode, strEncode)
 import Simplex.Messaging.Protocol (ProtoServerWithAuth (..), ProtocolServer (keyHash))
-import System.Directory (doesPathExist, removeFile)
+import System.Directory (copyFile, doesPathExist, removeFile)
 import System.FilePath ((</>))
 import System.IO (IOMode (ReadMode), withBinaryFile)
 import System.Timeout (timeout)
@@ -61,7 +70,31 @@ import System.Timeout (timeout)
 runGatewayTests :: Config -> FilePath -> IO ()
 runGatewayTests example root = do
     let welcome = "Ianus fixture welcome."
-        config = example{cfgStorageDirectory = root, cfgRetentionSeconds = 3600, cfgWelcomeMessage = welcome, cfgAutoAccept = True, cfgMaxContacts = 10, cfgMaxPendingRequests = 8, cfgRequestsPerMinute = 1}
+        -- Keep the operator's relay and encryption settings. The scenarios
+        -- own admission policy and must also work with a direct-only TOML.
+        config =
+            example
+                { cfgStorageDirectory = root
+                , -- Never resolve deployment links-key in a disposable fixture.
+                  cfgEncryptLinks = False
+                , cfgRemoteEnabled = False
+                , cfgBotSpanish = False
+                , cfgMemberLimit = 2
+                , cfgRetentionSeconds = 3600
+                , cfgWelcomeMessage = welcome
+                , cfgAutoAccept = True
+                , cfgGroupEnabled = False
+                , cfgGroupAutoAccept = False
+                , cfgGroupId = Nothing
+                , cfgMaxGroups = 10
+                , cfgMaxPendingGroupInvitations = 8
+                , cfgMaxGroupConnections = 256
+                , cfgMaxContacts = 10
+                , cfgMaxPendingRequests = 8
+                , cfgRequestsPerMinute = 1
+                , cfgPublicPerConversation = 3
+                , cfgLinkRegistryMaxBytes = 16777216
+                }
         -- Public fixture string used solely in the disposable test stores.
         key = if cfgEncrypted config then "disposable-local-test-credential" else B.empty
         prefix = databasePrefix root
@@ -92,7 +125,7 @@ runGatewayTests example root = do
     exported <- readFixtureLink
     check "group export returned the original owner-provisioned URI" (encodeUtf8 exported == expectedGroupLink)
     check "group export remains stable across restart" . (== exported) =<< readFixtureLink
-    let automatic = config{cfgRequestsPerMinute = 30, cfgStorageDirectory = root </> "automatic-registry", cfgGroupEnabled = True, cfgGroupId = Nothing}
+    let automatic = config{cfgRequestsPerMinute = 30, cfgStorageDirectory = root </> "automatic-registry", cfgGroupEnabled = True, cfgGroupAutoAccept = True}
         botPrefix = root </> "automatic-group-bot"
         runAutomatic :: (Gateway -> IO a) -> IO a
         runAutomatic action = withGateway automatic botPrefix key True action
@@ -155,7 +188,7 @@ runGatewayTests example root = do
                 check "a changed pin suspends the same local group topology" . (== QueuesUnauthorized) =<< knownGroupQueues changed bot localId
             check "reconcile observed the stored link" . (== "link-available") =<< reconcileGroup gw localId
             link <- groupInvitationLink gw
-            sendChatCmd cc (APISendMessages (SRGroup gid Nothing False) False Nothing False (ComposedMessage Nothing Nothing (MCText "/link") mempty :| [])) >>= \case
+            sendChatCmd cc (APISendMessages (SRGroup gid Nothing False) False Nothing False (ComposedMessage Nothing Nothing (MCText "/link") mempty MPNormal :| [])) >>= \case
                 Right CRNewChatItems{} -> pure ()
                 _ -> fail "Could not request the group link."
             eventually "group command returns its own current link" $ withTransaction (chatStore cc) $ \db -> do
@@ -175,7 +208,7 @@ runGatewayTests example root = do
                 let incoming = withTransaction (chatStore participant) $ \db ->
                         DB.query db "SELECT COUNT(*) FROM chat_items WHERE user_id=? AND group_id=? AND item_sent=0 AND item_text=?" (ordinaryId, memberGid, link) :: IO [Only Int]
                 before <- incoming
-                sendChatCmd participant (APISendMessages (SRGroup memberGid Nothing False) False Nothing False (ComposedMessage Nothing Nothing (MCText "/link") mempty :| [])) >>= \case
+                sendChatCmd participant (APISendMessages (SRGroup memberGid Nothing False) False Nothing False (ComposedMessage Nothing Nothing (MCText "/link") mempty MPNormal :| [])) >>= \case
                     Right CRNewChatItems{} -> pure ()
                     _ -> fail "Ordinary member could not post the group command."
                 eventually "ordinary member received a fresh group reply" $ do
@@ -199,8 +232,13 @@ runGatewayTests example root = do
             check "explicit reconciliation issued a replacement" . (== "link-available") =<< reconcileGroup gw localId
             replacement <- groupInvitationLinkFor gw localId
             check "the revoked capability was not returned" (replacement /= issued)
-            void $ revokeGroupLink gw localId
+        -- One listener fits, but including the joined members exceeds this
+        -- budget. Export remains denied while explicit revocation can proceed.
+        withGateway (automatic{cfgMaxGroupConnections = 1}) botPrefix key True $ \gw -> do
             expectExportDenied gw localId
+            check "listener-only revocation" . (== "revoked") =<< revokeGroupLink gw localId
+            expectExportDenied gw localId
+        runAutomatic $ \gw -> do
             check "operator revocation suppresses automatic replacement" . (== "link-missing-after-issue") =<< groupStatus gw localId
             void $ reconcileGroup gw localId
             changeRole cc gid botMember GRMember
@@ -227,8 +265,23 @@ runGatewayTests example root = do
                         [ident] -> pure ident
                         _ -> fail "Expected one pending invitation."
             first <- invite "DeclineFixture"
+            -- Simulate a stale observation at the last possible guard.
+            -- A refusal must run before any local deletion side effects.
+            called <- newIORef False
+            let decline = APIDeleteChat (ChatRef CTGroup first Nothing) (CDMFull False) Nothing
+                changed = writeIORef called True >> throwIO (AdminError "Membership changed.")
+            refusal <- try $ withGatewayController gw $ \_ controller ->
+                runReaderT (execGuardedGroupCommand first changed decline) controller
+            readIORef called >>= check "controller entered the final invitation guard"
+            check "guard prevented deletion" $ case refusal of
+                Left (AdminError _) -> True
+                Right (Left _) -> True
+                Right (Right _) -> False
+            check "refused deletion preserved the invitation" . (== "invited") =<< groupStatus gw first
             check "decline applied to the pending group" . (== "rejected") =<< rejectGroup gw first
             check "official decline removed the local invitation" . (== "absent") =<< groupStatus gw first
+            replay <- try (rejectGroup gw first) :: IO (Either AdminError Text)
+            check "a deleted invitation cannot be rejected twice" $ either (const True) (const False) replay
             second <- invite "AcceptFixture"
             check "manual join authorized the private relay" . (== "joining") =<< acceptGroup gw second
             eventually "manual join reached active member state" $ (== "member") <$> groupStatus gw second
@@ -272,7 +325,7 @@ runGatewayTests example root = do
                             False
                             Nothing
                             False
-                            (ComposedMessage Nothing Nothing (MCText inbound) mempty :| [])
+                            (ComposedMessage Nothing Nothing (MCText inbound) mempty MPNormal :| [])
                         )
                         >>= \case
                             Right CRNewChatItems{} -> pure ()
@@ -310,16 +363,34 @@ runGatewayTests example root = do
             [(firstId, _), second] -> check "contact cursor excludes previous rows" . (== [second]) =<< listContactPage gw firstId
             _ -> fail "Expected two connected clients."
         pure (address, contacts)
-    server (config{cfgRequestsPerMinute = 20}) $ \gw -> do
+    let chatCfg = config{cfgRequestsPerMinute = 20, cfgPublicPerConversation = 12, cfgRemoteEnabled = True}
+    server chatCfg $ \gw -> do
         peer "IanusPeerA" "peer-a" $ \User{userId = peerUid} cc -> do
             target <- onlyContactId cc
             let post quote body =
-                    sendChatCmd cc (APISendMessages (SRDirect target) False Nothing False (ComposedMessage Nothing quote (MCText body) mempty :| [])) >>= \case
+                    sendChatCmd cc (APISendMessages (SRDirect target) False Nothing False (ComposedMessage Nothing quote (MCText body) mempty MPNormal :| [])) >>= \case
                         Right (CRNewChatItems _ [item]) -> pure (aChatItemId item)
                         _ -> fail "Could not post a public-command fixture."
+            let receivedReply expected = withTransaction (chatStore cc) $ \db -> do
+                    rows <- DB.query db "SELECT 1 FROM chat_items WHERE user_id=? AND contact_id=? AND item_sent=0 AND item_text=? LIMIT 1" (peerUid, target, expected :: Text) :: IO [Only Int]
+                    pure $ rows == [Only 1]
+                changeGrant cmd = serialized (gatewaySession gw) $ authorizedRequest cmd (pure ()) (operatorCommand chatCfg gw)
+            void $ post Nothing "!ping"
+            eventually "an admitted direct contact can ping Ianus" (receivedReply "Pong")
+            cid <-
+                listContacts gw >>= \rows -> case [n | (n, name) <- rows, name == "IanusPeerA"] of
+                    [n] -> pure n
+                    _ -> fail "No unique disposable operator."
+            void $ changeGrant (OperatorAdd cid "status.read")
+            threadDelay 1100000
+            void $ post Nothing "!admin permissions"
+            eventually "the grant is scoped to the current connection" (receivedReply "status.read")
+            void $ changeGrant (OperatorRemove cid)
+            void $ post Nothing "!admin permissions"
+            eventually "revocation removes private commands" (receivedReply "Command unavailable. Send !help.")
             draft <- post Nothing "edit this fixture"
             void $ post (Just draft) "!invite"
-            sendChatCmd cc (APIUpdateChatItem (ChatRef CTDirect target Nothing) draft False (UpdatedMessage (MCText "!invite") mempty)) >>= \case
+            sendChatCmd cc (APIUpdateChatItem (ChatRef CTDirect target Nothing) draft False False (UpdatedMessage (MCText "!invite") mempty MPNormal)) >>= \case
                 Right CRChatItemUpdated{} -> pure ()
                 _ -> fail "Could not edit the private command fixture."
             eventually "both ineligible command forms reached the bot" $
@@ -327,7 +398,7 @@ runGatewayTests example root = do
                     observed <- DB.query_ db "SELECT COUNT(*) FROM chat_items WHERE contact_id IS NOT NULL AND item_sent=0 AND item_text='!invite' AND (quoted_content IS NOT NULL OR item_edited=1)" :: IO [Only Int]
                     pure (observed == [Only 2])
             check "quoted and edited commands leave no pending invitations" . null =<< listInvitationPage gw 0
-            sendChatCmd cc (APISendMessages (SRDirect target) False Nothing False (ComposedMessage Nothing Nothing (MCText "!invite") mempty :| [])) >>= \case
+            sendChatCmd cc (APISendMessages (SRDirect target) False Nothing False (ComposedMessage Nothing Nothing (MCText "!invite") mempty MPNormal :| [])) >>= \case
                 Right CRNewChatItems{} -> pure ()
                 _ -> fail "Could not request a private invitation."
             eventually "contact command returns an invitation on the fixture relay" $ do
@@ -354,14 +425,7 @@ runGatewayTests example root = do
     withClient shorter (root </> "peer-a") key $ \user cc -> do
         account <- withTransaction (chatStore cc) $ \db -> getChatItemTTL db user
         check "configured retention ceiling applied on restart" (account == 600)
-    when (cfgEncrypted config) $ do
-        mapM_ checkEncryptedHeader [prefix <> "_chat.db", prefix <> "_agent.db"]
-        result <- try (withGateway config prefix "different-disposable-credential" True (const $ pure ())) :: IO (Either SomeException ())
-        case result of
-            Right () -> fail "The encrypted gateway opened with a different credential."
-            Left e -> case fromException e :: Maybe SomeAsyncException of
-                Just asynchronous -> throwIO asynchronous
-                Nothing -> pure ()
+    when (cfgEncrypted config) $ checkEncryptedPair prefix
     -- A pending request from an unrelated third account survives a full stop.
     server (config{cfgAutoAccept = False}) $ \gw -> do
         check "address survived restart" . (== original) =<< requiredAddress gw
@@ -542,6 +606,43 @@ onlyContactId cc =
 expectOk :: Either e ChatResponse -> IO ()
 expectOk (Right CRCmdOk{}) = pure ()
 expectOk _ = fail "Could not set the fixture retention policy."
+
+-- Copy the pair together while the gateway is closed. No live credential
+-- enters these literal queries. Only the schema read may fail with NOTADB.
+checkEncryptedPair :: FilePath -> IO ()
+checkEncryptedPair prefix = do
+    let pair = [prefix <> "_chat.db", prefix <> "_agent.db"]
+    mapM_ snapshot pair
+    mapM_ (probe . (<> ".probe")) pair
+  where
+    snapshot path = do
+        checkEncryptedHeader path
+        companions <- mapM (doesPathExist . (path <>)) ["-wal", "-journal"]
+        check "encrypted snapshot requires cleanly closed stores" (not $ or companions)
+        copyFile path (path <> ".probe")
+    probe path = do
+        let readSchema pragma = SQL.withConnection path $ \db -> do
+                applied <- SQL.query_ db pragma :: IO [Only Text]
+                check "SQLCipher accepted the fixture key pragma" (applied == [Only "ok"])
+                result <- try (SQL.query_ db "SELECT 1 FROM sqlite_schema WHERE type='table' LIMIT 1") :: IO (Either SQL.SQLError [Only Int])
+                case result of
+                    Right _ -> do
+                        pages <- SQL.query_ db "PRAGMA cipher_integrity_check" :: IO [Only Text]
+                        structure <- SQL.query_ db "PRAGMA integrity_check" :: IO [Only Text]
+                        check "encrypted snapshot passes page and structure checks" (null pages && structure == [Only "ok"])
+                    Left _ -> pure ()
+                pure result
+            valid = do
+                result <- readSchema "PRAGMA key = 'disposable-local-test-credential'"
+                check "fixture key opens an existing schema" $ case result of
+                    Right [Only 1] -> True
+                    _ -> False
+        valid
+        wrong <- readSchema "PRAGMA key = 'different-disposable-credential'"
+        check "wrong fixture key rejected while reading schema" $ case wrong of
+            Left err -> SQL.sqlError err == SQL.ErrorNotADatabase
+            Right _ -> False
+        valid
 
 checkEncryptedHeader :: FilePath -> IO ()
 checkEncryptedHeader path = withBinaryFile path ReadMode $ \h -> do

@@ -96,5 +96,5 @@ test-suite ianus-integration
   other-modules: AvatarFixture, GatewaySpec, ProfileIntegration
   ghc-options: -threaded
   build-depends:
-    base, async, bytestring, directory, filepath, ianus, simplex-chat, sqlcipher-simple,
+    base, async, bytestring, directory, filepath, ianus, mtl, simplex-chat, sqlcipher-simple,
     simplexmq, text, unix

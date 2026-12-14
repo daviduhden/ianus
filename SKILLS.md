@@ -198,3 +198,24 @@ Test a foreign peer relay for transport and reject the same relay in an issued l
 When auditing SQLite qualifier warnings, trace writes through the pointer
 returned by string functions. Shadow-table lookup copies the base name
 with the database allocator and preserves the full name for validation.
+
+
+## Recovery and operational checks
+
+For group rejection check the local member ID before dispatch and again
+under the group lock. An ordinary joined group must survive a stale
+rejection. For revocation, require the same local token and configured
+listener twice, even if the public alias policy or roster budget prevents
+export. Keep the durable marker before deletion and test the missing-link
+state across restart.
+
+Check negative control replies separately from lost acknowledgements.
+Keep unknown mutation failures uncertain and diagnostics fixed. Compare
+the health fields against both JSON parsing and the bounded STM counters.
+Never infer delivery from a pending reservation after restart. A timeout
+under the admission mutex must release the gate and reach supervision.
+
+Review the offline inventory and database preflight together. Authentication
+of the complete closed directory complements structural and key checks.
+Keep the manifest, build record and independent backup key outside state.
+Compare the same checks after an ownership remap on a disposable restore.
