@@ -17,4 +17,4 @@
 set -eu
 root=${DESTDIR:-}
 rm -f "$root/usr/local/bin/ianus" "$root/usr/local/share/man/man1/ianus.1" \
-    "$root/usr/local/lib/systemd/system/ianus.service" "$root/usr/local/lib/sysusers.d/ianus.conf"
+	"$root/usr/local/lib/systemd/system/ianus.service" "$root/usr/local/lib/sysusers.d/ianus.conf"

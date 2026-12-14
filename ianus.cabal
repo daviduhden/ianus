@@ -24,9 +24,9 @@ build-type: Simple
 extra-source-files:
   config/ianus.toml
   config/profile.png
-  README.md INSTALL.md SECURITY.md CONTRIBUTING.md AGENTS.md SKILLS.md CHANGELOG.md
+  README.md CODE_OF_CONDUCT.md INSTALL.md SECURITY.md CONTRIBUTING.md AGENTS.md SKILLS.md CHANGELOG.md
   cabal.project docs/*.md man/ianus.1 patches/*.patch
-  scripts/install.sh scripts/uninstall.sh scripts/prepare-sources.sh
+  scripts/*.sh scripts/*.py
   contrib/systemd/ianus.service contrib/systemd/tor-only.conf contrib/sysusers.d/ianus.conf
   contrib/apparmor/usr.local.bin.ianus contrib/nftables/ianus-tor.nft
   contrib/openbsd/ianus.ksh

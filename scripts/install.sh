@@ -15,7 +15,9 @@
 # If not, see <https://www.gnu.org/licenses/>.
 # Stage or install files only. No account creation, policy load or service actions.
 set -eu
-test "$#" -eq 1 || { echo "usage: scripts/install.sh PATH-TO-IANUS" >&2; exit 2; }
+test "$#" -eq 1 || {
+	echo "usage: scripts/install.sh PATH-TO-IANUS" >&2; exit 2
+}
 test -f "$1"
 test -x "$1"
 script=$(readlink -f -- "$0")
@@ -23,37 +25,39 @@ source_dir=$(dirname -- "$(dirname -- "$script")")
 umask 022
 root=${DESTDIR:-}
 mkdir -p "$root/usr/local/bin" "$root/usr/local/share/man/man1" "$root/etc/ianus" \
-    "$root/usr/local/lib/systemd/system" "$root/usr/local/lib/sysusers.d"
+	"$root/usr/local/lib/systemd/system" "$root/usr/local/lib/sysusers.d"
 # Prepare the executable on the destination filesystem. A failed copy must
 # leave a runnable previous version for the supervisor to restart.
 binary=$(mktemp "$root/usr/local/bin/.ianus.XXXXXXXX")
 staged=''
 cleanup() {
-    rm -f -- "$binary"
-    if test -n "$staged"; then rm -f -- "$staged"; fi
+	rm -f -- "$binary"
+	if test -n "$staged"; then rm -f -- "$staged"; fi
 }
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 install -m 0755 -- "$1" "$binary"
 install_default() {
-    site="$root/etc/ianus/$1"
-    if test ! -e "$site" && test ! -L "$site"; then
-        staged=$(mktemp "$root/etc/ianus/.ianus.XXXXXXXX")
-        install -m 0644 -- "$source_dir/config/$1" "$staged"
-        ln -T -- "$staged" "$site" || test -f "$site"
-        rm -f -- "$staged"
-        staged=''
-    fi
-    test -f "$site" || { echo "Expected a regular file at $site." >&2; exit 1; }
+	site="$root/etc/ianus/$1"
+	if test ! -e "$site" && test ! -L "$site"; then
+		staged=$(mktemp "$root/etc/ianus/.ianus.XXXXXXXX")
+		install -m 0644 -- "$source_dir/config/$1" "$staged"
+		ln -T -- "$staged" "$site" || test -f "$site"
+		rm -f -- "$staged"
+		staged=''
+	fi
+	test -f "$site" || {
+		echo "Expected a regular file at $site." >&2; exit 1
+	}
 }
 install_default profile.png
 install_default ianus.toml
 
 install_asset() {
-    staged=$(mktemp "${2%/*}/.ianus.XXXXXXXX")
-    install -m 0644 -- "$source_dir/$1" "$staged"
-    mv -T -- "$staged" "$2"
-    staged=''
+	staged=$(mktemp "${2%/*}/.ianus.XXXXXXXX")
+	install -m 0644 -- "$source_dir/$1" "$staged"
+	mv -T -- "$staged" "$2"
+	staged=''
 }
 install_asset man/ianus.1 "$root/usr/local/share/man/man1/ianus.1"
 install_asset contrib/systemd/ianus.service "$root/usr/local/lib/systemd/system/ianus.service"
