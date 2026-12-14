@@ -184,6 +184,13 @@ reserves a contact slot, and creation shares the configured admission rate
 limit. The outgoing inventory is capped at `limits.max_pending_requests`
 independently of pending requests on the permanent address.
 
+The inventory can include `pending-unsent` when preparation of a public
+`!invite` reply failed before submission or `pending-uncertain` when the send
+outcome is unknown. These annotations are bounded and last only for this
+daemon session. A plain `pending` row carries no delivery guarantee.
+Reservations remain in the official store across restarts until consumed
+or explicitly revoked. Never automatically reissue an uncertain invitation.
+
 Set `network.invitation_hosts` to describe which aliases each configured SMP
 relay must advertise for new invitations.
 
@@ -256,6 +263,7 @@ can still apply through the public address.
 
     ianus --json contacts pending
     ianus --json profile show
+    ianus --json health
 
 Successful JSON replies have a numeric version and a result. Listings use
 arrays containing decimal string IDs, profiles use a field object, and simple
@@ -279,7 +287,19 @@ service for supervised recovery. A timeout during profile propagation or
 message submission can leave a locally committed result. Check the effective
 state before retrying. Uninterruptible native calls can delay shutdown.
 The old unversioned read commands remain recognized. Legacy mutations
-require a CLI upgrade. Clients never negotiate by resending a mutation.
+require a CLI upgrade. Clients never negotiate by resending a mutation. An unrecognized negative
+reply after sending a mutation also counts as uncertain. Inspect the active
+state before any manual retry. Automatic contact admission and rejection
+have a separate 110-second limit for each attempt inside the gateway lock.
+An expired attempt stops the linked worker and triggers supervised recovery.
+Waiting for the lock and uninterruptible native calls can take longer.
+
+## SimpleX Chat administration
+
+See [chat commands, roles and confirmation](bot-config.md). Local-only
+operations include operator grants, deployment checks, credential handling
+and detailed registry capacity. A profile reload leaves those policies
+unchanged.
 
 ## Link registry
 
@@ -306,6 +326,16 @@ at most 16,384 connections, with eight relays per connection and up to 16,384
 entries in a subscription event. An overflow suspends public commands until
 restart. The local `ianus status` then returns `public-commands-suspended`.
 Investigate connection churn or excessive fanout before restarting.
+
+`ianus health` reports process-local counters over the private control socket.
+The JSON form is `ianus --json health`. The `public_queue_depth` gauge
+reports combined occupancy of the eight light and 24 regular queue slots. The counters cover public commands
+queued, rate limited, dropped at a full queue, expired or timed out, and
+one-time invitation replies unsent, uncertain or submitted. The
+`public_other_subscription` counter is a subset of expirations at dispatch
+associated with an unrelated subscription boundary. Do not add it again
+to the expiration total. Counters reset on restart and do not provide
+individual delivery receipts. See [performance checks](performance.md).
 
 Use `ianus --json limits status` for the running global and per-conversation
 budgets. `ianus --json storage status` reports allocated, reusable, effective

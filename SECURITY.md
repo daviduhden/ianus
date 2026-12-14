@@ -219,6 +219,25 @@ An unavailable peer identity fails closed. Linux and OpenBSD need native
 credential and socket-cleanup tests. AppArmor explicitly denies packet and
 raw IP sockets. The daemon still needs ordinary TCP and Unix sockets.
 
+### Remote operator boundary
+
+See [operator grants](docs/bot-config.md#authorize-a-remote-operator).
+A compromised operator account can exercise its permissions. Grant only
+what is needed. The daemon requires a local opt-in and a live contact
+binding for global privileges. Separate group delegation is disabled by
+default. Grant changes and remote operations share a serial gate. A
+private socket pair enforces peer credentials, framing, command equality
+and readiness independently of the CLI listener. The peer UID identifies
+the local adapter. Chat authorization depends on the original delivered
+item, user, connection, grants and revalidation after the handshake.
+
+Commands and responses may be visible on recipient devices and retained
+in SimpleX stores. Never send secrets. The session keeps bounded grants,
+single-use challenges, navigation state, personal invitation references,
+language choices and category counters in memory. An outstanding challenge
+can retain command text until consumption, cancellation or expiry cleanup.
+Neither contact names nor request bodies enter audit totals.
+
 ### Resource exhaustion
 
 `limits.connection_requests_per_minute` sets independent sliding-minute
@@ -227,8 +246,9 @@ reading the request, including reads, malformed requests and abandoned
 handshakes. Remote chat traffic cannot spend the operator's control budget.
 Public chat commands share a global budget and a configurable per-conversation budget
 (`limits.public_per_conversation_per_minute`, default 3). The event reader enforces
-both bounds before queueing work. Rejected traffic cannot grow the sender map
-or trigger a chat reply. The limits reset when the process restarts.
+both bounds before queueing work. A separate bounded window charges each
+group member before the shared budget. Rate-limited messages receive no
+reply. The limits reset when the process restarts.
 
 Contact overflow cleanup has a separate budget. Group joins are charged
 before the membership and queue inspection. Only one group-link admission
@@ -245,7 +265,7 @@ The link registry size limit protects only its own main file.
 
 ### Public command freshness
 
-Commands are case-sensitive, standalone text. Spaces, extra arguments, quotes,
+Commands are case-sensitive, standalone text. Outer whitespace, quotes,
 forwards, edits, attachments and scoped group conversations are ineligible.
 The bot accepts `/link` and the older `!link` spelling in the main group chat
 and `!invite` in an admitted direct chat. Both group spellings consume the

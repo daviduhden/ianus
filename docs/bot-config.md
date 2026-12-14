@@ -1,0 +1,210 @@
+<!--
+Copyright (c) 2026, David Uhden Collado <david@uhden.dev>
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License
+as published by the Free Software Foundation, version 3.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+See the GNU Affero General Public License for more details.
+
+You should have received a copy of the
+GNU Affero General Public License along with this program.
+If not, see <https://www.gnu.org/licenses/>.
+-->
+
+# Configuring chat interaction
+
+Edit existing TOML sections in place. Check the configuration locally and
+restart Ianus for policy changes. Profile updates leave command policy alone.
+
+## Language and welcome text
+
+The optional `[bot]` table accepts `language = "en"` (default) or
+`language = "es"`. Command names remain the same. Set the site's direct
+address greeting separately in `[contact]`, for example
+`welcome_message = "Bienvenido. Envía !help para ver los comandos."`
+Use an empty string to disable it. The greeting is an address setting.
+Reconnecting to an existing contact does not trigger a new greeting.
+Group mode suppresses this greeting even with a nonempty setting.
+
+## Group command policy
+
+The following optional settings illustrate the defaults and a local
+exception that hides the link command in one group.
+
+```toml
+[group.commands]
+help = true
+info = true
+link = true
+admin_requests = false
+
+[group.commands.overrides.42]
+link = false
+```
+
+Replace `42` with the local numeric group ID from `ianus group list`.
+Use positive decimal IDs without leading zeros. Each override inherits
+omitted keys from the shared policy. An override cannot select a group
+excluded by `group.id` or activate groups when `group.enabled = false`.
+Disabling a chat command leaves previously shared links and local CLI
+operations intact. Use explicit link revocation when appropriate.
+
+## Remote access and request budgets
+
+The optional `[administration]` table defaults to `remote_enabled = false`.
+Setting `admin_requests = true` anywhere requires explicit remote opt-in.
+Review operator grants and group permissions separately. Restrict changes
+to the smallest set of groups that requires them.
+
+In `[limits]`, set `public_per_member_per_minute` to an integer from 1 to
+10000. It defaults to 2. A group also shares the conversation budget
+(`public_per_conversation_per_minute`, default 3). The global public
+budget uses `connection_requests_per_minute` (default 30). Raising one
+budget does not raise the others. Leave room for confirmations when
+choosing a per-member or per-conversation budget.
+
+## Start in a direct chat
+
+Send a new plain text message with one command. Start with `!help` or
+`!language es`. Use `!language en` to switch back. The default language
+applies again after restart. Send `!help invite` for an example. The bot
+ignores ordinary conversation, quotes, forwards, edits, attachments, live
+messages and group threads. Command names are case-sensitive. Leading or
+trailing whitespace, control characters and input above 4096 UTF-8 bytes
+are ineligible. A client can interpret slash commands locally. Use `!link`
+if `/link` never reaches the main group chat.
+
+| Direct command | Result |
+|---|---|
+| `!about`, `!source`, `!license`, `!privacy` | Site information and data handling |
+| `!ping`, `!status` | Responsiveness and public status |
+| `!address` | Current permanent address while enabled |
+| `!invite` or `!invitation create` | A new single-use invitation |
+| `!invite list` | Personal pending references, newest first |
+| `!invite list --after REF` | Continue after a personal reference |
+| `!invite status REF` | Check one pending reference |
+| `!invite revoke REF` | Request revocation of that invitation |
+| `!confirm CODE`, `!cancel` | Confirm a pending operation or clear it and the cursor |
+
+Send `!invite list` to find the random reference for a pending invitation.
+References are scoped to this contact and agent connection. They never
+substitute for a link. The bounded owner index exists only in memory.
+After restart or eviction use an operator to inspect outstanding reservations.
+An unanswered invitation request may already have reserved a slot. Check
+the list before asking again.
+
+Append `--qr` to an address, invitation creation or group link request.
+The response uses Unicode blocks. It needs a fixed-width display without
+line wrapping and suitable contrast. When the QR cannot fit in one message,
+Ianus sends the same URI as text. No external service or file transfer is
+involved. Scanning is client-dependent. The CLI still supports PBM export.
+
+## Group conversations
+
+Use `!group commands` for the effective command list. `!group info`,
+`!group status` and `!status` report public availability. `!link`,
+`/link` and `!group link` address the current group. No group command
+accepts a target ID. Members share a group budget and also have individual
+limits. Repeated help, information or link replies of the same kind to
+one member can be suppressed for ten seconds.
+
+With both remote administration and `admin_requests` enabled, active
+administrators and owners of the current group may request
+`!group revoke-link` or `!group reconcile`. The latter can issue a
+replacement link. Confirm in that same group. The code is visible to
+members but bound to the initiating member and connection. Ianus must
+itself have authority in the selected group. Granting this capability
+lets group administrators change link availability without local approval
+for each operation. Keep it off unless that delegation is intended.
+
+## Authorize a remote operator
+
+Remote administration is experimental. Validate the selected upstream
+commits on disposable accounts and private relays before enabling it.
+Review the contact and verify its identity independently. Neither a
+display name nor a group role identifies a global operator.
+
+Set `administration.remote_enabled = true` in the local TOML and restart
+the service. Use the local CLI under the existing service account. Replace
+42 with the verified local ID. Each add replaces the complete grant.
+
+    ianus contacts show 42
+    ianus operators add 42 --role observer --yes
+    ianus operators show 42
+    ianus operators list
+    ianus operators audit
+    ianus operators remove 42 --yes
+
+Grants require exactly one eligible active direct connection. Up to 32
+operators can be registered for this process. A changed connection loses
+access. Remove obsolete entries locally. Revocation clears pending
+confirmations, notification preferences and navigation for that contact.
+A restart clears every grant. Profile reload cannot enable administration.
+An already executing operation may finish before a revocation takes effect.
+
+Use a role or an explicit comma-separated grant such as
+`status.read,groups.read`. Never send credentials to the bot.
+
+| Role | Permissions |
+|---|---|
+| `observer` | `status.read`, `contacts.read`, `groups.read`, `profile.read` |
+| `moderator` | Observer permissions plus `contacts.manage`, `groups.manage`, `invitations.create`, `invitations.manage` |
+| `administrator` | Moderator permissions plus `address.manage` and `profile.manage` |
+
+Grant `messages.read` or `messages.send` separately. Reading a private
+conversation exposes its contents to another account. Sending speaks as
+the bot. The bot refuses remote reading, sending and contact removal
+against registered operators. The group-mode restrictions of the CLI
+also apply to mailbox commands and `!admin invitation create`. The
+participant command `!invite` remains available to admitted direct contacts.
+
+## Operator commands
+
+Run `ianus help chat` locally for the complete catalog. In a private chat,
+`!admin`, `!admin permissions` and `!help admin` describe the current grant.
+Use the same numeric IDs as the local CLI. Read only the messages from
+the bot itself. Treat names, biographies and message history as untrusted.
+
+| Permission | Operations |
+|---|---|
+| `status.read` | `!admin status`, `!health` return service status only |
+| `contacts.read` | `!contacts list`, `!contacts pending`, `!contacts show ID` |
+| `contacts.manage` | `!contacts accept ID`, `!contacts reject ID`, `!contacts remove ID` |
+| `groups.read` | `!groups`, `!group list`, `!group invitations`, `!group status ID` |
+| `groups.manage` | `!group link ID`, `!group accept ID`, `!group reject ID`, `!group revoke-link ID`, `!group reconcile ID`, `!group leave ID` |
+| `invitations.create` | `!admin invitation create` |
+| `invitations.manage` | `!invitation list`, `!invitation revoke ID` |
+| `address.manage` | `!address revoke`, `!address regenerate` |
+| `profile.read` | `!profile`, `!profile show` |
+| `profile.manage` | `!profile update` reloads the locally configured profile. Set name, full-name, description or biography with `!profile set-name TEXT` and corresponding setters. Clear optional fields with `!profile remove-biography` and corresponding removers, including `remove-image`. |
+| `messages.read` | `!message recent ID` |
+| `messages.send` | `!message send ID TEXT` |
+
+List operations accept `--after ID`. Use `!next`, `!previous` and
+`!cancel` for navigation. Each page is read again. Lists can change
+between requests. Chat pages show at most 12 rows and 80 characters per
+row. Long history and profile results are abbreviated. Use the CLI for
+full output, JSON, files and avatar uploads. Server control, credential
+management, diagnostics and registry capacity remain local.
+
+A destructive change, acceptance, profile edit or outbound message
+requires a new `!confirm CODE` within 60 seconds. Check the original
+request before confirming. A new challenge replaces the old one.
+An incorrect attempt consumes the current challenge. Both messages must
+remain fresh and eligible, so the effective window can be shorter.
+The chat parser rejects local confirmation flags and file arguments.
+Never retry an uncertain mutation automatically. Check the resulting
+state with a read command or the CLI.
+
+Use `!notifications enable contacts` or `!notifications enable groups`
+with the corresponding read grant. Replace `enable` with `disable` to
+unsubscribe. `!notifications` lists subscriptions. Each digest indicates
+recent activity, which may have already been handled automatically.
+Digests are best effort and coalesced once per minute. They contain no
+contact names, links or request bodies. Session audit totals record
+completed and unconfirmed dispatches by permission. They do not prove
+delivery or identify individual operators.

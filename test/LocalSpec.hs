@@ -74,7 +74,7 @@ localTests = bracket (mkdtemp "/tmp/ianus-local-") removeDirectoryRecursive $ \d
     assert "invitation creation requires a versioned frame" $ parseCommand "create-invitation" == Nothing
     let message = SendText 17 "α\nremove-confirmed 2"
         frame = encodeRequest message
-        groupReads = [StorageStatus, LimitsStatus, GroupStatus 4, GroupInvitations, GroupInvitationsAfter 5]
+        groupReads = [Health, StorageStatus, LimitsStatus, GroupStatus 4, GroupInvitations, GroupInvitationsAfter 5]
         groupWrites = [GroupAccept 6, GroupReject 7, GroupReconcile 8, GroupRevokeLink 10, GroupLeave 9]
         commands =
             groupReads
@@ -164,6 +164,10 @@ localTests = bracket (mkdtemp "/tmp/ianus-local-") removeDirectoryRecursive $ \d
         all
             ((== Nothing) . parseContactId)
             ["", "0", "01", "-1", "+1", " 1", "1 ", "1.0", "9223372036854775808", B.replicate 10000 57]
+    let healthReport = "public_queue_depth=1\npublic_queued=2\npublic_rate_limited=0\npublic_queue_full=0\npublic_expired=0\npublic_other_subscription=0\npublic_timeouts=0\ninvitation_unsent=0\ninvitation_uncertain=1\ninvitation_submitted=0"
+    _ <- jsonResult Health healthReport
+    expectRejected "health rejects extra data" $ jsonResult Health (healthReport <> "\nuri=0")
+    expectRejected "health rejects malformed counts" $ jsonResult Health (T.replace "queued=2" "queued=-1" healthReport)
     pendingJson <- jsonResult Pending "9223372036854775807\tuser"
     assert "JSON request IDs retain precision and namespace" $
         pendingJson == toJSON [object ["request_id" .= ("9223372036854775807" :: T.Text), "display_name" .= ("user" :: T.Text)]]

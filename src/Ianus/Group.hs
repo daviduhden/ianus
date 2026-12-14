@@ -24,6 +24,9 @@ module Ianus.Group (
     groupInvitationLink,
     groupInvitationLinkFor,
     publishGroupLinkFor,
+    publishRenderedLink,
+    replyOperatorLink,
+    publishGroupText,
     revokeGroupChecked,
     reconcileChecked,
     revokeGroupLink,
@@ -51,7 +54,7 @@ import Data.Text (Text)
 import Data.Text.Encoding (decodeUtf8')
 import Database.SQLite.Simple (Only (..), Query)
 import Ianus.Config
-import Ianus.Contact (Gateway, gatewayGroupLimiter, gatewayPrefix, gatewayRegistry, sendGroupLinkReply, withGatewayController)
+import Ianus.Contact (Gateway, gatewayGroupLimiter, gatewayPrefix, gatewayRegistry, replyDirectLocked, sendGroupLinkReply, withGatewayController)
 import Ianus.GroupQueues (QueuePolicy (..), knownGroupQueues, knownLinkQueues)
 import Ianus.LinkRegistry (LinkKind (GeneratedLink), LinkRegistry, recordLink, requireRegistryWritable)
 import Ianus.RateLimit (admit)
@@ -145,11 +148,29 @@ groupInvitationLinkFor :: Gateway -> Int64 -> IO Text
 groupInvitationLinkFor gw gid = withGatewayController gw $ \cfg cc -> readLink gw cfg cc gid
 
 publishGroupLinkFor :: Gateway -> Int64 -> IO () -> IO ()
-publishGroupLinkFor gw gid validate = withGatewayController gw $ \cfg cc -> do
+publishGroupLinkFor gw gid = publishRenderedLink gw gid id
+
+publishGroupText :: Gateway -> Int64 -> IO () -> Text -> IO ()
+publishGroupText gw gid validate text = withGatewayController gw $ \cfg cc -> do
+    let authorize = do
+            uid <- withScope cfg cc gid
+            sendChatCmd cc (APIGroupInfo gid) >>= \case
+                Right (CRGroupInfo User{userId} info@GroupInfo{groupId})
+                    | userId == uid && groupId == gid && managedGroup cfg info -> validate
+                _ -> groupUnavailable
+    authorize
+    sendGroupLinkReply gw gid authorize text
+
+replyOperatorLink :: Gateway -> Int64 -> Int64 -> (Text -> Text) -> IO () -> Text -> IO ()
+replyOperatorLink gw cid gid render validate uri = withGatewayController gw $ \cfg cc ->
+    replyDirectLocked gw cid (requireSameLink gw cfg cc gid uri >> validate) (render uri)
+
+publishRenderedLink :: Gateway -> Int64 -> (Text -> Text) -> IO () -> IO ()
+publishRenderedLink gw gid render validate = withGatewayController gw $ \cfg cc -> do
     validate
     uri <- readLink gw cfg cc gid
     let authorize = requireSameLink gw cfg cc gid uri >> validate
-    sendGroupLinkReply gw gid authorize uri
+    sendGroupLinkReply gw gid authorize (render uri)
 
 -- APIGroupInfo and APIGetGroupLink are reads outside upstream's entity locks.
 -- The caller of this guard already holds the upstream group lock. Re-read

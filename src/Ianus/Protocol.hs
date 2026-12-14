@@ -36,8 +36,14 @@ import Text.Read (readMaybe)
 data ProfileField = Name | FullName | Description | Biography | Image deriving (Eq, Enum, Bounded, Show)
 data Command
     = Status
+    | Health
     | StorageStatus
     | LimitsStatus
+    | Operators
+    | OperatorAudit
+    | OperatorShow Int64
+    | OperatorAdd Int64 Text
+    | OperatorRemove Int64
     | Address
     | GroupLink
     | GroupLinkFor Int64
@@ -77,8 +83,14 @@ data Command
 -- on a group gateway until their scope has been reviewed.
 allowedInGroupMode :: Command -> Bool
 allowedInGroupMode cmd = case cmd of
+    Health -> True
     StorageStatus -> True
     LimitsStatus -> True
+    OperatorAudit -> True
+    Operators -> True
+    OperatorShow _ -> True
+    OperatorAdd _ _ -> True
+    OperatorRemove _ -> True
     Invitations -> True
     InvitationsAfter _ -> True
     RevokeInvitation _ -> True
@@ -114,8 +126,12 @@ allowedInGroupMode cmd = case cmd of
 -- A command can contain private text. Never derive Show for this type.
 mutating :: Command -> Bool
 mutating cmd = case cmd of
+    Health -> False
     StorageStatus -> False
     LimitsStatus -> False
+    OperatorAudit -> False
+    Operators -> False
+    OperatorShow _ -> False
     Status -> False
     Address -> False
     GroupLinkFor _ -> False
@@ -154,8 +170,14 @@ encodeRequest cmd = "IANUS/1 " <> decimal (B.length body) <> "\n" <> body
     decimal :: (Show a) => a -> B.ByteString
     decimal = C.pack . show
     body = case cmd of
+        Health -> "health"
         StorageStatus -> "storage-status"
         LimitsStatus -> "limits-status"
+        OperatorAudit -> "operator-audit"
+        Operators -> "operators"
+        OperatorShow n -> "operator-show " <> decimal n
+        OperatorAdd n role -> "operator-add-confirmed " <> decimal n <> " " <> TE.encodeUtf8 role
+        OperatorRemove n -> "operator-remove-confirmed " <> decimal n
         Status -> "status"
         Address -> "address"
         GroupStatus gid -> "group-status " <> decimal gid
@@ -203,8 +225,17 @@ parseCommand input = do
             body <- B.stripPrefix "\n" rest
             guard (count == C.pack (show $ B.length body))
             case C.break (== ' ') body of
+                ("health", "") -> Just Health
                 ("storage-status", "") -> Just StorageStatus
                 ("limits-status", "") -> Just LimitsStatus
+                ("operator-audit", "") -> Just OperatorAudit
+                ("operators", "") -> Just Operators
+                ("operator-show", arg) -> OperatorShow <$> ident arg
+                ("operator-add-confirmed", arg) -> do
+                    (key, role) <- arguments arg
+                    guard (not (B.null role) && B.length role <= 512 && C.all roleChar role)
+                    OperatorAdd <$> parseContactId key <*> utf8 role
+                ("operator-remove-confirmed", arg) -> OperatorRemove <$> ident arg
                 ("group-status", arg) -> GroupStatus <$> ident arg
                 ("group-invitations", "") -> Just GroupInvitations
                 ("group-invitations-after", arg) -> GroupInvitationsAfter <$> ident arg
@@ -240,6 +271,7 @@ parseCommand input = do
                 _ -> legacy body
   where
     ident arg = B.stripPrefix " " arg >>= parseContactId
+    roleChar c = (c >= 'a' && c <= 'z') || c == '.' || c == ','
     utf8 = either (const Nothing) Just . TE.decodeUtf8'
     arguments arg = do
         raw <- B.stripPrefix " " arg

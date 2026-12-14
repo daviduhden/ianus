@@ -35,6 +35,7 @@ import Ianus.LinkRegistry (linkCredential)
 import Ianus.Logging (diagnosticFor)
 import Ianus.Profile (desiredProfile)
 import Ianus.Protocol (ProfileField (..))
+import Ianus.Public.Catalog (Language (English), helpText, parsePermissions, permissionName)
 import Ianus.Public.QR (qrRows)
 import Ianus.Security (checkPrivateDirectory, checkStateLocation, credential, readTrustedInput, reject)
 import Ianus.Storage (requireEncryptionBackend)
@@ -82,6 +83,7 @@ options json config runtime args = do
     case args of
         [] -> putStr help
         ["help"] -> putStr help
+        ["help", "chat"] -> mapM_ T.putStrLn [helpText English False [minBound .. maxBound] topic | topic <- ["", "admin"]]
         ["--help"] -> putStr help
         ["version"] -> putStrLn $ "ianus " ++ showVersion version
         "config" : "check" : flags | null flags || flags == ["--deployment"] -> withConfig $ \conf -> do
@@ -99,9 +101,21 @@ options json config runtime args = do
         ["config", "generate"] -> B.putStr $(embedFile "config/ianus.toml")
         ["init"] -> withConfig $ \conf -> initialize conf runtime
         ["run"] -> withConfig $ \conf -> runDaemonWithConfig conf runtime (readConfig config)
+        ["health"] -> call Control.Health
         ["storage", "status"] -> call Control.StorageStatus
         ["limits", "status"] -> call Control.LimitsStatus
         ["status"] -> call Control.Status
+        ["operators", "audit"] -> call Control.OperatorAudit
+        ["operators", "list"] -> call Control.Operators
+        ["operators", "show", ident] -> byId Control.OperatorShow ident
+        ["operators", "add", ident, "--role", role, "--yes"] -> do
+            n <- identifier ident
+            case parsePermissions (T.pack role) of
+                Nothing -> reject "Invalid operator role or permission list."
+                Just _ -> call (Control.OperatorAdd n $ T.pack role)
+        ["operators", "remove", ident, "--yes"] -> byId Control.OperatorRemove ident
+        ["operators", "add", ident, "--role", _] -> identifier ident >> requireYes
+        ["operators", "remove", ident] -> identifier ident >> requireYes
         ["group", "link"] -> call Control.GroupLink
         ["group", "link", "--qr"] -> groupQr Control.GroupLink
         ["group", "link", gid] -> byId Control.GroupLinkFor gid
@@ -173,8 +187,26 @@ options json config runtime args = do
 -- IDs stay decimal strings so JSON clients retain all 63 positive bits.
 jsonResult :: Control.Command -> T.Text -> IO Value
 jsonResult op answer = case op of
+    Control.Health ->
+        statusObject
+            [ "public_queue_depth"
+            , "public_queued"
+            , "public_rate_limited"
+            , "public_queue_full"
+            , "public_expired"
+            , "public_other_subscription"
+            , "public_timeouts"
+            , "invitation_unsent"
+            , "invitation_uncertain"
+            , "invitation_submitted"
+            ]
     Control.StorageStatus -> statusObject ["allocated_bytes", "effective_limit_bytes", "reusable_bytes", "page_size_bytes", "writes"]
     Control.LimitsStatus -> statusObject ["global_per_minute", "per_conversation_per_minute"]
+    Control.Operators -> toJSON <$> mapM operator (T.lines answer)
+    Control.OperatorShow ident -> do
+        unless ((T.pack (show ident) <> "\t") `T.isPrefixOf` answer) $
+            reject "Unexpected operator identifier in the daemon response."
+        operator answer
     Control.Groups -> groupIds
     Control.GroupsAfter _ -> groupIds
     Control.GroupInvitations -> groupIds
@@ -194,9 +226,9 @@ jsonResult op answer = case op of
     _ -> pure (toJSON answer)
   where
     statusObject keys = do
-        -- All status messages fit in 256 characters even at the largest
+        -- All status messages fit in 512 characters even at the largest
         -- supported limits. Bound row splitting on a malformed reply.
-        unless (T.null $ T.drop 256 answer) $ reject invalidStatus
+        unless (T.null $ T.drop 512 answer) $ reject invalidStatus
         let rows = T.splitOn "\n" answer
         unless (length rows == length keys) $ reject invalidStatus
         pairs <- mapM (statusField keys) rows
@@ -220,6 +252,11 @@ jsonResult op answer = case op of
     validId key = case Control.parseContactId (TE.encodeUtf8 key) of
         Just _ -> pure key
         Nothing -> reject "Invalid identifier in the daemon response."
+    operator row = do
+        (ident, spec) <- numericRow row
+        case parsePermissions spec of
+            Just permissions -> pure $ object ["contact_id" .= ident, "permissions" .= map permissionName permissions]
+            Nothing -> reject "Invalid operator permissions in the daemon response."
     invitations = table (\(n, t) -> object ["invitation_id" .= n, "state" .= t])
     contacts = table (\(n, t) -> object ["contact_id" .= n, "display_name" .= t])
     pending = table (\(n, t) -> object ["request_id" .= n, "display_name" .= t])
@@ -234,7 +271,7 @@ jsonResult op answer = case op of
 whenJsonUnsupported :: Bool -> [String] -> IO ()
 whenJsonUnsupported True ("group" : rest) | "--qr" `notElem` rest = pure ()
 whenJsonUnsupported True (cmd : rest)
-    | cmd `elem` ["storage", "limits", "status", "contacts", "message", "profile", "address", "invitation"] && rest `notElem` [["--qr"], ["create", "--qr"]] = pure ()
+    | cmd `elem` ["health", "storage", "limits", "status", "operators", "contacts", "message", "profile", "address", "invitation"] && rest `notElem` [["--qr"], ["create", "--qr"]] = pure ()
 whenJsonUnsupported True _ = reject "--json requires an administrative command with text output."
 whenJsonUnsupported False _ = pure ()
 
@@ -259,8 +296,15 @@ help =
     unlines
         [ "ianus [--config FILE] [--runtime-dir DIR] [--json] COMMAND"
         , "  init | run                         Initialize identity or run the gateway"
+        , "  health                             Private aggregate counters since startup"
         , "  storage status | limits status     Inspect registry capacity or configured request limits"
         , "  status                             Query the running local daemon"
+        , "  operators audit                    Session totals by permission and outcome"
+        , "  operators list | show CONTACT      Inspect active remote grants"
+        , "  operators add CONTACT --role ROLE --yes"
+        , "      ROLE is observer, moderator, administrator or comma-separated permissions"
+        , "      No role includes messages.read or messages.send by default"
+        , "  operators remove CONTACT --yes     Revoke remote administration"
         , "  group list [--after ID]            List eligible local group IDs"
         , "  group show ID | status ID          Inspect the current local group state"
         , "  group invitations [--after ID]     List pending local group invitation IDs"
@@ -283,5 +327,6 @@ help =
         , "  contacts remove ID --yes           Remove a contact"
         , "  config check [--deployment]        Validate configuration or service prerequisites"
         , "  config generate                    Print the configuration template"
+        , "  help chat                          Print the complete remote command catalog"
         , "  version | help"
         ]

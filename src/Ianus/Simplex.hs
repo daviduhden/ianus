@@ -72,11 +72,12 @@ import Data.Int (Int64)
 import Database.SQLite.Simple (Only (..), Query)
 import Ianus.Config
 import Ianus.Contact
-import Ianus.Group (acceptGroup, groupInvitationLink, groupInvitationLinkFor, groupStatus, joinInvitedGroups, leaveGroup, listInvitationGroups, managedGroup, pendingGroups, publishGroupLinkFor, reconcileGroup, recordRestoredLinks, rejectGroup, revokeGroupLink, validGroupURI, withGroupLinksOn)
+import Ianus.Group (acceptGroup, groupInvitationLink, groupInvitationLinkFor, groupStatus, joinInvitedGroups, leaveGroup, listInvitationGroups, managedGroup, pendingGroups, reconcileGroup, recordRestoredLinks, rejectGroup, revokeGroupLink, validGroupURI, withGroupLinksOn)
 import Ianus.GroupQueues (QueuePolicy (..), knownGroupQueues)
 import Ianus.LinkRegistry (LinkRegistry, hasRegisteredLinks, linkCredential, withLinkRegistryKey)
 import Ianus.Network (networkConfig, networkOptions)
 import Ianus.Profile
+import Ianus.Public.Bot (runBot)
 import Ianus.RateLimit (admit, newLimiter)
 import Ianus.Security (reject)
 import Ianus.Simplex.Command (sendChatCmd)
@@ -141,7 +142,7 @@ withGatewayOperation operation cfg prefix key createAddress use = do
                 InitializeGateway -> use gw
                 ServeGateway -> do
                     stop <- newTVarIO False
-                    withAsync (publicInvitations gw (publishGroupLinkFor gw)) $ \publicWorker -> do
+                    withAsync (runBot cfg gw) $ \publicWorker -> do
                         link publicWorker
                         withAsync (admissions stop gw) $ \worker ->
                             ( link worker
@@ -208,7 +209,7 @@ withController registry operation cfg prefix key use = do
                 markEstablished prefix
                 signals <- newWorkerSignals
                 atomically $ putTMVar (contactWake signals) ()
-                withAsync (drainWorkerEvents (cfgRequestsPerMinute cfg) (cfgPublicPerConversation cfg) cc signals) $ \reader -> do
+                withAsync (drainWorkerEventsWith (Just uid) (cfgMemberLimit cfg) (cfgRequestsPerMinute cfg) (cfgPublicPerConversation cfg) cc signals) $ \reader -> do
                     link reader
                     -- Upstream non-main startup selects create-only subscriptions and
                     -- skips the file, delivery and maintenance workers during init.

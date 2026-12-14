@@ -18,16 +18,19 @@ module Ianus.Daemon (initialize, runDaemon, runDaemonWithConfig) where
 
 import Control.Concurrent.Async (race_)
 import Control.Concurrent.MVar
+import Control.Concurrent.STM (atomically, writeTVar)
 import Control.Exception (Exception, Handler (..), IOException, bracket, catches, throwIO)
 import Control.Monad (void)
 import qualified Data.Text as T
 import Ianus.Config (Config, cfgEncrypted, cfgGroupEnabled, cfgPublicPerConversation, cfgRequestsPerMinute, cfgStorageDirectory)
-import Ianus.Contact (gatewayRegistry, gatewayStatus)
+import Ianus.Contact (gatewayHealth, gatewayRegistry, gatewaySession, gatewayStatus)
 import Ianus.Control
 import Ianus.LinkRegistry (registryStatus)
 import Ianus.Logging
 import qualified Ianus.Profile as P
 import Ianus.Protocol (ProfileField (..), allowedInGroupMode, mutating)
+import Ianus.Public.Bot (auditSummary, operatorCommand)
+import Ianus.Public.Session (clearOperator, endpoint, serialized)
 import Ianus.Security
 import Ianus.Simplex
 import Ianus.Storage
@@ -59,9 +62,13 @@ runDaemonWithConfig conf runtime reload = withPrivateOutput $ \emit -> do
         checkStateLocation runtime (cfgStorageDirectory conf)
         withDirectoryLock runtime $ withInstance ServeGateway conf $ \gateway ->
             withListener runtime $ \listener -> do
+                let session = gatewaySession gateway
+                    execute = dispatch conf reload gateway
+                    local cmd = if mutating cmd then serialized session (execute cmd) else execute cmd
+                atomically $ writeTVar (endpoint session) (Just execute)
                 notifyReady
                 emit Ready
-                serve (cfgRequestsPerMinute conf) stopping listener (dispatch conf reload gateway)
+                serve (cfgRequestsPerMinute conf) stopping listener local
     emit Stopped
 
 withTermination :: IO () -> (IO Bool -> IO ()) -> IO ()
@@ -80,6 +87,12 @@ dispatch cfg _ _ command
     , not (allowedInGroupMode command) =
         reject "Direct contact administration is disabled in group invitation mode."
 dispatch cfg reload bot command = case command of
+    Operators -> operatorCommand cfg bot command
+    OperatorShow _ -> operatorCommand cfg bot command
+    OperatorAdd _ _ -> operatorCommand cfg bot command
+    OperatorRemove _ -> operatorCommand cfg bot command
+    OperatorAudit -> auditSummary bot
+    Health -> gatewayHealth bot
     StorageStatus -> registryStatus (gatewayRegistry bot)
     LimitsStatus -> pure $ T.intercalate "\n" ["global_per_minute=" <> T.pack (show $ cfgRequestsPerMinute cfg), "per_conversation_per_minute=" <> T.pack (show $ cfgPublicPerConversation cfg)]
     Status -> gatewayStatus bot
@@ -134,7 +147,7 @@ dispatch cfg reload bot command = case command of
         Image
             | T.null value -> P.RemoveImage
             | otherwise -> P.SetImage (T.unpack value)
-    Remove n -> removeContact bot n >> pure "removed"
+    Remove n -> atomically (clearOperator (gatewaySession bot) n) >> removeContact bot n >> pure "removed"
   where
     groupIds = T.intercalate "\n" . map (T.pack . show)
     groups cursor = groupIds <$> listInvitationGroups bot cursor

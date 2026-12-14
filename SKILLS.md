@@ -72,6 +72,18 @@ A link or QR that a recipient has already copied is outside local control.
 When adding a controller operation, trace it through Library.Commands to the
 mutation and the response. Review partial success before permitting retries.
 
+## Reviewing chat operations
+
+Compare Public.Catalog with Protocol, CLI and the command parity fixtures.
+A direct operator needs a session grant bound to the original agent
+connection. Group delegation has its own policy and never accepts a target
+ID. Keep grant changes serialized with confirmation consumption and the
+private Unix handshake. Recheck both the initiating and confirming items.
+Guards inside upstream contact and group locks must never reacquire those
+locks or the gateway mutex. Check the subscription boundary and the exact
+stored body after waits. Preserve uncertain reservations and avoid logging
+chat text. Test the transport separately from actor authorization.
+
 ## Reviewing knowledge changes
 
 Use Python 3 and Git. From inside the checkout, the following commands

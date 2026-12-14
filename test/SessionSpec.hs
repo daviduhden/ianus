@@ -1,0 +1,69 @@
+-- Copyright (c) 2026, David Uhden Collado <david@uhden.dev>
+--
+-- This program is free software: you can redistribute it and/or modify
+-- it under the terms of the GNU Affero General Public License
+-- as published by the Free Software Foundation, version 3.
+--
+-- This program is distributed in the hope that it will be useful,
+-- but WITHOUT ANY WARRANTY; without even the implied warranty of
+-- MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+-- See the GNU Affero General Public License for more details.
+--
+-- You should have received a copy of the
+-- GNU Affero General Public License along with this program.
+-- If not, see <https://www.gnu.org/licenses/>.
+{-# LANGUAGE OverloadedStrings #-}
+
+module SessionSpec (sessionTests) where
+
+import Control.Concurrent.STM (atomically, modifyTVar')
+import Control.Exception (try)
+import Control.Monad (forM_, unless)
+import qualified Data.ByteString as B
+import Data.Either (isLeft)
+import Data.IORef
+import qualified Data.Map.Strict as M
+import Data.Maybe (isJust, isNothing)
+import Data.Text (Text)
+import qualified Data.Text as T
+import Ianus.Control (authorizedRequest)
+import Ianus.Protocol
+import Ianus.Public.Bot (pageRows)
+import Ianus.Public.Session
+import Ianus.Security (AdminError, reject)
+import Simplex.Chat.Types (AgentConnId (..))
+
+sessionTests :: IO ()
+sessionTests = do
+    let check label value = unless value (fail label)
+        owner = Direct 7 (AgentConnId "disposable-owner")
+        changed = Direct 7 (AgentConnId "disposable-new-connection")
+        group = Member 7 3 (AgentConnId "disposable-owner")
+    s <- newSession
+    let arm = atomically $ modifyTVar' (tickets s) $ M.insert owner (Ticket 100 "test" (\validate -> validate >> pure (Acknowledgement "done")))
+        takeCode peer stamp code = atomically $ consume s peer stamp code
+    arm
+    forM_ [changed, group] $ \who -> takeCode who 1 "test" >>= check "Confirmation crossed identities." . isNothing
+    takeCode owner 99 "test" >>= check "Valid confirmation lost." . isJust
+    takeCode owner 99 "test" >>= check "Confirmation replayed." . isNothing
+    arm
+    takeCode owner 100 "test" >>= check "Expired confirmation accepted." . isNothing
+    arm
+    atomically $ clearOperator s 7
+    takeCode owner 1 "test" >>= check "Revocation retained a pending confirmation." . isNothing
+    arm
+    atomically $ cancel s owner
+    takeCode owner 1 "test" >>= check "Cancelled confirmation accepted." . isNothing
+    let (page, next) = pageRows $ T.unlines [T.pack (show n) <> "\tfixture" | n <- [1 .. 13 :: Int]]
+    check "Wrong page continuation." (length page == 12 && next == Just 12)
+    forM_ [Operators, OperatorAudit, OperatorShow 7, OperatorAdd 7 "groups.read,groups.manage", OperatorRemove 7] $ \cmd -> do
+        let frame = encodeRequest cmd
+        check "Operator frame mismatch." (parseCommand frame == Just cmd)
+        check "Operator prefix accepted." (all (isNothing . parseCommand) (init $ B.inits frame))
+    let cmd = GroupReject 19
+    executed <- newIORef False
+    let handle actual = check "Unexpected decoded command." (actual == cmd) >> writeIORef executed True >> pure "ok"
+    refused <- try (authorizedRequest cmd (reject "stale") handle) :: IO (Either AdminError Text)
+    check "Stale request accepted." $ isLeft refused
+    readIORef executed >>= check "Dispatch preceded authorization." . not
+    authorizedRequest cmd (pure ()) handle >>= check "Authorized round trip failed." . (== "ok")

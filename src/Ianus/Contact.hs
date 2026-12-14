@@ -1,4 +1,3 @@
-{-# LANGUAGE BangPatterns #-}
 {-# LANGUAGE DuplicateRecordFields #-}
 -- Copyright (c) 2026, David Uhden Collado <david@uhden.dev>
 --
@@ -25,9 +24,25 @@ module Ianus.Contact (
     gatewayAt,
     gatewayWithSignals,
     gatewayStatus,
+    addressEnabled,
+    gatewayHealth,
+    DeliveryOutcome (..),
+    trackDelivery,
     gatewayPrefix,
     gatewayRegistry,
     publicInvitations,
+    gatewaySession,
+    directOrigin,
+    invitationOrigin,
+    groupAdministrator,
+    membershipIdentity,
+    pendingIdentity,
+    replyDirect,
+    sendCheckedText,
+    replyDirectLocked,
+    replyAddress,
+    replyInvitation,
+    drainWorkerEventsWith,
     matchesPublicCommand,
     freshPublicTimestamp,
     SubscriptionGate,
@@ -86,22 +101,25 @@ import qualified Data.Set as Set
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Text.Encoding (decodeUtf8', encodeUtf8)
-import Data.Time.Clock (UTCTime, diffUTCTime, getCurrentTime)
+import Data.Time.Clock (UTCTime, getCurrentTime)
 import Database.SQLite.Simple (Only (..), Query)
 import GHC.Clock (getMonotonicTimeNSec)
 import Ianus.Config
 import Ianus.LinkRegistry (LinkKind (ContactLink, GeneratedLink), LinkRegistry, recordLink, recordNewLink, requireRegistryWritable)
-import Ianus.RateLimit (Limiter, SourceWindow, admit, emptyWindow, enqueuePublic, newLimiter)
+import Ianus.Public.Catalog (Permission (ContactsRead, GroupsRead))
+import Ianus.Public.Command
+import qualified Ianus.Public.Session as S
+import Ianus.RateLimit (Limiter, QueueResult (..), SourceWindow, admit, admitSource, emptyWindow, newLimiter, tryEnqueuePublic)
 import qualified Ianus.Security as Security
-import Ianus.Simplex.Command (sendChatCmd, sendGuardedGroupCmd)
+import Ianus.Simplex.Command (sendChatCmd, sendGuardedDirect, sendGuardedGroupCmd)
 import Ianus.Storage (databasePrefix)
 import Simplex.Chat.Controller (ChatCommand (APIAcceptContact, APIAddContact, APICreateMyAddress, APIDeleteChat, APIDeleteMyAddress, APIGetChat, APIRejectContact, APISendMessages, APISetAddressSettings, APIShowMyAddress), ChatController (ChatController, chatStore, outputQ), ChatDeleteMode (CDMFull), ChatError (ChatErrorStore), ChatEvent (CEvtMemberRole, CEvtNewChatItems, CEvtReceivedContactRequest, CEvtReceivedGroupInvitation, CEvtReceivedGroupInvitationViaGroup, CEvtSubscriptionStatus, CEvtUserJoinedGroup, groupInfo, member), ChatPagination (CPLast), ChatResponse (CRAcceptingContactRequest, CRApiChat, CRContactConnectionDeleted, CRContactDeleted, CRContactRequestRejected, CRInvitation, CRNewChatItems, CRUserContactLink, CRUserContactLinkCreated, CRUserContactLinkDeleted, CRUserContactLinkUpdated), ComposedMessage (ComposedMessage), SendRef (SRDirect, SRGroup))
-import Simplex.Chat.Messages (AChat (AChat), AChatItem (AChatItem), CChatItem (CChatItem), CIDirection (CIDirectRcv, CIGroupRcv), CIMeta (CIMeta, forwardedByMember, itemDeleted, itemEdited, itemForwarded, itemId, itemLive, itemTs, showGroupAsSender), Chat (Chat, chatInfo, chatItems), ChatInfo (DirectChat, GroupChat), ChatItem (ChatItem, chatDir, content, file, meta, quotedItem), ChatRef (ChatRef), ChatType (CTContactConnection, CTDirect, CTGroup), SChatType (SCTDirect, SCTGroup))
+import Simplex.Chat.Messages (AChat (AChat), AChatItem (AChatItem), CChatItem (CChatItem), CIMeta (CIMeta, itemDeleted, itemId), Chat (Chat, chatInfo, chatItems), ChatInfo (DirectChat, GroupChat), ChatItem (ChatItem, content, file, meta), ChatRef (ChatRef), ChatType (CTContactConnection, CTDirect), SChatType (SCTDirect, SCTGroup))
 import Simplex.Chat.Messages.CIContent (CIContent (CIRcvMsgContent), SMsgDirection (SMDRcv, SMDSnd))
-import Simplex.Chat.Protocol (MsgContent (MCText), MsgContentTag (MCText_))
+import Simplex.Chat.Protocol (MsgContent (MCText), MsgContentTag (MCText_), MsgPriority (MPNormal))
 import Simplex.Chat.Store (AddressSettings (AddressSettings, chatLayout), StoreError (SEUserContactLinkNotFound), UserContactLink (UserContactLink, addressSettings, connLinkContact), withTransaction)
-import Simplex.Chat.Types (AgentConnId, ConnReqInvitation, GroupInfo (membership), GroupMember (GroupMember, blockedByAdmin, groupId), IsContact (contactId'), PendingContactConnection (PendingContactConnection, pccConnId), User (User, userId), groupId', groupMemberId', memberActive, memberPending)
-import Simplex.Messaging.Agent.Protocol (ConnReqUriData (crSmpQueues), ConnectionRequestUri (CRContactUri, CRInvitationUri), CreatedConnLink (CCLink), SMPQueue (qServer), SubscriptionStatus (SSActive), UserId, simplexConnReqUri)
+import Simplex.Chat.Types (AgentConnId, ConnReqInvitation, GroupInfo (membership), IsContact (contactId'), PendingContactConnection (PendingContactConnection, pccConnId), User (User, userId), groupId', groupMemberId')
+import Simplex.Messaging.Agent.Protocol (ConnReqUriData (crSmpQueues), ConnectionRequestUri (CRContactUri, CRInvitationUri), CreatedConnLink (CCLink), SMPQueue (qServer), UserId, simplexConnReqUri)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import Simplex.Messaging.Encoding.String (strEncode)
 import Simplex.Messaging.Protocol (SMPServer)
@@ -125,6 +143,9 @@ gatewayWithSignals registry prefix cfg cc User{userId} signals = do
     admissionLimit <- limiter
     groupLimit <- limiter
     pure $ Gateway cfg cc prefix userId mutex (admissionLimit, groupLimit, registry) signals
+
+addressEnabled :: Gateway -> IO Bool
+addressEnabled (Gateway _ _ _ _ mutex _ _) = readMVar mutex
 
 gatewayStatus :: Gateway -> IO Text
 gatewayStatus (Gateway _ _ _ _ _ _ signals) =
@@ -278,11 +299,11 @@ issuedFrom =
     \ AND conn_level=0 AND via_contact IS NULL AND contact_conn_initiated=1 AND conn_req_inv IS NOT NULL"
 
 createInvitation :: Gateway -> IO Text
-createInvitation gw@(Gateway _ _ _ _ mutex _ _) = withMVar mutex $ const (issueInvitation gw)
+createInvitation gw@(Gateway _ _ _ _ mutex _ _) = withMVar mutex $ const (snd <$> issueInvitation gw)
 
 -- The caller holds the admission mutex until the reservation is recorded.
-issueInvitation :: Gateway -> IO Text
-issueInvitation (Gateway cfg cc@ChatController{chatStore} _ uid _ (limiter, _, registry) _) = do
+issueInvitation :: Gateway -> IO (Int64, Text)
+issueInvitation (Gateway cfg cc@ChatController{chatStore} _ uid _ (limiter, _, registry) signals) = do
     allowed <- admit limiter
     unless allowed $ Security.reject "Admission rate limit reached. Try later."
     (full, outstanding) <- withTransaction chatStore $ \db -> do
@@ -305,7 +326,8 @@ issueInvitation (Gateway cfg cc@ChatController{chatStore} _ uid _ (limiter, _, r
                         ( do
                             link <- either (const $ Security.reject "Invalid invitation encoding.") pure (decodeUtf8' $ strEncode $ simplexConnReqUri uri)
                             recordNewLink registry link
-                            pure link
+                            atomically $ modifyTVar' (deliveryNotes signals) (Map.delete pccConnId)
+                            pure (pccConnId, link)
                         )
                             `onException` (deleteInvitation cc uid pccConnId `catch` \(Security.AdminError _) -> pure ())
                     else do
@@ -332,15 +354,21 @@ reconcilePendingInvitations (Gateway _ ChatController{chatStore} _ uid mutex (_,
 
 -- List reservation IDs only. Reading the inventory must not disclose invite secrets.
 listInvitationPage :: Gateway -> Int64 -> IO [(Int64, Text)]
-listInvitationPage (Gateway _ ChatController{chatStore} _ uid mutex _ _) cursor = withMVar mutex $ \_ ->
-    withTransaction chatStore $ \db ->
+listInvitationPage (Gateway _ ChatController{chatStore} _ uid mutex _ signals) cursor = withMVar mutex $ \_ -> do
+    ids <- withTransaction chatStore $ \db ->
         DB.query
             db
-            ("SELECT connection_id, 'pending'" <> issuedFrom <> " AND connection_id>? ORDER BY connection_id LIMIT 256")
+            ("SELECT connection_id" <> issuedFrom <> " AND connection_id>? ORDER BY connection_id LIMIT 256")
             (uid, cursor)
+    notes <- readTVarIO (deliveryNotes signals)
+    let label ident = case Map.lookup ident notes of
+            Just Unsent -> "pending-unsent"
+            Just Uncertain -> "pending-uncertain"
+            _ -> "pending"
+    pure [(ident, label ident) | Only ident <- ids]
 
 revokeInvitation :: Gateway -> Int64 -> IO ()
-revokeInvitation (Gateway _ cc@ChatController{chatStore} _ uid mutex _ _) ident = withMVar mutex $ \_ -> do
+revokeInvitation (Gateway _ cc@ChatController{chatStore} _ uid mutex _ signals) ident = withMVar mutex $ \_ -> do
     issued <- withTransaction chatStore $ \db ->
         DB.query
             db
@@ -349,6 +377,7 @@ revokeInvitation (Gateway _ cc@ChatController{chatStore} _ uid mutex _ _) ident 
             IO [Only Int]
     unless (issued == [Only 1]) $ Security.reject "Outstanding invitation not found."
     deleteInvitation cc uid ident
+    atomically $ modifyTVar' (deliveryNotes signals) (Map.delete ident)
 
 deleteInvitation :: ChatController -> UserId -> Int64 -> IO ()
 deleteInvitation cc uid ident =
@@ -408,8 +437,17 @@ removeContact (Gateway _ cc _ uid mutex _ _) ident = withMVar mutex $ \_ -> do
 sendDirectText :: Gateway -> Int64 -> Text -> IO ()
 sendDirectText (Gateway _ cc _ uid mutex _ _) ident body = withMVar mutex $ const (sendDirectTextLocked cc uid ident body)
 
+sendCheckedText :: Gateway -> Int64 -> Text -> IO () -> IO Text
+sendCheckedText gw cid body validate = do
+    replyDirect gw cid validate body
+    pure "submitted"
+
 sendDirectTextLocked :: ChatController -> UserId -> Int64 -> Text -> IO ()
-sendDirectTextLocked cc uid ident body = do
+sendDirectTextLocked cc uid ident body =
+    prepareDirectText cc uid ident body >> submitDirectText cc uid ident body
+
+prepareDirectText :: ChatController -> UserId -> Int64 -> Text -> IO ()
+prepareDirectText cc uid ident body = do
     unless
         ( T.length body <= 4096
             && not (T.null $ T.strip body)
@@ -418,8 +456,14 @@ sendDirectTextLocked cc uid ident body = do
         )
         $ Security.reject "Invalid message. Use up to 4096 UTF-8 bytes of plain text."
     void $ activeContact cc uid ident
-    let message = ComposedMessage Nothing Nothing (MCText body) mempty
-    sendChatCmd cc (APISendMessages (SRDirect ident) False Nothing False (message :| [])) >>= \case
+
+submitDirectText :: ChatController -> UserId -> Int64 -> Text -> IO ()
+submitDirectText cc uid ident = submitChecked cc uid ident (pure ())
+
+submitChecked :: ChatController -> UserId -> Int64 -> IO () -> Text -> IO ()
+submitChecked cc uid ident validate body = do
+    let message = ComposedMessage Nothing Nothing (MCText body) mempty MPNormal
+    sendGuardedDirect cc ident validate (APISendMessages (SRDirect ident) False Nothing False (message :| [])) >>= \case
         Right (CRNewChatItems User{userId = owner} [AChatItem SCTDirect SMDSnd (DirectChat ct) _])
             | owner == uid && contactId' ct == ident -> pure ()
         _ -> Security.reject "Message submission unconfirmed. Do not retry automatically."
@@ -443,11 +487,6 @@ recentDirectText (Gateway _ cc _ uid mutex _ _) ident = withMVar mutex $ \_ -> d
                     ]
         _ -> Security.reject "Could not read the selected direct conversation."
 
--- Only numeric identities and the operation cross the event/worker boundary.
--- A group command has no caller-supplied target and cannot reach a direct chat.
-data PublicOperation = DirectInvitation !Int64 | CurrentGroupLink !Int64 !Int64
-data PublicRequest = PublicRequest !UserId !Int64 !UTCTime !PublicOperation
-
 -- Separate one-slot signals ensure workers cannot consume each other's wakeup.
 data WorkerSignals = WorkerSignals
     { contactWake :: TMVar ()
@@ -456,74 +495,103 @@ data WorkerSignals = WorkerSignals
     , sessionStart :: TVar UTCTime
     , subscriptions :: TVar (SubscriptionGate AgentConnId SMPServer)
     , publicWindow :: TVar (SourceWindow (Either Int64 Int64))
+    , memberWindow :: TVar (SourceWindow (Int64, Int64))
+    , chatSession :: S.Session
     , publicRequests :: TBQueue PublicRequest
+    , lightRequests :: TBQueue PublicRequest
+    , preferLight :: TVar Bool
+    , lastSubscription :: TVar (Maybe (Set.Set AgentConnId))
+    , publicCounts :: TVar (Map.Map Counter Int64)
+    , deliveryNotes :: TVar (Map.Map Int64 DeliveryOutcome)
     }
 
 newWorkerSignals :: IO WorkerSignals
 newWorkerSignals = do
     start <- getCurrentTime
-    atomically $ WorkerSignals <$> newEmptyTMVar <*> newEmptyTMVar <*> newEmptyTMVar <*> newTVar start <*> newTVar emptySubscriptionGate <*> newTVar emptyWindow <*> newTBQueue 32
+    session <- S.newSession
+    atomically $
+        WorkerSignals
+            <$> newEmptyTMVar
+            <*> newEmptyTMVar
+            <*> newEmptyTMVar
+            <*> newTVar start
+            <*> newTVar emptySubscriptionGate
+            <*> newTVar emptyWindow
+            <*> newTVar emptyWindow
+            <*> pure session
+            <*> newTBQueue 24
+            <*> newTBQueue 8
+            <*> newTVar True
+            <*> newTVar Nothing
+            <*> newTVar Map.empty
+            <*> newTVar Map.empty
 
--- MQ may deliver the first queued message in the SUB response before UP.
--- A different connection (or another server on the same connection) coming
--- UP cannot authorize that queued message. Overflow suspends public commands
--- until restart rather than evicting an unresolved DOWN entry.
-data SubscriptionGate c s = SubscriptionOverflow | PendingSubscriptions !(Map.Map c (Set.Set s))
+data Counter
+    = PublicQueued
+    | PublicRateLimited
+    | PublicQueueFull
+    | PublicExpired
+    | PublicOtherSubscription
+    | PublicTimeouts
+    | InvitationUnsent
+    | InvitationUncertain
+    | InvitationSubmitted
+    deriving (Eq, Ord, Enum, Bounded)
 
-emptySubscriptionGate :: SubscriptionGate c s
-emptySubscriptionGate = PendingSubscriptions Map.empty
+counterName :: Counter -> Text
+counterName = \case
+    PublicQueued -> "public_queued"
+    PublicRateLimited -> "public_rate_limited"
+    PublicQueueFull -> "public_queue_full"
+    PublicExpired -> "public_expired"
+    PublicOtherSubscription -> "public_other_subscription"
+    PublicTimeouts -> "public_timeouts"
+    InvitationUnsent -> "invitation_unsent"
+    InvitationUncertain -> "invitation_uncertain"
+    InvitationSubmitted -> "invitation_submitted"
 
-subscriptionAvailable :: (Ord c) => c -> SubscriptionGate c s -> Bool
-subscriptionAvailable _ SubscriptionOverflow = False
-subscriptionAvailable conn (PendingSubscriptions pending) = Map.notMember conn pending
-
-updateSubscriptions :: (Ord c, Ord s) => s -> SubscriptionStatus -> [c] -> SubscriptionGate c s -> SubscriptionGate c s
-updateSubscriptions _ _ _ SubscriptionOverflow = SubscriptionOverflow
-updateSubscriptions relay status conns (PendingSubscriptions pending) = walk (0 :: Int) pending conns
+countPublic :: WorkerSignals -> Counter -> STM ()
+countPublic signals key = modifyTVar' (publicCounts signals) $ Map.insertWith increment key 1
   where
-    walk _ state [] = PendingSubscriptions state
-    walk n !state (conn : rest)
-        | n >= 16384 = SubscriptionOverflow
-        | status == SSActive =
-            let remove servers =
-                    let remaining = Set.delete relay servers
-                     in if Set.null remaining then Nothing else Just remaining
-             in walk (n + 1) (Map.update remove conn state) rest
-        | otherwise =
-            let servers = Set.insert relay $ Map.findWithDefault Set.empty conn state
-                next = Map.insert conn servers state
-             in if Set.size servers > 8 || Map.size next > 16384
-                    then SubscriptionOverflow
-                    else walk (n + 1) next rest
+    increment _ n = if n == maxBound then n else n + 1
 
-matchesPublicCommand :: ChatType -> Text -> Bool
-matchesPublicCommand CTDirect body = body == "!invite"
-matchesPublicCommand CTGroup body = body == "/link" || body == "!link"
-matchesPublicCommand _ _ = False
+-- The private health request can complete while a controller operation holds
+-- the gateway lock. Never read conversation keys, reservations or chat data.
+gatewayHealth :: Gateway -> IO Text
+gatewayHealth (Gateway _ _ _ _ _ _ signals) = do
+    (depth, counts) <-
+        atomically $
+            (,) <$> ((+) <$> lengthTBQueue (publicRequests signals) <*> lengthTBQueue (lightRequests signals)) <*> readTVar (publicCounts signals)
+    let fields = [counterName k <> "=" <> T.pack (show $ Map.findWithDefault 0 k counts) | k <- [minBound .. maxBound]]
+    pure $ T.intercalate "\n" (("public_queue_depth=" <> T.pack (show depth)) : fields)
 
--- The received item timestamp comes from the broker. Clock skew and delayed
--- delivery can suppress a legitimate request; clients can send a fresh one.
-freshPublicTimestamp :: UTCTime -> UTCTime -> UTCTime -> Bool
-freshPublicTimestamp boundary now stamp =
-    stamp >= boundary && stamp <= now && diffUTCTime now stamp < 60
+data DeliveryOutcome = Unsent | Uncertain | Submitted deriving (Eq, Show)
 
--- Only commands delivered as new, ordinary inbound text qualify. Scoped group
--- conversations cannot trigger a reply into the group's wider conversation.
-publicRequest :: UserId -> AChatItem -> Maybe PublicRequest
-publicRequest uid (AChatItem chatType SMDRcv chat ChatItem{chatDir, meta = CIMeta{itemId, itemTs, itemDeleted = Nothing, itemForwarded = Nothing, itemEdited = False, itemLive = Nothing, forwardedByMember = Nothing, showGroupAsSender = False}, content = CIRcvMsgContent (MCText body), file = Nothing, quotedItem = Nothing}) =
-    case (chatType, chat, chatDir) of
-        (SCTDirect, DirectChat ct, CIDirectRcv)
-            | matchesPublicCommand CTDirect body -> Just $ PublicRequest uid itemId itemTs $ DirectInvitation (contactId' ct)
-        (SCTGroup, GroupChat group Nothing, CIGroupRcv sender@GroupMember{groupId = senderGroup, blockedByAdmin = False})
-            | matchesPublicCommand CTGroup body && groupMemberId' sender /= groupMemberId' (membership group) && senderGroup == groupId' group && memberActive sender && not (memberPending sender) ->
-                Just $ PublicRequest uid itemId itemTs $ CurrentGroupLink senderGroup (groupMemberId' sender)
-        _ -> Nothing
-publicRequest _ _ = Nothing
+-- Cancellation during submission is ambiguous even if the controller may
+-- have committed locally. Neither failure path retries or deletes a link.
+trackDelivery :: IO a -> (a -> DeliveryOutcome -> IO ()) -> (a -> IO ()) -> (a -> IO ()) -> IO ()
+trackDelivery issue record prepare submit = mask $ \restore -> do
+    reservation <- restore issue
+    restore (prepare reservation) `onException` record reservation Unsent
+    restore (submit reservation) `onException` record reservation Uncertain
+    record reservation Submitted
+
+-- These annotations exist only for this process. The official store alone
+-- decides which reservations are pending, including after a restart.
+noteDelivery :: WorkerSignals -> Int -> Int64 -> DeliveryOutcome -> IO ()
+noteDelivery signals capacity ident outcome = atomically $ do
+    countPublic signals $ case outcome of
+        Unsent -> InvitationUnsent
+        Uncertain -> InvitationUncertain
+        Submitted -> InvitationSubmitted
+    when (outcome /= Submitted) $ modifyTVar' (deliveryNotes signals) $ \notes ->
+        let updated = Map.insert ident outcome notes
+         in if Map.size updated > capacity then Map.deleteMin updated else updated
 
 -- The caller holds the gateway mutex across group authorization and submission.
 sendGroupLinkReply :: Gateway -> Int64 -> IO () -> Text -> IO ()
 sendGroupLinkReply (Gateway _ cc _ uid _ _ _) gid authorize uri = do
-    let response = ComposedMessage Nothing Nothing (MCText uri) mempty
+    let response = ComposedMessage Nothing Nothing (MCText uri) mempty MPNormal
     sendGuardedGroupCmd cc gid authorize (APISendMessages (SRGroup gid Nothing False) False Nothing False (response :| [])) >>= \case
         Right (CRNewChatItems User{userId = owner} [AChatItem SCTGroup SMDSnd (GroupChat group Nothing) _])
             | owner == uid && groupId' group == gid -> pure ()
@@ -532,11 +600,17 @@ sendGroupLinkReply (Gateway _ cc _ uid _ _ _) gid authorize uri = do
 -- A single worker handles a bounded number of commands per minute. Track a
 -- small window of official item IDs so repeated and stale events cannot issue
 -- extra invitations. Incoming chat history is never scanned on startup.
-publicInvitations :: Gateway -> (Int64 -> IO () -> IO ()) -> IO ()
-publicInvitations gw@(Gateway cfg cc _ uid mutex _ signals) publishGroup = loop 0 Set.empty
+publicInvitations :: Gateway -> (PublicOperation -> AgentConnId -> UTCTime -> IO () -> IO ()) -> IO ()
+publicInvitations (Gateway _ cc _ uid _ _ signals) handle = loop 0 Set.empty
   where
     loop high seen = do
-        PublicRequest owner ident stamp operation <- atomically $ readTBQueue (publicRequests signals)
+        PublicRequest owner ident stamp operation <- atomically $ do
+            light <- readTVar (preferLight signals)
+            let takeWork isLight = do
+                    item <- readTBQueue $ (if isLight then lightRequests else publicRequests) signals
+                    writeTVar (preferLight signals) (not isLight)
+                    pure item
+            takeWork light `orElse` takeWork (not light)
         if owner /= uid || ident <= 0 || ident <= high - 256 || Set.member ident seen
             then loop high seen
             else do
@@ -544,21 +618,123 @@ publicInvitations gw@(Gateway cfg cc _ uid mutex _ signals) publishGroup = loop 
                     recent = Set.insert ident $ Set.filter (> next - 256) seen
                     validate = do
                         origin <- currentRequestConnection cc uid ident operation
-                        (boundary, available) <- atomically $ (,) <$> readTVar (sessionStart signals) <*> (subscriptionAvailable origin <$> readTVar (subscriptions signals))
+                        (boundary, available, changed) <-
+                            atomically $
+                                (,,)
+                                    <$> readTVar (sessionStart signals)
+                                    <*> (subscriptionAvailable origin <$> readTVar (subscriptions signals))
+                                    <*> readTVar (lastSubscription signals)
                         unless available $ Security.reject "Public request unavailable."
                         now <- getCurrentTime
-                        unless (freshPublicTimestamp boundary now stamp) $ Security.reject "Public request expired."
+                        unless (freshPublicTimestamp boundary now stamp) $ do
+                            atomically $ do
+                                countPublic signals PublicExpired
+                                when (expiredByOtherSubscription origin changed boundary now stamp) $
+                                    countPublic signals PublicOtherSubscription
+                            Security.reject "Public request expired."
+                        pure origin
                 -- There is no automatic replay after a timeout or ambiguous
                 -- acknowledgement. A minted invitation still occupies its slot.
-                void $ timeout 30000000 $ dispatch operation validate `catch` \(Security.AdminError _) -> pure ()
+                let run = do
+                        origin <- validate
+                        let recheck = validate >>= \current -> unless (current == origin) $ Security.reject "Public connection changed."
+                        handle operation origin stamp recheck
+                result <- timeout 30000000 $ run `catch` \(Security.AdminError _) -> pure ()
+                when (result == Nothing) $ atomically $ countPublic signals PublicTimeouts
                 recent `seq` loop next recent
-    dispatch (CurrentGroupLink gid _) validate = when (cfgGroupEnabled cfg) $ publishGroup gid validate
-    dispatch (DirectInvitation cid) validate = withMVar mutex $ \enabled -> when enabled $ do
-        validate
-        void $ activeContact cc uid cid
-        body <- issueInvitation gw `catch` \(Security.AdminError _) -> pure "Invitation unavailable."
-        validate
-        sendDirectTextLocked cc uid cid body
+
+gatewaySession :: Gateway -> S.Session
+gatewaySession (Gateway _ _ _ _ _ _ signals) = chatSession signals
+
+-- Bind privileges to a unique live connection as well as a scoped contact.
+directOrigin :: Gateway -> Int64 -> IO AgentConnId
+directOrigin (Gateway _ ChatController{chatStore} _ uid _ _ _) cid =
+    withTransaction
+        chatStore
+        ( \db ->
+            DB.query db "SELECT c.agent_conn_id FROM contacts ct JOIN connections c ON c.user_id=ct.user_id AND c.contact_id=ct.contact_id JOIN users u ON u.user_id=ct.user_id WHERE u.active_user=1 AND ct.user_id=? AND ct.contact_id=? AND ct.deleted=0 AND ct.is_user=0 AND ct.contact_status='active' AND c.conn_type='contact' AND c.conn_status IN ('ready','snd-ready') LIMIT 2" (uid, cid)
+        )
+        >>= \case
+            [Only origin] -> pure origin
+            _ -> Security.reject "A single active direct connection is required."
+
+membershipIdentity :: Gateway -> Int64 -> IO (Int64, Text, Text)
+membershipIdentity (Gateway _ ChatController{chatStore} _ uid _ _ _) gid =
+    withTransaction chatStore (\db -> DB.query db "SELECT group_member_id, member_role, member_status FROM group_members WHERE user_id=? AND group_id=? AND member_category='user' LIMIT 2" (uid, gid))
+        >>= \case
+            [row] -> pure row
+            _ -> Security.reject "Group membership unavailable."
+
+pendingIdentity :: Gateway -> Int64 -> IO Text
+pendingIdentity (Gateway _ ChatController{chatStore} _ uid _ _ _) rid =
+    withTransaction chatStore (\db -> DB.query db ("SELECT hex(r.agent_invitation_id)" <> pendingFrom <> " AND r.contact_request_id=?") (uid, rid))
+        >>= \case
+            [Only identity] | not (T.null identity) -> pure identity
+            _ -> Security.reject "Pending request not found."
+
+groupAdministrator :: Gateway -> Int64 -> Int64 -> IO Bool
+groupAdministrator (Gateway _ ChatController{chatStore} _ uid _ _ _) gid mid =
+    withTransaction chatStore $ \db -> do
+        rows <- DB.query db "SELECT 1 FROM group_members m JOIN users u ON u.user_id=m.user_id WHERE u.active_user=1 AND m.user_id=? AND m.group_id=? AND m.group_member_id=? AND m.member_category<>'user' AND m.member_role IN ('admin','owner') AND m.member_status IN ('connected','complete','creator') AND (m.member_restriction IS NULL OR m.member_restriction='unrestricted')" (uid, gid, mid) :: IO [Only Int]
+        pure (rows == [Only 1])
+
+invitationOrigin :: Gateway -> Int64 -> IO (Maybe AgentConnId)
+invitationOrigin (Gateway _ ChatController{chatStore} _ uid _ _ _) ident =
+    withTransaction chatStore (\db -> DB.query db ("SELECT agent_conn_id" <> issuedFrom <> " AND connection_id=?") (uid, ident))
+        >>= \case
+            [Only origin] -> pure $ Just origin
+            _ -> pure Nothing
+
+replyDirect :: Gateway -> Int64 -> IO () -> Text -> IO ()
+replyDirect gw@(Gateway _ _ _ _ mutex _ _) cid validate body = withMVar mutex $ const (replyDirectLocked gw cid validate body)
+
+replyDirectLocked :: Gateway -> Int64 -> IO () -> Text -> IO ()
+replyDirectLocked (Gateway _ cc _ uid _ _ _) cid validate body = do
+    prepareDirectText cc uid cid body
+    validate
+    submitChecked cc uid cid validate body
+
+replyAddress :: Gateway -> Int64 -> IO () -> (Text -> Text) -> IO ()
+replyAddress gw@(Gateway cfg cc _ uid mutex _ _) cid validate render = withMVar mutex $ \enabled -> do
+    unless enabled $ Security.reject "Address is revoked or unavailable."
+    validate
+    address <- currentAddress cc uid >>= maybe (Security.reject "Address is revoked or unavailable.") pure
+    uri <- exportAddress (gatewayRegistry gw) cfg address
+    let body = render uri
+    prepareDirectText cc uid cid body
+    validate
+    let sameAddress = do
+            current <- currentAddress cc uid >>= maybe (Security.reject "Address is revoked or unavailable.") pure
+            active <- exportAddress (gatewayRegistry gw) cfg current
+            unless (active == uri) $ Security.reject "Address changed."
+            validate
+    submitChecked cc uid cid sameAddress body
+
+replyInvitation :: Gateway -> Int64 -> AgentConnId -> IO () -> (Text -> Text) -> Text -> IO ()
+replyInvitation gw@(Gateway cfg cc _ uid mutex _ signals) cid origin validate render unavailable = withMVar mutex $ \enabled -> do
+    unless enabled $ Security.reject "Address is revoked or unavailable."
+    validate
+    void $ activeContact cc uid cid
+    ref <- S.reference
+    let issue = (Just <$> issueInvitation gw) `catch` \(Security.AdminError _) -> pure Nothing
+        body = maybe unavailable (render . snd)
+        record issued outcome = forM_ issued $ \(reservation, _) ->
+            noteDelivery signals (cfgMaxPendingRequests cfg) reservation outcome
+        prepare issued = do
+            forM_ issued $ \(reservation, _) -> do
+                pending <- invitationOrigin gw reservation >>= maybe (Security.reject "Outstanding invitation not found.") pure
+                atomically $ modifyTVar' (S.owned $ chatSession signals) $ S.boundedInsert (cfgMaxPendingRequests cfg) reservation (S.Direct cid origin, ref, pending)
+            prepareDirectText cc uid cid (body issued)
+            validate
+    let submit issued = do
+            let verifyReservation = do
+                    forM_ issued $ \(n, _) -> do
+                        pending <- invitationOrigin gw n
+                        entry <- Map.lookup n <$> readTVarIO (S.owned $ chatSession signals)
+                        unless (pending /= Nothing && entry == fmap (\agent -> (S.Direct cid origin, ref, agent)) pending) $ Security.reject "Outstanding invitation not found."
+                    validate
+            submitChecked cc uid cid verifyReservation (body issued)
+    trackDelivery issue record prepare submit
 
 -- An edit, moderation or removal may arrive while a request waits behind
 -- another operation. The original message tag also excludes synthesized
@@ -568,33 +744,33 @@ currentRequestConnection ChatController{chatStore} uid ident operation = do
     let original =
             "SELECT delivered.agent_conn_id FROM chat_items i JOIN messages m ON m.message_id=i.created_by_msg_id \
             \ JOIN msg_deliveries md ON md.message_id=m.message_id JOIN connections delivered ON delivered.connection_id=md.connection_id AND delivered.user_id=i.user_id \
-            \ WHERE i.user_id=? AND i.chat_item_id=? AND i.item_sent=0 AND m.msg_sent=0 \
+            \ WHERE i.user_id=? AND EXISTS (SELECT 1 FROM users u WHERE u.user_id=i.user_id AND u.active_user=1) AND i.chat_item_id=? AND i.item_sent=0 AND m.msg_sent=0 \
             \ AND m.chat_msg_event='x.msg.new' AND i.msg_content_tag='text' AND i.item_deleted=0 \
             \ AND COALESCE(i.item_edited,0)=0 AND i.item_live IS NULL AND i.fwd_from_tag IS NULL \
             \ AND i.quoted_content IS NULL AND i.forwarded_by_group_member_id IS NULL \
             \ AND i.show_group_as_sender=0 AND i.group_scope_tag IS NULL AND i.group_scope_group_member_id IS NULL"
     rows <- withTransaction chatStore $ \db -> case operation of
-        DirectInvitation cid ->
+        DirectCommand cid body ->
             DB.query
                 db
                 ( original
-                    <> " AND i.contact_id=? AND i.group_id IS NULL AND i.item_text='!invite' \
+                    <> " AND i.contact_id=? AND i.group_id IS NULL AND i.item_text=? \
                        \ AND EXISTS (SELECT 1 FROM contacts ct JOIN connections c ON c.user_id=ct.user_id AND c.contact_id=ct.contact_id \
                        \ WHERE ct.user_id=i.user_id AND ct.contact_id=i.contact_id AND ct.deleted=0 AND ct.is_user=0 AND ct.contact_status='active' \
                        \ AND c.conn_type='contact' AND c.connection_id=m.connection_id AND c.connection_id=delivered.connection_id AND c.conn_status IN ('ready','snd-ready')) LIMIT 2"
                 )
-                (uid, ident, cid)
-        CurrentGroupLink gid mid ->
+                (uid, ident, cid, body)
+        GroupCommand gid mid body ->
             DB.query
                 db
                 ( original
                     <> " AND i.group_id=? AND i.group_member_id=? AND i.contact_id IS NULL AND delivered.group_member_id=i.group_member_id \
-                       \ AND i.item_text IN ('/link','!link') AND EXISTS (SELECT 1 FROM group_members gm \
+                       \ AND i.item_text=? AND EXISTS (SELECT 1 FROM group_members gm \
                        \ WHERE gm.user_id=i.user_id AND gm.group_id=i.group_id AND gm.group_member_id=i.group_member_id \
                        \ AND gm.member_category<>'user' AND gm.member_status IN ('connected','complete','creator') \
                        \ AND (gm.member_restriction IS NULL OR gm.member_restriction='unrestricted')) LIMIT 2"
                 )
-                (uid, ident, gid, mid)
+                (uid, ident, gid, mid, body)
     case rows of
         [Only origin] -> pure origin
         _ -> Security.reject "Public request unavailable."
@@ -607,17 +783,21 @@ drainEvents cc wake = do
 -- Consume every upstream event. Workers reread current state under the gateway
 -- lock, so a delayed notification cannot authorize a join or a role change.
 drainWorkerEvents :: Int -> Int -> ChatController -> WorkerSignals -> IO ()
-drainWorkerEvents limit perSource ChatController{outputQ} signals = forever $ do
+drainWorkerEvents = drainWorkerEventsWith Nothing 2
+
+drainWorkerEventsWith :: Maybe UserId -> Int -> Int -> Int -> ChatController -> WorkerSignals -> IO ()
+drainWorkerEventsWith selected perMember limit perSource ChatController{outputQ} signals = forever $ do
     (_, event) <- atomically $ readTBQueue outputQ
     let notify field = atomically $ void $ tryPutTMVar (field signals) ()
+    let notice owner kind = when (Just owner == selected) $ atomically $ modifyTVar' (S.notices $ chatSession signals) (Set.insert kind)
     case event of
         Right (CEvtNewChatItems User{userId = owner} items) -> forM_ (take 32 items) $ \item ->
             case publicRequest owner item of
                 Nothing -> pure ()
                 Just request@(PublicRequest _ _ stamp operation) -> do
                     let source = case operation of
-                            DirectInvitation cid -> Left cid
-                            CurrentGroupLink gid _ -> Right gid
+                            DirectCommand cid _ -> Left cid
+                            GroupCommand gid _ _ -> Right gid
                     ticks <- getMonotonicTimeNSec
                     now <- getCurrentTime
                     atomically $
@@ -625,16 +805,44 @@ drainWorkerEvents limit perSource ChatController{outputQ} signals = forever $ do
                             SubscriptionOverflow -> pure ()
                             PendingSubscriptions _ -> do
                                 boundary <- readTVar (sessionStart signals)
-                                when (freshPublicTimestamp boundary now stamp) $
-                                    enqueuePublic limit perSource ticks source (publicWindow signals) (publicRequests signals) request
+                                if freshPublicTimestamp boundary now stamp
+                                    then do
+                                        (permitted, chargeMember) <- case operation of
+                                            DirectCommand{} -> pure (True, pure ())
+                                            GroupCommand gid mid _ -> do
+                                                window <- readTVar (memberWindow signals)
+                                                let (updated, ok) = admitSource limit perMember ticks (gid, mid) window
+                                                pure (ok, writeTVar (memberWindow signals) $! updated)
+                                        let text = case operation of
+                                                DirectCommand _ body -> body
+                                                GroupCommand _ _ body -> body
+                                            queue = if text `elem` ["!help", "!ping", "!about", "!status", "!source", "!license", "!privacy"] then lightRequests else publicRequests
+                                        result <- if permitted then tryEnqueuePublic limit perSource ticks source (publicWindow signals) (queue signals) request else pure RateLimited
+                                        -- Commit both windows atomically. A group already over
+                                        -- budget cannot evict other groups' member allowances.
+                                        when (result /= RateLimited) chargeMember
+                                        countPublic signals $ case result of
+                                            Queued -> PublicQueued
+                                            RateLimited -> PublicRateLimited
+                                            QueueFull -> PublicQueueFull
+                                    else countPublic signals PublicExpired
         Right (CEvtSubscriptionStatus relay status conns) -> do
             now <- getCurrentTime
             atomically $ do
-                modifyTVar' (sessionStart signals) (max now)
-                modifyTVar' (subscriptions signals) (updateSubscriptions relay status conns)
-        Right CEvtReceivedContactRequest{} -> notify contactWake
-        Right CEvtReceivedGroupInvitation{} -> notify invitationWake
-        Right CEvtReceivedGroupInvitationViaGroup{} -> notify invitationWake
+                boundary <- readTVar (sessionStart signals)
+                updated <- updateSubscriptions relay status conns <$> readTVar (subscriptions signals)
+                writeTVar (subscriptions signals) $! updated
+                when (now >= boundary) $ do
+                    writeTVar (sessionStart signals) now
+                    -- A successful gate update proves that conns is bounded.
+                    case updated of
+                        SubscriptionOverflow -> writeTVar (lastSubscription signals) Nothing
+                        PendingSubscriptions _ -> do
+                            let changed = Set.fromList conns
+                            changed `seq` writeTVar (lastSubscription signals) (Just changed)
+        Right (CEvtReceivedContactRequest User{userId = owner} _ _) -> notify contactWake >> notice owner ContactsRead
+        Right (CEvtReceivedGroupInvitation User{userId = owner} _ _ _ _) -> notify invitationWake >> notice owner GroupsRead
+        Right (CEvtReceivedGroupInvitationViaGroup User{userId = owner} _ _ _ _ _) -> notify invitationWake >> notice owner GroupsRead
         Right CEvtUserJoinedGroup{} -> notify groupLinkWake
         Right CEvtMemberRole{groupInfo, member}
             | groupMemberId' member == groupMemberId' (membership groupInfo) -> notify groupLinkWake

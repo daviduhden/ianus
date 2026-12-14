@@ -26,7 +26,7 @@ import qualified Data.Set as Set
 import qualified Data.Text as T
 import Data.Time.Clock (addUTCTime)
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
-import Ianus.Contact (admissionAttempt)
+import Ianus.Contact (DeliveryOutcome (..), admissionAttempt, trackDelivery)
 import Ianus.Public.Command (emptySubscriptionGate, expiredByOtherSubscription, freshPublicTimestamp, matchesPublicCommand, subscriptionAvailable, updateSubscriptions)
 import Ianus.RateLimit (QueueResult (..), emptyWindow, tryEnqueuePublic)
 import Simplex.Chat.Messages (ChatType (CTDirect, CTGroup, CTLocal))
@@ -79,6 +79,7 @@ publicCommandTests = do
             && not (observed 1 (at (-52)))
             && not (observed 1 (at 7))
             && not (expiredByOtherSubscription (1 :: Int) Nothing (at 7) (at 8) (at 5))
+
     queue <- newTBQueueIO 1
     window <- newTVarIO emptyWindow
     let enqueue key = atomically $ tryEnqueuePublic 2 1 0 key window queue key
@@ -86,6 +87,21 @@ publicCommandTests = do
     original <- atomically $ tryReadTBQueue queue
     check "queue saturation spends the global budget and never replaces an accepted item" $
         decisions == [Queued, RateLimited, QueueFull, RateLimited] && original == Just 1
+
+    let delivery prepare submit = do
+            outcomes <- newIORef []
+            calls <- newIORef (0 :: Int)
+            let record () outcome = modifyIORef' outcomes (outcome :)
+                attempt () = modifyIORef' calls (+ 1) >> submit
+            result <- try (trackDelivery (pure ()) record (const prepare) attempt) :: IO (Either IOException ())
+            (,,) (isLeft result) <$> readIORef calls <*> readIORef outcomes
+    check "failed revalidation leaves an unsent reservation" . (== (True, 0, [Unsent]))
+        =<< delivery (fail "expired") (pure ())
+    check "lost acknowledgement has one uncertain submission and no retry" . (== (True, 1, [Uncertain]))
+        =<< delivery (pure ()) (fail "lost acknowledgement")
+    check "confirmed local submission is recorded once" . (== (False, 1, [Submitted]))
+        =<< delivery (pure ()) (pure ())
+
     -- A zero budget deterministically takes the timeout branch without
     -- sleeping or starting another admission attempt.
     gate <- newMVar True
