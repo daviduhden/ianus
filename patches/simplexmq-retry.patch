@@ -1,0 +1,67 @@
+# Copyright (c) 2026, David Uhden Collado <david@uhden.dev>
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License
+# as published by the Free Software Foundation, version 3.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+# See the GNU Affero General Public License for more details.
+#
+# You should have received a copy of the
+# GNU Affero General Public License along with this program.
+# If not, see <https://www.gnu.org/licenses/>.
+--- a/src/Simplex/Messaging/Agent/RetryInterval.hs
++++ b/src/Simplex/Messaging/Agent/RetryInterval.hs
+@@ -17,12 +17,13 @@
+   )
+ where
+ 
+-import Control.Concurrent (forkIO)
+ import Control.Concurrent.STM (retry)
+-import Control.Monad (void)
++import Control.Monad (when)
+ import Control.Monad.IO.Class (MonadIO, liftIO)
+ import Data.Int (Int64)
+-import Simplex.Messaging.Util (threadDelay', unlessM, whenM)
++import Simplex.Messaging.Util (threadDelay', unlessM)
++import System.Random (randomRIO)
++import qualified System.Timeout as Timeout
+ import UnliftIO.STM
+ 
+ data RetryInterval = RetryInterval
+@@ -74,7 +75,9 @@
+       where
+         loop = do
+           -- limit delay to max Int value (~36 minutes on for 32 bit architectures)
+-          d <- registerDelay $ fromIntegral $ min delay (fromIntegral (maxBound :: Int))
++          -- Spread concurrent relay resubscriptions without increasing the cap.
++          actualDelay <- liftIO $ randomRIO (max 1 (delay - delay `div` 4), max 1 delay)
++          d <- registerDelay $ fromIntegral $ min actualDelay (fromIntegral (maxBound :: Int))
+           (wasForeground, wasOnline) <- atomically $ (,) <$> isForeground <*> isOnline
+           reset <- atomically $ do
+             foreground <- isForeground
+@@ -94,14 +97,14 @@
+ withRetryLock2 :: forall m. MonadIO m => RetryInterval2 -> TMVar () -> (RI2State -> (RetryIntervalMode -> m ()) -> m ()) -> m ()
+ withRetryLock2 ri lock = withRetryWait2 wait ri
+   where
+-    wait delay = do
+-      waiting <- newTVarIO True
+-      _ <- liftIO . forkIO $ do
+-        threadDelay' delay
+-        atomically $ whenM (readTVar waiting) $ void $ tryPutTMVar lock ()
+-      atomically $ do
+-        takeTMVar lock
+-        writeTVar waiting False
++    -- Early wake-ups and worker cancellation must release the timer.
++    -- Chunk Int64 durations on platforms with a smaller timeout Int.
++    wait remaining
++      | remaining <= 0 = pure ()
++      | otherwise = do
++          let chunk = min remaining (fromIntegral (maxBound :: Int))
++          woke <- liftIO $ Timeout.timeout (fromIntegral chunk) (atomically $ takeTMVar lock)
++          when (woke == Nothing) $ wait (remaining - chunk)
+ 
+ withRetryWait2 :: forall m. Monad m => (Int64 -> m ()) -> RetryInterval2 -> (RI2State -> (RetryIntervalMode -> m ()) -> m ()) -> m ()
+ withRetryWait2 wait RetryInterval2 {riSlow, riFast} action =

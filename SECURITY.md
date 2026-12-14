@@ -29,7 +29,7 @@ daemon UID or root privileges can obtain private data and administer the gateway
 
 ## Server and proxy boundaries
 
-SimpleX Chat 7.1.7's newChatController accepts separate lists of SMP and XFTP
+The reviewed SimpleX Chat controller accepts separate lists of SMP and XFTP
 servers. Both must be nonempty. The upstream agent also processes server
 addresses supplied by peers and restored from its stores. Choosing one's own
 servers for queue creation alone is insufficient to restrict outbound traffic.
@@ -252,9 +252,19 @@ request expires, or authorization becomes uncertain. A participant can send a
 fresh command. An uncertain reply never triggers automatic delivery to another
 conversation.
 
-The controller and agent allocate bounded internal queues from the pinned
-`tbqSize` (default 1024). Their entries are events and may contain several
+The reviewed controller and agent allocate bounded internal queues from
+`tbqSize` (observed default 1024). Their entries are events and may contain several
 items. Ianus examines at most 32 items per new-item event. These limits
 bound queued entries, not the total bytes in upstream storage or transport
 buffers. A working egress policy and a quota on the entire state volume
 remain deployment requirements for strict network and disk isolation.
+
+## Upstream trust
+
+Each source preparation fetches the latest `master` commits of SimpleX Chat
+and SimpleXMQ independently. Retain `vendor/current/sources.lock` with the
+build. Review the selected code and native dependencies before deployment,
+including worker startup, queue bounds, public reply authorization, transport,
+credential handling and schema migrations. Earlier observations about these
+paths can become stale on the next preparation. See the
+[dependency checklist](docs/dependencies.md).

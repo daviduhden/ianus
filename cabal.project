@@ -12,10 +12,10 @@
 -- You should have received a copy of the
 -- GNU Affero General Public License along with this program.
 -- If not, see <https://www.gnu.org/licenses/>.
-packages: . vendor/simplex-chat vendor/simplexmq vendor/aeson vendor/text-iso8601
+packages: . vendor/current/simplex-chat vendor/current/simplexmq vendor/aeson vendor/text-iso8601
           vendor/direct-sqlcipher
 
--- Keep the dependency forks and index aligned with SimpleX Chat 7.1.7 and SimpleXMQ 7.2.0.0.
+-- Local master snapshots are mandatory. See vendor/current/sources.lock.
 index-state: 2023-12-11T23:46:17Z
 
 package cryptostore

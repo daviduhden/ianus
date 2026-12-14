@@ -23,8 +23,9 @@ type-checking, executing project or dependency code, running tests, starting
 services, or changing the host. A manual workflow is provided for future use.
 Do not commit, push, publish or send project source outside this checkout.
 
-Follow the pinned SimpleX Chat and SimpleXMQ sources in cabal.project and
-scripts/prepare-sources.sh. Treat the two database files as one identity.
+Resolve both SimpleX Chat and SimpleXMQ master branches independently on
+each source preparation. Review the exact pair in vendor/current/sources.lock
+and use that snapshot throughout the build. Keep both workflows manual. Treat the two database files as one identity.
 Do not substitute the terminal executable, WebSocket server or a parser for
 the typed controller. Keep upstream diagnostics and stored contact text out
 of logs. Keep destructive operations explicit and serialized. Test examples

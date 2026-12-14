@@ -99,8 +99,6 @@ networkConfig config chat =
     secured =
         N.defaultNetworkConfig
             { N.tcpConnectTimeout = N.NetworkTimeout timeout timeout
-            , -- Peer reply queues may use any relay selected by the peer.
-              N.allowedServerEndpoints = Nothing
             }
     retry =
         Retry.RetryInterval

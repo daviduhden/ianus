@@ -81,7 +81,6 @@ import Simplex.Chat.Library.Commands (mkValidName)
 import Simplex.Chat.Operators (presetServerAddress)
 import Simplex.Chat.Operators.Presets (allPresetServers, fluxXFTPServers)
 import Simplex.FileTransfer.Client.Presets (defaultXFTPServers)
-import Simplex.Messaging.Client (canonicalServerHost)
 import Simplex.Messaging.Crypto (KeyHash (..), sha3_256)
 import Simplex.Messaging.Encoding.String (strDecode, strEncode)
 import Simplex.Messaging.Protocol (
@@ -221,7 +220,7 @@ serverList creds strict s k defaultPort = do
     grouped <- foldM addServer [] xs
     maybe (Left $ "Configure at least one pinned server in servers." ++ k ++ ".") Right $ NE.nonEmpty grouped
   where
-    -- Chat 7.1.7 reports USETooManyHosts above two SMP hosts.
+    -- Chat reports USETooManyHosts above two SMP hosts.
     hostLimit = if k == "smp" then 2 else 8
     endpoint srv = (keyHash srv, if null (port srv) then defaultPort else port srv)
     -- Preserve the operator's host order in the single upstream server value.
@@ -310,6 +309,14 @@ matchesInvitationHosts policy hosts = case policy of
 invitationServerAllowed :: Config -> SMPServer -> Bool
 invitationServerAllowed cfg srv@ProtocolServer{host} =
     matchesInvitationHosts (cfgInvitationHosts cfg) host && configuredSmpServer cfg srv
+
+-- Normalize ASCII DNS letters for comparison only. Keep the original
+-- spelling in transport requests and issued URIs.
+canonicalServerHost :: TransportHost -> TransportHost
+canonicalServerHost (THDomainName dns) = THDomainName $ map lower dns
+  where
+    lower c = if isAsciiUpper c then toLower c else c
+canonicalServerHost other = other
 
 configuredSmpServer :: Config -> SMPServer -> Bool
 configuredSmpServer cfg ProtocolServer{host = advertised, port = advertisedPort, keyHash = pin} =

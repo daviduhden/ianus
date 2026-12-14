@@ -17,24 +17,58 @@ If not, see <https://www.gnu.org/licenses/>.
 
 # Dependency and API audit
 
+## Source selection for a new build
+
+Every `scripts/prepare-sources.sh` run resolves `refs/heads/master` with
+Git independently for [SimpleX Chat](https://github.com/simplex-chat/simplex-chat)
+and [SimpleXMQ](https://github.com/simplex-chat/simplexmq). The two tips
+may describe incompatible work. Neither a release tag nor the MQ revision
+in Chat's own Cabal project selects the Ianus MQ checkout.
+
+Review `vendor/current/sources.lock` after a successful preparation. Each row
+records a digest or Git object ID and a source name. Compare it with the
+last qualified build and review changes to both upstream manifests, the MQ
+native gitlinks, patches, controller constructors, lock ownership, migrations,
+SQL columns, relay selection and subscriber behavior. Git object IDs identify
+content. They cannot establish upstream trust, patch semantics or ABI
+compatibility. SHA-256 digests check the fixed Aeson, text-iso8601 and
+direct-sqlcipher archives. The record includes local patch hashes.
+
+Cabal reads `vendor/current/simplex-chat` and `vendor/current/simplexmq`.
+The helper switches `vendor/current` to a completed snapshot directory named
+from the SHA-256 digest of its source record. Earlier snapshots remain
+available. Use separate checkouts for concurrent builds. Preserve local
+modifications outside generated trees and monitor disk use before preparing
+again. Review the resolved plan to confirm both local packages are selected.
+Record the Ianus revision with the [build inventory](build-record.md).
+If preparation fails, stop
+the build. An older local package tree may still be present. Resolve the
+failure before building again. Even a cleanly applied patch needs review
+against the selected sources.
+
+## Historical reference for the initial review
+
+The following table describes an earlier static inspection. Use the build's
+recorded revisions for current API, advisory and licensing checks.
+
 | Component | Source examined | Use |
 |---|---|---|
 | SimpleX Chat 7.1.7 | tag v7.1.7, commit 8a2524bc8fd621ac9ee3912b566a596ecadb1470 | Controller, typed commands, profile, address, subscriptions, migrations |
-| SimpleXMQ 7.2.0.0 | 58b9ad474a6c49d2a7537d5bc4373567363feafe with patches/simplexmq-server-policy.patch | Agent, encryption, retry engine, SMP/XFTP transports, store handles |
+| SimpleXMQ 7.2.0.0 | 58b9ad474a6c49d2a7537d5bc4373567363feafe with the former combined MQ patch | Agent, encryption, retry engine, SMP/XFTP transports, store handles |
 | hs-socks | a30cc7a79a08d8108316094f8f2f82a0c5e1ac51 | Upstream SOCKS path |
 | direct-sqlcipher / sqlcipher-simple | 2330df3dc8c4b660674d3c02d76bb86f66c2abee / 6bf2796de625dca678c70e98560010c6ec7ed635 | Encrypted SQLite with OpenSSL; schema-specific read-only request census |
 | blst / libbbs | db3defd0d501cc2bb1cdd59cb955d1a421821441 / 5a51a4307e7983d76165e654f34507def5ed409f | Required C/assembly in MQ's library, even with server build disabled |
 | aeson / text-iso8601 | SimpleX fork 2.2.1.0 at aab7b5a14d6c5ea64c64dcaee418de1bb00dcc2b with numeric bounds backport, text-iso8601 0.1.1.2 | JSON decoding in the controller and agent, date parsing and CLI JSON output |
 | toml-parser / qrcode-core | 1.3.x / 0.9.9 series | Strict schema decoder and offline QR generation |
 
-Chat release v7.1.7 still declares Cabal package version 7.1.6.0 and
-pins MQ 7.1.1.1 upstream. Ianus selects MQ 7.2.0.0 explicitly. Its
-project supplies the wide-word fork and the sqlcipher-simple revision
+Chat release v7.1.7 declared Cabal package version 7.1.6.0 and
+pinned MQ 7.1.1.1 upstream. Ianus then selected MQ 7.2.0.0. Its
+project supplied the wide-word fork and the sqlcipher-simple revision
 listed above. MQ also builds bitcoin-core/secp256k1 from gitlink
 `6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d` under its MIT license.
-The Chat and MQ patches apply to these source archives. Compilation,
-native linkage, database compatibility and link exchange need validation
-with this combination.
+The revisions above have no role in selecting current Chat or MQ sources.
+
+## Controller review checklist
 
 The client_library flags omit the terminal/bot executables and server-only
 modules. Ianus uses execChatCommand' in the official controller's ReaderT.
@@ -47,14 +81,13 @@ The agent protocol alone lacks the chat identity, address and request model.
 
 Trace profile and controller creation in Simplex.Chat and Library.Commands;
 trace incoming requests in Library.Subscriber and Store; trace reconnect and
-transport selection in the pinned MQ Agent.Client, Messaging.Client,
+transport selection in the prepared MQ Agent.Client, Messaging.Client,
 FileTransfer.Client and Transport.Client. Address commands are APICreateMyAddress,
 APIShowMyAddress, APIDeleteMyAddress and APISetAddressSettings. Each call
 specifies the gateway user ID. They operate on user contact links distinct
-from one-time invitations and server URIs. Files under docs are supplementary;
-the Cabal manifests, source preparation script and source code define pins.
-The index state and fork list come from the upstream Chat project. A solver has
-not verified the full native or Haskell dependency closure.
+from one-time invitations and server URIs. Compare Ianus's index state and
+fork list with both upstream projects at the recorded commits. A solver run
+and native build are required for every proposed deployment.
 
 ## Native components and reproducibility
 
@@ -76,13 +109,12 @@ libspng at fb768002d4288590083a476af628e51c3f1d47cd and miniz at
 77d0dce8627735138c51770d1799a1ef48f2117d. The resize binding includes stb
 at 1ee679ca2ef753a528db5ba6801e1067b40481b8. Preserve these gitlinks with
 their parent revisions. Cabal 3.10.3.0's git backend synchronizes and fetches
-submodules recursively. The MQ archive requires explicit preparation because
-source archives omit submodule contents. The preparation script also
-verifies the Chat archive at its pinned revision and applies the client
-warning fixes before Cabal reads the local package. Chat's Android
-submodule is outside the Haskell client build.
+submodules recursively. The source helper prepares the native dependencies
+from the MQ commit and applies local patches before Cabal reads the packages.
+Check for new or moved submodules at each update. Chat's Android submodule
+was outside the reviewed Haskell client build.
 
-For x86-64 ELF, the pinned blst assembly includes multiple GNU-stack
+For x86-64 ELF, the reviewed blst assembly included multiple GNU-stack
 section declarations in one translation unit. Source preparation keeps
 their empty flags and lets the assembler infer the section type. This
 change concerns object metadata only.
@@ -91,12 +123,13 @@ and [Cabal git driver](https://github.com/haskell/cabal/blob/cabal-install-v3.10
 
 For the first authorized build, retain the compiler and Cabal versions, OS and
 architecture, compiler toolchain and native package versions, verified source
-archive digests, applied patch digest and dist-newstyle/cache/plan.json.
+archive digests, `sources.lock`, applied patch digests and dist-newstyle/cache/plan.json.
 Resolve and freeze the plan on each target before comparing it with the other
-architecture. Repeat offline from a populated local package cache in a clean
-checkout. Keep the two resulting binaries and hashes with their build records.
-The pins alone establish neither a complete dependency lock nor byte-for-byte
-reproducibility.
+architecture. Compare like-for-like rebuilds using a preserved copy of the
+prepared input trees and a populated local package cache in an isolated lab.
+Re-running preparation samples moving branches. Keep both resulting binaries
+and hashes with their build records. The source record covers only part of
+the dependency graph. Verify byte-level reproducibility separately.
 
 ## Security advisory review
 
@@ -127,7 +160,7 @@ from its own directory. The old text-iso8601 subdirectory inside the Aeson
 repository is not a project package. Preserve the BSD license notices in the
 dependency archives. [text-iso8601 release history](https://hackage-content.haskell.org/package/text-iso8601-0.1.1.2/src/changelog.md).
 
-The SOCKS proxy and allowlist do not mitigate a defect in a reachable native
+The SOCKS proxy and relay selection checks do not mitigate a defect in a reachable native
 decoder or TLS library. Revisit upstream advisories and release notes before
 each deployment. The upstream policy describes delayed public disclosure of
 some security fixes. [SimpleX security policy](https://github.com/simplex-chat/simplex-chat/security).
@@ -144,7 +177,7 @@ Other BSD systems have no maintained supervisor integration or build result.
 
 ## Retry implementation
 
-The MQ patch adds bounded jitter to the pinned agent's SMP resubscription
+`patches/simplexmq-retry.patch` adds bounded jitter to the agent's SMP resubscription
 timer. Each wait uses 75 to 100 percent of the current interval. The
 geometric progression remains capped by the configured maximum. A foreground
 transition or a network-online event may still wake the worker early. The
@@ -165,41 +198,43 @@ service. A binary release also needs an inventory of resolved native and
 Haskell dependencies and their notices. No binary distribution is part of
 this initial delivery.
 
-Sources: [Chat at the pin](https://github.com/simplex-chat/simplex-chat/tree/8a2524bc8fd621ac9ee3912b566a596ecadb1470),
-[MQ at the pin](https://github.com/simplex-chat/simplexmq/tree/58b9ad474a6c49d2a7537d5bc4373567363feafe),
+Historical sources include [Chat](https://github.com/simplex-chat/simplex-chat/tree/8a2524bc8fd621ac9ee3912b566a596ecadb1470),
+[MQ](https://github.com/simplex-chat/simplexmq/tree/58b9ad474a6c49d2a7537d5bc4373567363feafe),
 [upstream dependency list](https://github.com/simplex-chat/simplex-chat/blob/8a2524bc8fd621ac9ee3912b566a596ecadb1470/cabal.project),
 [MQ license](https://github.com/simplex-chat/simplexmq/blob/58b9ad474a6c49d2a7537d5bc4373567363feafe/LICENSE).
 
-The queue audit uses the already pinned MQ agent's local
-`getConnectionServers` API. DNS endpoint comparison now uses the same
-ASCII case folding in the chat-side policy and the patched agent. Move any
-previously prepared Chat and MQ directories aside before preparing the new
-versions. Preserve local modifications for review.
+## Relay selection and URI encoding
+
+The queue audit uses the MQ agent's local `getConnectionServers` API.
+Ianus compares DNS aliases using ASCII case folding. The local listener
+checks apply to the queues backing issued links. A peer can choose a
+different reply server. Independent host and proxy controls govern egress.
 
 
-A numeric IPv6 address may occupy the last position in a multi-host server
-URI. The pinned encoder previously appended the service port to its plain
+`patches/simplexmq-ipv6.patch` covers the authority encoder independently
+of retry behavior. A numeric IPv6 address may occupy the last position in a multi-host server
+URI. The historical encoder appended the service port to its plain
 IPv6 spelling, so parsing a generated URI could change the address or lose
 the port. The authority encoder brackets that final literal whenever a port
 is present, including in the legacy single-host encoder. Existing clearnet
 and onion names and TLS or SOCKS destination bytes retain their spelling.
 ConfigSpec exercises the patched public and authenticated-server encoders.
-The static review verified the five MQ patches in preparation order against
-the SHA-256-checked 7.2.0.0 source archive. Test real IPv6 link exchange with
+Recheck every MQ patch in preparation order at each commit.
+Test real IPv6 link exchange with
 the operator's private relay before deploying the change.
 
 ### Group command authorization
 
 The small Chat command guard in `patches/simplex-chat-group-command-guard.patch`
-exposes a checked entry point for main-group text submission and deletion of
-the bot's own group link. The official command interpreter invokes the local
-check after acquiring the group lock. Other command shapes are rejected by
-that entry point. Keep the existing interpreter behavior for ordinary callers.
+exposes checked entry points for direct and main-group text submission,
+group link creation and revocation, and pending group rejection. The official
+interpreter invokes the local check inside the contact or group lock.
+Keep checks read-only under those locks and reject unrelated command shapes. Keep the existing interpreter behavior for ordinary callers.
 Review lock acquisition in the subscriber, APIGroupInfo and APIGetGroupLink
-before updating the pinned Chat revision. A permission change that has not
+for every new Chat revision. A permission change that has not
 yet reached the local subscriber remains outside this guarantee.
 
-The opt-in `simplex-chat-quiet-group-rejection.patch` reuses the pinned
+The opt-in `simplex-chat-quiet-group-rejection.patch` reuses the
 subscriber's discard operation for group-link refusals. Without this option,
 a rejected request from a recent client can create a persistent member and
 queue a rejection reply even after Ianus has exhausted its admission budget.

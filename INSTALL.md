@@ -22,38 +22,41 @@ deployment. The initial local delivery does not install any service.
 
 ## Build prerequisites
 
-Use GHC 9.6.3 and Cabal 3.10.x on Linux amd64 or arm64. The pinned SimpleX
-libraries constrain template-haskell to 2.20 and bytestring to 0.11 on this
-compiler series. A newer system GHC is not interchangeable. On Debian 13
+Use GHC 9.6.3 and cabal-install 3.10.3.0 as the initial toolchain on Linux
+amd64 or arm64. Check each new upstream manifest against this compiler's
+template-haskell and bytestring versions. On Debian 13
 and Kicksecure use development tools including gcc, g++, make, git, curl,
 pkg-config, libgmp-dev, libffi-dev, libnuma-dev, libssl-dev and zlib1g-dev.
-Source fetching also requires tar, sha256sum and trusted HTTPS CA roots.
+Source preparation also requires GNU coreutils, sed, diffutils, tar and
+trusted HTTPS CA roots.
 Allow sufficient disk for a native GHC build; build with -j1 on low-memory
 machines. Actual dependencies, linker behavior and platform support await
 a native build.
 
 From the repository root, after authorization:
 
+    set -e
     scripts/prepare-sources.sh
+    cat vendor/current/sources.lock
     cabal update
     cabal build exe:ianus --with-compiler=ghc-9.6.3
     cabal test ianus-unit --with-compiler=ghc-9.6.3
     cabal list-bin exe:ianus --with-compiler=ghc-9.6.3
 
-Run source preparation in a trusted checkout. It checks SHA-256 digests for
-the Chat and MQ archives, all three MQ native submodules, the SimpleX Aeson fork and the
-text-iso8601 release, and the direct-sqlcipher fork. It applies the Chat, MQ and Aeson patches before
-publishing each completed tree. GNU diffutils is required
-to compare existing directories.
+Use a trusted checkout and prepare sources **before every new build**.
+The helper uses Git to resolve the current `master` of both SimpleX Chat and
+SimpleXMQ independently. It prepares the two exact commits, their required
+native sources and local patches. Cabal reads `vendor/current/simplex-chat`
+and `vendor/current/simplexmq`. Direct Cabal commands reuse the prepared
+snapshot. A running daemon never fetches code.
 
-Sites with an existing vendor/simplexmq can repeat the preparation command.
-Each existing destination must match the freshly prepared files and symlink
-targets. If it differs, the helper stops and preserves the existing tree for
-inspection. An interrupted or concurrent preparation can be retried. After a
-forced termination, confirm the owner of any vendor/.prepare.* directory and
-that its preparation has stopped before removal. Cabal uses the prepared local
-packages and the pinned forks in cabal.project. Inspect each new dependency
-revision. Keep build directories away from the daemon account.
+Inspect and retain `vendor/current/sources.lock` with the build plan. It
+records the revisions selected for that preparation. Each later invocation
+resolves both branches again. Upstream changes can break a patch, package
+constraint, schema assumption or runtime behavior. Stop on failure, review
+the [dependency checklist](docs/dependencies.md) and repeat preparation
+after resolving incompatibilities. Avoid concurrent preparation and builds
+in the same checkout. Keep build directories away from the daemon account.
 
 Use local filesystems for state and runtime directories. Ianus takes an
 exclusive nonblocking flock on each open directory and retains the POSIX

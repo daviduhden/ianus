@@ -302,14 +302,13 @@ run = do
     closedProxy valid
     let policy = C.netCfg $ C.presetServers $ networkConfig cfg defaultChatConfig
         ProtoServerWithAuth srv _ = NE.head $ cfgSmp cfg
-        checkSmp = N.serverAllowed policy srv
-    check "configured host and port permitted" (checkSmp "5223")
-    let upperDns = srv{host = NE.singleton $ THDomainName "SMP.EXAMPLE.ORG"}
-    check "DNS letter case is equivalent for admission and actual transport" $
-        configuredSmpServer cfg upperDns && N.serverAllowed policy upperDns "5223"
-    let peer = srv{host = NE.singleton $ THDomainName "peer.invalid", keyHash = KeyHash "peer"}
-    check "peer-selected relay permits transport but cannot back an issued link" $
-        N.serverAllowed policy peer "5555" && not (invitationServerAllowed cfg peer)
+        upperDns = srv{host = NE.singleton $ THDomainName "SMP.EXAMPLE.ORG"}
+        peer = srv{host = NE.singleton $ THDomainName "peer.invalid", keyHash = KeyHash "peer"}
+    check "DNS letter case is equivalent for admission" $ configuredSmpServer cfg upperDns
+    check "peer host selection is independent of permission to issue a link" $
+        case N.chooseTransportHost policy (host peer) of
+            Right (THDomainName "peer.invalid") -> not (invitationServerAllowed cfg peer)
+            _ -> False
   where
     invalid = either (const True) (const False) . parseConfig
     check label ok = unless ok $ fail label
