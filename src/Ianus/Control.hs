@@ -20,12 +20,14 @@ module Ianus.Control (
     withListener,
     serve,
     request,
+    authorizedRequest,
     parseCommand,
     parseContactId,
     notifyReady,
 ) where
 
 import Control.Concurrent (threadDelay)
+import Control.Concurrent.Async (concurrently)
 import Control.Exception (Exception, Handler (..), IOException, bracket, bracketOnError, catches, finally, onException, throwIO)
 import Control.Monad (unless, void, when)
 import qualified Data.ByteString as B
@@ -147,29 +149,62 @@ receiveCommand sock = do
     when (mutating cmd && not negotiated) $ reject "This operation requires a current Ianus CLI."
     pure cmd
 
-request :: FilePath -> Command -> IO T.Text
-request dir cmd = bracket (socket AF_UNIX Stream defaultProtocol) close $ \sock -> do
+requestFrame :: Command -> IO B.ByteString
+requestFrame cmd = do
     let frame = encodeRequest cmd
     when (B.length frame > requestLimit) $ reject "Request exceeds the local control limit."
+    pure frame
+
+negotiate :: Socket -> Command -> IO ()
+negotiate sock cmd = when (mutating cmd) $ do
+    ready <- timeout 5000000 (NS.sendAll sock mutationHello >> NS.recv sock 1)
+    unless (ready == Just mutationReady) $
+        reject "Daemon busy or incompatible. The operation was not submitted."
+
+-- This one-shot Unix channel shares the CLI framing and readiness checks.
+-- It never connects to the privileged listener or spends its local budget.
+-- Only the caller retains the authorization context. Revalidate it after
+-- both transport workers have finished and before serialized dispatch.
+authorizedRequest :: Command -> IO () -> (Command -> IO T.Text) -> IO T.Text
+authorizedRequest expected authorize handle = do
+    frame <- requestFrame expected
+    uid <- getEffectiveUserID
+    let release (client, server) = close client `finally` close server
+    cmd <- bracket (socketPair AF_UNIX Stream defaultProtocol) release $ \(client, server) -> do
+        requirePeer [uid] client
+        requirePeer [uid] server
+        let submit = negotiate client expected >> NS.sendAll client frame >> shutdown client ShutdownSend
+            receive = do
+                decoded <- receiveCommand server
+                unless (decoded == expected) $ reject "Invalid control request."
+                pure decoded
+        snd <$> timely 5000000 (concurrently submit receive)
+    authorize
+    handle cmd
+
+request :: FilePath -> Command -> IO T.Text
+request dir cmd = bracket (socket AF_UNIX Stream defaultProtocol) close $ \sock -> do
+    frame <- requestFrame cmd
     checkUnixPath (dir </> "control.sock")
     checkControlSocket dir
     owner <- fileOwner <$> getSymbolicLinkStatus dir
     timely 5000000 $ connect sock (SockAddrUnix $ dir </> "control.sock")
     requirePeer [owner] sock
-    when (mutating cmd) $ do
-        ready <- timeout 5000000 (NS.sendAll sock mutationHello >> NS.recv sock 1)
-        unless (ready == Just mutationReady) $
-            reject "Daemon busy or incompatible. The operation was not submitted."
+    negotiate sock cmd
     -- Once a write has been attempted, EOF can deliver a complete command
     -- even when the caller fails to receive its acknowledgement.
     let exchange = do
             timely 5000000 $ NS.sendAll sock frame >> shutdown sock ShutdownSend
             readReply sock
-        unconfirmed diagnostic =
-            exchange
-                `catches` [ Handler $ \(_ :: IOException) -> reject diagnostic
-                          , Handler $ \(_ :: AdminError) -> reject diagnostic
-                          ]
+        unconfirmed diagnostic = do
+            response <-
+                exchange
+                    `catches` [ Handler $ \(_ :: IOException) -> reject diagnostic
+                              , Handler $ \(_ :: AdminError) -> reject diagnostic
+                              ]
+            case response of
+                Left reason | C.pack reason == redactedFailure -> reject diagnostic
+                _ -> pure response
         inspectAddress = "Address change unconfirmed. Check service status and run 'ianus address' before retrying."
     result <- case cmd of
         CreateInvitation -> unconfirmed "Invitation creation unconfirmed. Inspect 'ianus invitation list' before retrying."
@@ -197,16 +232,42 @@ readReply sock = do
         Just (45, reason) -> pure (Left $ C.unpack $ publicReason reason)
         _ -> reject "Invalid response from the local service."
 
--- Sanitize at both ends: raw local clients also receive only fixed messages.
+-- Only exact safe diagnostics may cross the socket. An unknown failure
+-- after a mutation was sent is ambiguous, including a partial error frame.
+data ControlFailure = Unconfirmed | Refused | RateLimited | RecoveryRequired | Redacted
+
+redactedFailure :: B.ByteString
+redactedFailure = "The local service could not complete the request."
+
 publicReason :: B.ByteString -> B.ByteString
-publicReason reason
-    | reason `elem` publicReasons = reason
-    | otherwise = "The local service could not complete the request."
+publicReason reason = case classify reason of
+    Redacted -> redactedFailure
+    _ -> reason
   where
+    classify msg
+        | msg `elem` uncertain = Unconfirmed
+        | msg `elem` ["Local control rate limit reached.", "Admission rate limit reached. Try later."] = RateLimited
+        | msg == "Link registry writes suspended. Check storage and restart." = RecoveryRequired
+        | msg `elem` publicReasons = Refused
+        | otherwise = Redacted
+    uncertain =
+        [ "Invitation creation unconfirmed. Inspect pending invitations before retrying."
+        , "Invitation revocation unconfirmed. Inspect pending invitations before retrying."
+        , "Message submission unconfirmed. Do not retry automatically."
+        , "Profile update unconfirmed. Inspect the active profile before retrying."
+        , "Contact acceptance unconfirmed. Inspect contacts and pending requests."
+        , "Contact rejection unconfirmed. Inspect pending requests."
+        , "Group rejection unconfirmed. Inspect group status before retrying."
+        , "Group link revocation unconfirmed. Inspect group status before retrying."
+        ]
     publicReasons =
-        [ "Local control rate limit reached."
-        , "Local control request timed out."
+        [ "Local control request timed out."
         , "Invalid control request."
+        , "Remote administration is disabled."
+        , "Invalid operator permissions."
+        , "Operator not found."
+        , "Operator limit reached."
+        , "A single active direct connection is required."
         , "This operation requires a current Ianus CLI."
         , "The permanent address is revoked."
         , "Active direct contact not found."
@@ -216,12 +277,10 @@ publicReason reason
         , "The configured group invitation is unavailable or violates relay policy."
         , "Permanent address relay is outside the configured SMP policy."
         , "The outstanding invitation limit has been reached."
-        , "Link registry writes suspended. Check storage and restart."
         , "Outstanding invitation not found."
         , "The invitation queues do not meet the configured relay policy."
         , "Pending request not found."
         , "The contact limit has been reached."
-        , "Admission rate limit reached. Try later."
         , "Address is revoked or unavailable."
         , "Invalid message. Use up to 4096 UTF-8 bytes of plain text."
         , "Invalid profile.display_name."

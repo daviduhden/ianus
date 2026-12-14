@@ -310,6 +310,18 @@ localTests = bracket (mkdtemp "/tmp/ianus-local-") removeDirectoryRecursive $ \d
                     -- The limiter must answer before reading even one byte.
                     limited <- timeout 2000000 (NS.recv client 1)
                     assert "exhausted control quota rejects before parsing" (limited == Just "-")
+        let warning = "Message submission unconfirmed. Do not retry automatically."
+        withListener dir $ \sock ->
+            withAsync (serve 30 (pure False) sock $ \cmd -> throwIO $ AdminError $ if cmd == message then warning else "sensitive stored text") $ \worker -> do
+                link worker
+                outcome <- try (request dir message)
+                case outcome of
+                    Left (AdminError why) -> assert "complete negative reply retains uncertainty" (why == warning)
+                    Right _ -> fail "Unconfirmed send reported success."
+                hidden <- try (request dir Regenerate)
+                case hidden of
+                    Left (AdminError why) -> assert "unknown mutation diagnostics remain private and uncertain" ("Address change unconfirmed." `T.isPrefixOf` T.pack why)
+                    Right _ -> fail "Unknown mutation error reported success."
         unexpectedMutation <- newIORef False
         withListener dir $ \sock ->
             withAsync
