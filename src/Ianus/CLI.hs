@@ -19,7 +19,7 @@ module Ianus.CLI (main, jsonResult, qrRows) where
 
 import qualified Codec.QRCode as QR
 import Control.Exception (catch, throwIO)
-import Control.Monad (unless, void)
+import Control.Monad (unless, void, when)
 import Data.Aeson (Value, encode, object, toJSON, (.=))
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Lazy.Char8 as L
@@ -29,13 +29,15 @@ import qualified Data.Text as T
 import qualified Data.Text.Encoding as TE
 import qualified Data.Text.IO as T
 import Data.Version (showVersion)
-import Ianus.Config (Config, cfgStorageDirectory, loadConfig)
+import Ianus.Config (Config, cfgEncryptLinks, cfgEncrypted, cfgStorageDirectory, loadConfig)
 import qualified Ianus.Control as Control
 import Ianus.Daemon
+import Ianus.LinkRegistry (linkCredential)
 import Ianus.Logging (diagnosticFor)
 import Ianus.Profile (desiredProfile)
 import Ianus.Protocol (ProfileField (..))
-import Ianus.Security (checkStateLocation, readTrustedInput, reject)
+import Ianus.Security (checkPrivateDirectory, checkStateLocation, credential, readTrustedInput, reject)
+import Ianus.Storage (requireEncryptionBackend)
 import Paths_ianus (version)
 import System.Environment (getArgs)
 import System.Exit (exitFailure)
@@ -82,10 +84,18 @@ options json config runtime args = do
         ["help"] -> putStr help
         ["--help"] -> putStr help
         ["version"] -> putStrLn $ "ianus " ++ showVersion version
-        ["config", "check"] -> withConfig $ \conf -> do
+        "config" : "check" : flags | null flags || flags == ["--deployment"] -> withConfig $ \conf -> do
             checkStateLocation runtime (cfgStorageDirectory conf)
             void $ desiredProfile conf
-            putStrLn "Configuration valid."
+            if null flags
+                then putStrLn "Configuration valid."
+                else do
+                    checkPrivateDirectory runtime
+                    checkPrivateDirectory (cfgStorageDirectory conf)
+                    key <- credential (cfgEncrypted conf)
+                    void $ linkCredential (cfgEncryptLinks conf) key
+                    when (cfgEncrypted conf) requireEncryptionBackend
+                    putStrLn "Configuration, directories and credential prerequisites valid."
         ["config", "generate"] -> B.putStr $(embedFile "config/ianus.toml")
         ["init"] -> withConfig $ \conf -> initialize conf runtime
         ["run"] -> withConfig $ \conf -> runDaemonWithConfig conf runtime (readConfig config)
@@ -284,6 +294,7 @@ help =
         , "  profile set-biography --file PATH --yes"
         , "  profile remove-{full-name,description,biography,image} --yes"
         , "  contacts remove ID --yes           Remove a contact"
-        , "  config check | config generate     Validate configuration or print the template"
+        , "  config check [--deployment]        Validate configuration or service prerequisites"
+        , "  config generate                    Print the configuration template"
         , "  version | help"
         ]

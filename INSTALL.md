@@ -147,6 +147,20 @@ Global options precede the command:
 
     ianus --config /etc/ianus/ianus.toml --runtime-dir /var/run/ianus run
 
+For an additional service-context check, use `ianus config check --deployment`
+under the service UID **after** both private directories and the credential
+mount exist. For a systemd deployment this can be an optional site drop-in
+with the following lines.
+
+    [Service]
+    ExecStartPre=/usr/local/bin/ianus config check --deployment
+
+Use the same global options as the main process for custom paths. This
+check requires existing readable, writable and searchable private directories.
+With encryption enabled it checks the key format and SQLCipher provider
+in memory. It does not open the identity stores. Verify the actual key
+against disposable restored copies and check relay reachability separately.
+
 ## Maintenance
 
 Stop Ianus cleanly before backing up or restoring the **whole** state directory,
