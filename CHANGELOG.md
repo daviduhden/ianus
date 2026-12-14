@@ -19,14 +19,43 @@ If not, see <https://www.gnu.org/licenses/>.
 
 ## 0.1.0.0 (unreleased)
 
-Updated to SimpleX Chat release 7.1.7 and SimpleXMQ 7.2.0.0, including
-the MQ revisions of sqlcipher-simple, wide-word and libsecp256k1.
+Source preparation now resolves the current master commits of SimpleX
+Chat and SimpleXMQ independently. It records both revisions, the native
+MQ gitlinks, fixed archive digests and patch hashes in
+`vendor/current/sources.lock`. Each new preparation can change the selected
+code and require validation or compatibility fixes.
+
+Relay policy distinguishes locally issued invitation listeners from
+peer-selected transport. Check host and proxy egress rules independently.
+The manual deployment checklist covers staged packaging, Linux amd64 and
+arm64, and OpenBSD verification.
 
 Public chat commands now support scoped group link replies and one-time
 private invitations with per-conversation and global rate limits. The
 protected CLI reports registry usage and limits, and can revoke the bot's
-own group link. The plaintext, size-limited SQLite archive contains URI
+own group link. The size-limited SQLite archive contains URI
 values only. New command and crash-recovery fixtures await execution.
+
+The CLI adds private health counters, service-context configuration checks
+and more precise uncertain outcomes. Pending invitation notes are local
+to a process. Group rejection checks membership inside the controller
+lock. Revocation checks the local listener separately from issuance.
+Automatic contact decisions have a supervised timeout. Manual tools
+cover build inventories, staged installation and offline snapshot checks.
+New registries support opt-in SQLCipher with a separate links-key.
+Existing registries keep their original format. A standalone admission
+probe reports synthetic query plans and latency percentiles.
+
+The bot adds contextual help, Spanish and English replies, personal
+invitation references, text QR output, scoped group commands, optional
+session operators, confirmation codes, private activity digests and
+aggregate auditing. Remote administration and group delegation default
+to disabled. These changes await runtime verification.
+
+### Earlier development milestones
+
+An earlier snapshot selected SimpleX Chat release 7.1.7 and SimpleXMQ
+7.2.0.0, including MQ revisions of sqlcipher-simple, wide-word and libsecp256k1.
 
 Initial local source delivery of the SimpleX contact gateway, Unix administration
 interface, pinned client integration, and deployment policies. Dynamic validation

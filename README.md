@@ -23,7 +23,10 @@ or owner, it maintains a reusable invitation link using the configured SMP
 relay. Group mode requires one pinned SMP relay and one pinned XFTP server.
 It uses the Haskell chat controller and messaging agent in the same process.
 The initial source has been reviewed statically. It has no published release
-or production verification.
+or production verification. Each source preparation resolves the latest
+`master` commits of both SimpleX Chat and SimpleXMQ. Record
+`vendor/current/sources.lock` with the build. A later preparation can
+select incompatible changes even when Ianus itself is unchanged.
 
 ## Operate
 
@@ -37,35 +40,47 @@ In direct mode, the first `ianus run` initializes both stores and creates the ad
 An optional `ianus init` does the same setup and exits. Run init as the
 service user, with the same credentials and with the service stopped.
 
+Run these examples as the service user in a private directory. Substitute
+the group ID from the listing. The shell sets permissions on redirected
+files and refuses to overwrite an existing regular file.
+
     ianus status
+    ianus --json health
     ianus storage status
     ianus limits status
     ianus address
     ianus group invitations
     ianus group list
     ianus group status 42
-    ianus group link 42 --qr > group-invitation.pbm
+    (umask 077; set -C; ianus group link 42 --qr > group-invitation.pbm)
+
+Send `!help` to Ianus for contextual commands. Use `!language es` for
+Spanish replies, `!address` for the permanent address and `!invite list`
+for your pending invitations. Run `ianus help chat` for the operator catalog.
+See [chat commands and permissions](docs/bot-config.md).
 
 Anyone admitted as a contact can send `!invite` in a direct SimpleX chat.
 Ianus replies in that conversation with a separate, single-use invitation to
 contact the bot. In a managed group, an active member can send `/link`
 as a text message to request the group's reusable invitation there. The group
-description can be empty. The Unix socket
-remains the operator interface for changing settings and revoking links.
+description can be empty. Remote administration is disabled by default.
+Operators are granted locally for the running process only.
 
 Ianus records the reusable contact address and generated links in a private
 SQLite database at `/var/lib/ianus/links.sqlite3` by default. See the
-[registry settings](docs/administration.md#link-registry) for limits and backup.
+[registry settings](docs/administration.md#link-registry) for optional SQLCipher encryption,
+limits and backup. Choose encryption before creating the registry.
 
-Direct-contact operations:
+For a separate direct-contact identity, set `group.enabled = false` before
+first start. Only direct mode allows `invitation create` through the CLI.
+Run each command deliberately. Inspect pending invitations before retrying
+if creation or export fails.
 
     ianus address
-    ianus address --qr > ianus-address.pbm
+    (umask 077; set -C; ianus address --qr > ianus-address.pbm)
     ianus invitation create
     ianus contacts list
-    ianus contacts remove 42 --yes
-    ianus address revoke --yes
-    ianus address regenerate --yes
+    ianus invitation list
 
 Run administrative commands as the service account, for example with `sudo -u ianus ianus status`.
 Only publish the address deliberately. Revocation prevents new connections via
@@ -84,8 +99,8 @@ Removing a connection cannot prevent a person from reapplying with a new identit
 For profile customization, manual admissions, per-contact messages and JSON automation, see the [administration guide](docs/administration.md) and [profile field reference](docs/profile.md).
 
 For a one-time invitation reachable through both clearnet and Tor, configure
-`network.invitation_hosts = "dual"` and supply both aliases in each SMP
-relay URI. The [invitation guide](docs/administration.md#one-time-invitations-and-relay-addresses)
+`network.invitation_hosts = "dual"` and supply both aliases for the same SMP
+relay. The [invitation guide](docs/administration.md#one-time-invitations-and-relay-addresses)
 also covers clearnet-only and onion-only servers.
 
 ## Architecture
@@ -94,26 +109,32 @@ also covers clearnet-only and onion-only servers.
 |---|---|
 | src/Ianus/Config.hs, Network.hs | Strict TOML, typed server URIs, transport policy, retry settings |
 | src/Ianus/Simplex.hs, Simplex/Command.hs | Own both stores and the in-process controller, start and stop workers |
-| src/Ianus/Group.hs, GroupQueues.hs | Effective group state, local link issuance, checks of the local member and link queues |
+| src/Ianus/Group.hs, GroupQueues.hs | Membership, local link issuance, route inventory and checks of invitation listeners |
+| src/Ianus/LinkRegistry.hs | URI deduplication, persistence and page budget |
 | src/Ianus/Profile.hs, Contact.hs | Persistent profile, reusable address, official admission and deletion commands |
 | src/Ianus/Storage.hs, Security.hs | Exclusive locks, durable revocation, credential and path checks |
 | src/Ianus/RateLimit.hs, Logging.hs | Monotonic admission window and fixed lifecycle events |
 | src/Ianus/CLI.hs, Protocol.hs, Control.hs, Daemon.hs | Local commands, bounded Unix socket protocol, signals and service readiness |
-| patches/, scripts/prepare-sources.sh | Pinned transport allowlist patch and checked dependency preparation |
+| patches/, scripts/prepare-sources.sh | Upstream source selection, recorded revisions and local compatibility changes |
 | test/, config/, contrib/, man/ | Verification sources, operator template, service and confinement policies, manual |
 
 Set `group.enabled = false` to use only the direct-contact gateway. Chat relays are group members used
 by the group admission protocol. The gateway rejects a nonempty chat-relay
 list. Exporting a link lets its recipient request admission independently. Mobile push registration is
-outside this daemon's role. Server selection uses the official agent across
-the configured list. Multiple entries support alternative servers for new
-queues; they do not replicate existing queues or move a published address
-when its relay disappears.
+outside this daemon's role. Both modes require exactly one SMP identity.
+Multiple aliases identify the same queues and provide no replication.
+Peers may use different relays even with `strict_servers` enabled. Control
+outbound traffic independently at the host and proxy.
 
-The [first-build handoff](docs/consolidation.md) records the current static findings and the commands reserved for an authorized build.
+See the [architecture decisions](docs/consolidation.md), [build instructions](INSTALL.md)
+and [contributor guide](CONTRIBUTING.md).
 
 The supervisor-facing security and validation limits are in
 [SECURITY.md](SECURITY.md) and [docs/validation.md](docs/validation.md).
+
+For release qualification see the [build inventory](docs/build-record.md),
+[offline recovery procedure](docs/recovery.md) and
+[performance measurements](docs/performance.md).
 
 ## License
 
