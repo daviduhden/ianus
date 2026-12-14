@@ -16,10 +16,14 @@
 
 module PublicCommandSpec (publicCommandTests) where
 
+import Control.Concurrent.STM (atomically, newTBQueueIO, newTVarIO, tryReadTBQueue)
 import Control.Monad (unless)
+import qualified Data.Set as Set
+import qualified Data.Text as T
 import Data.Time.Clock (addUTCTime)
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
-import Ianus.Contact (emptySubscriptionGate, freshPublicTimestamp, matchesPublicCommand, subscriptionAvailable, updateSubscriptions)
+import Ianus.Public.Command (emptySubscriptionGate, expiredByOtherSubscription, freshPublicTimestamp, matchesPublicCommand, subscriptionAvailable, updateSubscriptions)
+import Ianus.RateLimit (QueueResult (..), emptyWindow, tryEnqueuePublic)
 import Simplex.Chat.Messages (ChatType (CTDirect, CTGroup, CTLocal))
 import Simplex.Messaging.Agent.Protocol (SubscriptionStatus (SSActive, SSPending))
 
@@ -28,6 +32,9 @@ publicCommandTests = do
     let check label value = unless value $ fail label
         group = matchesPublicCommand CTGroup
         direct = matchesPublicCommand CTDirect
+    check "public help contexts" $ all (\cmd -> direct cmd && group cmd) ["!help", "!ping", "!privacy"]
+    check "no group admin IDs" $ all (not . group) ["!contacts list", "!group link 42", "!message recent 42", "!admin", "!address"]
+    check "oversized commands rejected" $ not $ direct ("!message send 1 " <> T.replicate 2048 "界")
     check "group public command and legacy spelling" $ group "/link" && group "!link"
     check "direct command cannot request the group link" $ direct "!invite" && all (not . direct) ["/link", "!link"]
     check "group cannot mint individual invitations" $ not (group "!invite")
@@ -54,3 +61,23 @@ publicCommandTests = do
         not (subscriptionAvailable 1 partial) && subscriptionAvailable 1 recovered && not (subscriptionAvailable 2 recovered)
     check "subscription tracking overflow cannot forget a disconnection" $
         not (subscriptionAvailable 20000 flooded) && not (subscriptionAvailable 1 $ updateSubscriptions False SSActive [1] flooded)
+    let other = updateSubscriptions False SSPending [2 :: Int] emptySubscriptionGate
+        latest = Just (Set.singleton (2 :: Int))
+        observed source = expiredByOtherSubscription source latest (at 7) (at 8)
+    check "B reconnecting still expires A's queued command at the global boundary" $
+        subscriptionAvailable 1 other
+            && fresh (at 6) (at 5)
+            && not (freshPublicTimestamp (at 7) (at 8) (at 5))
+            && observed 1 (at 5)
+    check "exclude the source's own event, age expiry and fresh items from the cross-connection count" $
+        not (observed 2 (at 5))
+            && not (observed 1 (at (-52)))
+            && not (observed 1 (at 7))
+            && not (expiredByOtherSubscription (1 :: Int) Nothing (at 7) (at 8) (at 5))
+    queue <- newTBQueueIO 1
+    window <- newTVarIO emptyWindow
+    let enqueue key = atomically $ tryEnqueuePublic 2 1 0 key window queue key
+    decisions <- mapM enqueue [1, 1, 2, 3 :: Int]
+    original <- atomically $ tryReadTBQueue queue
+    check "queue saturation spends the global budget and never replaces an accepted item" $
+        decisions == [Queued, RateLimited, QueueFull, RateLimited] && original == Just 1

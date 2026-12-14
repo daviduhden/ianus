@@ -53,6 +53,7 @@ library
     Ianus.Network
     Ianus.Profile
     Ianus.Protocol
+    Ianus.Public.Command
     Ianus.Public.QR
     Ianus.RateLimit
     Ianus.Security

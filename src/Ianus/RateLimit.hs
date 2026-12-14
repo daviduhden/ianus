@@ -12,11 +12,11 @@
 -- You should have received a copy of the
 -- GNU Affero General Public License along with this program.
 -- If not, see <https://www.gnu.org/licenses/>.
-module Ianus.RateLimit (Limiter, newLimiter, admit, advance, SourceWindow, emptyWindow, admitSource, enqueuePublic) where
+module Ianus.RateLimit (Limiter, newLimiter, admit, advance, SourceWindow, emptyWindow, admitSource, enqueuePublic, QueueResult (..), tryEnqueuePublic) where
 
 import Control.Concurrent.MVar
 import Control.Concurrent.STM (STM, TBQueue, TVar, isFullTBQueue, readTVar, writeTBQueue, writeTVar)
-import Control.Monad (unless, when)
+import Control.Monad (void)
 import qualified Data.Map.Strict as Map
 import Data.Sequence (Seq, (|>))
 import qualified Data.Sequence as Seq
@@ -64,10 +64,18 @@ admitSource total perSource now key = expire
 -- The budget is spent even if the worker queue is full. Never use a
 -- blocking queue write here: it would stall the upstream event reader.
 enqueuePublic :: (Ord k) => Int -> Int -> Word64 -> k -> TVar (SourceWindow k) -> TBQueue a -> a -> STM ()
-enqueuePublic total perSource now key window queue request = do
+enqueuePublic total perSource now key window queue request =
+    void $ tryEnqueuePublic total perSource now key window queue request
+
+data QueueResult = Queued | RateLimited | QueueFull deriving (Eq)
+
+tryEnqueuePublic :: (Ord k) => Int -> Int -> Word64 -> k -> TVar (SourceWindow k) -> TBQueue a -> a -> STM QueueResult
+tryEnqueuePublic total perSource now key window queue request = do
     previous <- readTVar window
     let (updated, permitted) = admitSource total perSource now key previous
     writeTVar window $! updated
-    when permitted $ do
-        full <- isFullTBQueue queue
-        unless full $ writeTBQueue queue request
+    if permitted
+        then do
+            full <- isFullTBQueue queue
+            if full then pure QueueFull else writeTBQueue queue request >> pure Queued
+        else pure RateLimited
