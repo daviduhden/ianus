@@ -12,7 +12,7 @@
 .\" You should have received a copy of the
 .\" GNU Affero General Public License along with this program.
 .\" If not, see <https://www.gnu.org/licenses/>.
-.Dd December 3, 2026
+.Dd December 14, 2026
 .Dt IANUS 1
 .Os
 .Sh NAME
@@ -49,6 +49,12 @@ Query readiness over the local socket.
 The state
 .Cm public-commands-suspended
 indicates that reconnect tracking exceeded its bound.
+.It Cm health
+Report aggregate public request and invitation delivery counters for this
+daemon session over the private socket.
+Use
+.Fl Fl json
+before the command for machine-readable output.
 .It Cm group list Op Fl Fl after Ar group-id
 List eligible local group IDs.
 .It Cm group status Ar group-id
@@ -70,16 +76,23 @@ SimpleX also removes this identity's local group link.
 .It Cm group link Op Ar group-id Op Fl Fl qr
 Export the existing invitation link for the selected local group as text
 or a QR code.
-Group mode requires strict server policy and one SMP and one XFTP URI.
+Group mode requires strict server policy, one SMP relay and one XFTP server.
+Aliases with the same fingerprint, port and authentication may span URIs.
 .It Cm invitation create Op Fl Fl qr
-Create one private, single-use SimpleX invitation using the configured SMP
-relays.
+In direct-contact mode, create one private, single-use SimpleX invitation
+using the configured SMP relay.
 The optional QR form writes a PBM image when redirected.
 Use network.invitation_hosts in the configuration to require clearnet,
 onion or dual relay aliases.
 An onion-only relay requires a Tor-capable proxy.
 .It Cm invitation list Op Fl Fl after Ar invitation-id
 List pending outbound invitation IDs.
+During this session,
+.Cm pending-unsent
+and
+.Cm pending-uncertain
+can identify failures before or during submission of a public invitation reply.
+Inspect outstanding reservations before authorizing a retry or revocation.
 .It Cm invitation revoke Ar invitation-id Fl Fl yes
 Revoke a pending outbound invitation by ID.
 .It Cm address
@@ -112,12 +125,12 @@ Reject a pending request.
 .It Cm contacts show Ar contact-id
 Show the selected direct contact.
 .It Cm message send Ar contact-id text
-Submit one text message to this direct chat.
+In direct-contact mode, submit one text message to this direct chat.
 Use
 .Fl Fl file Ar path
 in place of inline text to avoid exposing it in process arguments.
 .It Cm message recent Ar contact-id
-Read recent incoming text for the selected contact.
+In direct-contact mode, read recent incoming text for the selected contact.
 .It Cm contacts list Op Fl Fl after Ar contact-id
 Print one contact per line with a tab between the identifier and display name.
 Names use doubled backslashes for literal backslashes.
@@ -137,15 +150,41 @@ Revoke the current link managed by this identity for the selected group.
 Report registry capacity and page usage through the protected control socket.
 .It Cm limits status
 Report the configured global and per-conversation request budgets.
-.It Cm config check
+.It Cm config check Op Fl Fl deployment
 Validate the TOML configuration, check the state location and read any
 configured profile image using the caller's permissions.
+Use
+.Fl Fl deployment
+with the intended service credentials and existing private directories to
+check directory access and, when encrypted, key format and SQLCipher support.
+Verify relay reachability and existing database access separately.
 .It Cm config generate
 Write the example configuration to standard output.
+.It Cm operators list | show Ar id
+Inspect grants for this daemon session.
+.It Cm operators add Ar id Fl Fl role Ar role Fl Fl yes
+Grant a verified contact a role or comma-separated permissions.
+Requires local remote administration opt-in.
+.It Cm operators remove Ar id Fl Fl yes
+Revoke the grant and pending confirmations.
+.It Cm operators audit
+Show aggregate remote dispatch results by permission.
+.It Cm help chat
+Print the remote command catalog.
 .It Cm version , help
 Display the version or usage.
 .El
 .Sh SIMPLEX CHAT COMMANDS
+Send
+.Cm !help
+for contextual help or
+.Cm !language es
+for Spanish in a direct chat.
+Remote administration defaults to disabled.
+Grants expire on restart.
+Use
+.Cm !confirm
+with a fresh code in the original conversation for sensitive operations.
 An accepted contact can send
 .Cm !invite
 to obtain a new one-use invitation in that direct chat.
@@ -157,6 +196,11 @@ in a managed group to request its current link in the same group.
 names a restricted directory containing the
 .Pa db-key
 credential when storage encryption is enabled.
+With
+.Va storage.encrypt_links
+also provide an independent
+.Pa links-key
+containing 64 lowercase hexadecimal digits and an optional final newline.
 .Sh FILES
 .Bl -tag -width /etc/ianus/ianus.toml
 .It Pa /etc/ianus/ianus.toml
@@ -164,7 +208,12 @@ Site configuration.
 .It Pa /var/lib/ianus
 Default encrypted chat and agent stores and address revocation state.
 .It Pa /var/lib/ianus/links.sqlite3
-Private, plaintext SQLite registry containing unique link URIs.
+Private SQLite registry containing unique link URIs.
+The default is plaintext.
+Choose SQLCipher before first initialization with
+.Va storage.encrypt_links
+and keep identity encryption enabled.
+Changing the setting does not convert an existing registry.
 The default maximum file size is 1,000,000,000 bytes, configurable with
 .Va storage.link_registry_max_bytes .
 .It Pa /run/ianus/control.sock
@@ -173,4 +222,9 @@ Local administration socket.
 .Sh SECURITY
 The socket and service account confer administrative authority.
 Keep the state directory, credential and backups private.
-Status confirms daemon readiness, not reachability from a remote peer.
+Export links and QR images in a private directory with umask 077 and
+shell noclobber enabled.
+Check exit status before sharing a file.
+Status confirms local daemon readiness.
+Peers may use different relays even in strict mode.
+Enforce outbound restrictions at the host and proxy.

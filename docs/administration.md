@@ -22,6 +22,18 @@ socket at /run/ianus/control.sock. Use a matching CLI and daemon release.
 Only the daemon opens the live databases. For an alternate instance, place
 `--runtime-dir DIR` before the command.
 
+Use the local ID from the relevant listing in place of each example ID.
+Treat commands with `--yes` as separate decisions. For file input, use a
+trusted private directory and a mode-0600 file readable by the CLI user.
+Keep QR and text exports private. For example, from a private directory
+as the service user, export a group link with
+
+    (umask 077; set -C; ianus group link 42 --qr > group-42.pbm)
+
+The shell opens the file before running the client. Check the exit status
+and discard incomplete output after an error. Recheck the relevant listing
+before retrying a mutation.
+
 ## Profile ownership
 
 TOML defines the startup profile. The daemon applies the same managed fields
@@ -153,7 +165,7 @@ recover missed events after a restart. The directory's catalogue approval
 and publication are separate operations. In Ianus the administrator exports
 the link through the local socket and decides who receives it.
 
-See the pinned [directory event mapping](https://github.com/simplex-chat/simplex-chat/blob/8a2524bc8fd621ac9ee3912b566a596ecadb1470/apps/simplex-directory-service/src/Directory/Events.hs#L82-L101)
+Historical references include the [directory event mapping](https://github.com/simplex-chat/simplex-chat/blob/8a2524bc8fd621ac9ee3912b566a596ecadb1470/apps/simplex-directory-service/src/Directory/Events.hs#L82-L101)
 and [group link handler](https://github.com/simplex-chat/simplex-chat/blob/8a2524bc8fd621ac9ee3912b566a596ecadb1470/apps/simplex-directory-service/src/Directory/Service.hs#L1344-L1362).
 
 ## One-time invitations and relay addresses
@@ -194,7 +206,7 @@ or explicitly revoked. Never automatically reissue an uncertain invitation.
 Set `network.invitation_hosts` to describe which aliases each configured SMP
 relay must advertise for new invitations.
 
-| Value | Required in each SMP server URI |
+| Value | Required across the combined SMP aliases |
 |---|---|
 | `auto` (default) | Any supported host or combination |
 | `clearnet` | At least one public-network hostname or IP address |
@@ -211,8 +223,8 @@ with the actual CA fingerprint and the relay operator's v3 onion hostname.
 For either protocol, aliases can share a comma-separated URI or appear in
 separate TOML array entries. Ianus combines entries with the same CA pin and
 effective port in configuration order. Authentication must agree, hosts must
-be distinct, and the combined limit is two hosts for SMP (as in SimpleX Chat 7.1.7)
-and eight for XFTP (the Ianus input limit). The invitation
+be distinct, and the combined Ianus limit is two hosts for SMP
+and eight for XFTP. The invitation
 host policy applies to the combined SMP relay. The setting preserves all advertised aliases. To
 advertise only an onion address, supply only that alias in the SMP URI.
 A configuration change cannot rewrite invitations already issued.
@@ -227,6 +239,9 @@ reach the same queue. Other relays used later by either peer and network
 reachability still affect whether the conversation works.
 
 ## Private conversations
+
+The CLI message commands below require direct-contact mode. Contact
+administration also applies to bootstrap contacts in group mode.
 
     ianus contacts pending
     ianus contacts accept 7
@@ -347,8 +362,18 @@ either mode, including an invitation whose reply was lost.
 The registry path is `links.sqlite3` under `storage.directory`, normally
 `/var/lib/ianus`. The two tables, `contact_links` and `generated_links`, each
 contain one column, `uri`. A URI can occur only once across both tables.
-Entries survive consumption and revocation. Use the live controller to check
-availability. Keep the empty `links.sqlite3.established` marker with the
+Entries survive consumption and revocation.
+
+The registry defaults to plaintext independently of identity encryption.
+For a fresh deployment choose `storage.encrypt_links = true` with
+`storage.encrypted = true` and provision [both keys](../INSTALL.md).
+The separate links-key must contain exactly 64 lowercase hexadecimal
+digits with an optional final LF. Ianus uses that text as a SQLCipher
+passphrase. Keep this setting and key unchanged across restarts. A profile
+reload cannot change them. Deployment checks validate credential syntax
+and backend availability. Only opening the existing schema tests the key.
+
+Use the live controller to check availability. Keep the empty `links.sqlite3.established` marker with the
 archive. It prevents silent recreation after the loss of the database alone.
 Links consumed or revoked before upgrading cannot be recovered
 from the registry.
