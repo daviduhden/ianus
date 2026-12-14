@@ -160,6 +160,9 @@ warnings by package and source location.
 When reviewing a redundant constraint on a role-indexed GADT, check which
 constructors the public signature permits. Preserve that boundary when
 making the evidence explicit in the implementation.
+For SimpleX Chat item construction, trace both the parsed and unparsed
+paths. Removing ChatTypeI from mkChatItem_ alone can move the diagnostic
+to mkChatItem and the send and receive helpers that call it.
 
 When Cabal reports several package diagnostics, check which package
 actually stopped the build. Compare record patterns to their constructor

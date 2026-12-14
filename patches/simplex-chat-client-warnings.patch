@@ -115,6 +115,21 @@
  import Simplex.Chat.Messages
  import Simplex.Chat.Messages.CIContent
  import Simplex.Chat.Store.Messages
+--- a/src/Simplex/Chat/Library/Internal.hs
++++ b/src/Simplex/Chat/Library/Internal.hs
+@@ -35,4 +35,5 @@
+ import qualified Data.ByteString.Lazy.Char8 as LB
+ import Data.Char (isDigit)
++import Data.Constraint (Dict (..), withDict)
+ import Data.Containers.ListUtils (nubOrd)
+ import Data.Either (partitionEithers, rights)
+@@ -3173,4 +3174,4 @@
+-mkChatItem_ :: (ChatTypeI c, MsgDirectionI d) => ChatDirection c d -> ShowGroupAsSender -> ChatItemId -> CIContent d -> (Text, ParsedMarkdown) -> Maybe (CIFile d) -> Maybe (CIQuote c) -> Maybe SharedMsgId -> Maybe CIForwardedFrom -> Maybe CITimed -> Bool -> Bool -> MsgPriority -> Bool -> ChatItemTs -> Maybe GroupMemberId -> Maybe MsgVerified -> UTCTime -> ChatItem c d
+-mkChatItem_ cd showGroupAsSender ciId content (itemText, ParsedMarkdown formattedText markdownBlocks) file quotedItem sharedMsgId itemForwarded itemTimed live userMention priority hasLink_ itemTs forwardedByMember msgVerified currentTs =
++mkChatItem_ :: forall c d. (ChatTypeI c, MsgDirectionI d) => ChatDirection c d -> ShowGroupAsSender -> ChatItemId -> CIContent d -> (Text, ParsedMarkdown) -> Maybe (CIFile d) -> Maybe (CIQuote c) -> Maybe SharedMsgId -> Maybe CIForwardedFrom -> Maybe CITimed -> Bool -> Bool -> MsgPriority -> Bool -> ChatItemTs -> Maybe GroupMemberId -> Maybe MsgVerified -> UTCTime -> ChatItem c d
++mkChatItem_ cd showGroupAsSender ciId content (itemText, ParsedMarkdown formattedText markdownBlocks) file quotedItem sharedMsgId itemForwarded itemTimed live userMention priority hasLink_ itemTs forwardedByMember msgVerified currentTs = withDict (Dict :: Dict (ChatTypeI c)) $
+   let itemStatus = ciCreateStatus content
+       editTimeLimit = userEditTimeLimit $ toChatInfo cd
 --- a/src/Simplex/Chat/Library/Subscriber.hs
 +++ b/src/Simplex/Chat/Library/Subscriber.hs
 @@ -965,7 +965,7 @@
