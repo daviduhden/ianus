@@ -16,6 +16,7 @@ module Ianus.Security (
     AdminError (..),
     reject,
     ensurePrivateDirectory,
+    checkPrivateDirectory,
     checkStateLocation,
     checkControlSocket,
     trustedConfigPath,
@@ -59,6 +60,19 @@ ensurePrivateDirectory path = do
     checkParents [0, uid] path
     D.createDirectory path 0o700 `catch` \err ->
         unless (isAlreadyExistsError err) (ioError err)
+    verifyDirectory uid path
+
+-- Deployment checks must not create runtime/state paths or acquire locks.
+checkPrivateDirectory :: FilePath -> IO ()
+checkPrivateDirectory path = do
+    uid <- getEffectiveUserID
+    checkParents [0, uid] path
+    verifyDirectory uid path
+    available <- fileAccess path True True True
+    unless available $ reject "The service needs read, write and search access to its private directories."
+
+verifyDirectory :: UserID -> FilePath -> IO ()
+verifyDirectory uid path = do
     st <- getSymbolicLinkStatus (dropTrailingPathSeparator path)
     unless (isDirectory st && fileOwner st == uid && fileMode st .&. 0o077 == 0) $
         reject "Use a private directory owned by the daemon account (mode 0700)."

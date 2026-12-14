@@ -33,7 +33,7 @@ import Ianus.Contact (withAddressChange)
 import Ianus.Control
 import Ianus.Protocol (ProfileField (..), allowedInGroupMode, encodeRequest, mutating, requestLimit)
 import Ianus.RateLimit
-import Ianus.Security (AdminError (..), checkStateLocation, ensurePrivateDirectory, printableName)
+import Ianus.Security (AdminError (..), checkPrivateDirectory, checkStateLocation, ensurePrivateDirectory, printableName)
 import Ianus.Storage
 import Network.Socket
 import qualified Network.Socket.ByteString as NS
@@ -224,6 +224,9 @@ localTests = bracket (mkdtemp "/tmp/ianus-local-") removeDirectoryRecursive $ \d
         (stillLimited, early) = advance 1 59999999999 atStart
         (_, expired) = advance 1 60000000000 stillLimited
     assert "rolling one-minute window" $ first && not early && expired
+    checkPrivateDirectory dir
+    absent <- try (checkPrivateDirectory (dir </> "absent")) :: IO (Either IOException ())
+    assert "deployment preflight does not create missing paths" $ either (const True) (const False) absent
     -- Check a trailing slash cannot conceal a symlink at the final component.
     let alias = dir </> "alias"
     createSymbolicLink dir alias
