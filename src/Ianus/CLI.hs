@@ -17,7 +17,6 @@
 
 module Ianus.CLI (main, jsonResult, qrRows) where
 
-import qualified Codec.QRCode as QR
 import Control.Exception (catch, throwIO)
 import Control.Monad (unless, void, when)
 import Data.Aeson (Value, encode, object, toJSON, (.=))
@@ -36,6 +35,7 @@ import Ianus.LinkRegistry (linkCredential)
 import Ianus.Logging (diagnosticFor)
 import Ianus.Profile (desiredProfile)
 import Ianus.Protocol (ProfileField (..))
+import Ianus.Public.QR (qrRows)
 import Ianus.Security (checkPrivateDirectory, checkStateLocation, credential, readTrustedInput, reject)
 import Ianus.Storage (requireEncryptionBackend)
 import Paths_ianus (version)
@@ -240,19 +240,6 @@ whenJsonUnsupported False _ = pure ()
 
 readConfig :: FilePath -> IO Config
 readConfig path = loadConfig path >>= either reject pure
-
--- Even an all-numeric QR symbol holds fewer than 8192 characters. Avoid
--- asking the encoder to segment a large, valid plain-text control reply.
-qrRows :: T.Text -> Maybe (Int, [[Bool]])
-qrRows address
-    | T.length address > 8192 = Nothing
-    | otherwise = do
-        qr <- QR.encodeText (QR.defaultQRCodeOptions QR.M) QR.Utf8WithoutECI (T.unpack address)
-        let width = QR.qrImageSize qr + 8
-            quiet = replicate 4 False
-            border = replicate 4 (replicate width False)
-            rows = border ++ map (\row -> quiet ++ row ++ quiet) (QR.toMatrix True False qr :: [[Bool]]) ++ border
-        pure (width, rows)
 
 printQr :: String -> T.Text -> IO ()
 printQr capacityError address = case qrRows address of

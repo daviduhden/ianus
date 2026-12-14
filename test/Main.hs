@@ -33,6 +33,7 @@ import LocalSpec (localTests)
 import LoggingSpec (loggingTests)
 import ProfileSpec (profileTests)
 import PublicCommandSpec (publicCommandTests)
+import QRChatSpec (qrChatTests)
 import RetrySpec (retryTests)
 import StoreSpec (storeTests)
 import System.Exit (exitFailure)
@@ -109,6 +110,7 @@ main = do
     loggingTests
     profileTests
     publicCommandTests
+    qrChatTests
     storeTests
     retryTests
     result <- quickCheckWithResult stdArgs{maxSuccess = 500} propAdmissions
