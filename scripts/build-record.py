@@ -1,0 +1,282 @@
+#!/usr/bin/env python3
+# Copyright (c) 2026, David Uhden Collado <david@uhden.dev>
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License
+# as published by the Free Software Foundation, version 3.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+# See the GNU Affero General Public License for more details.
+#
+# You should have received a copy of the
+# GNU Affero General Public License along with this program.
+# If not, see <https://www.gnu.org/licenses/>.
+"""Generate a local CycloneDX build inventory or review it against offline OSV data."""
+
+import argparse
+import hashlib
+import json
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+CURRENT = ROOT / "vendor/current"
+SIMPLEX = {"simplex-chat", "simplexmq"}
+NATIVE = {"blst", "libbbs", "libsecp256k1"}
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def digest(path):
+    result = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            result.update(chunk)
+    return result.hexdigest()
+
+
+def properties(values):
+    return [
+        {"name": "ianus:" + key, "value": str(value)}
+        for key, value in sorted(values.items())
+    ]
+
+
+def read_lock():
+    records = {}
+    require(
+        CURRENT.resolve().name == "snapshot-" + digest(CURRENT / "sources.lock"),
+        "Source record differs from snapshot name",
+    )
+    for line in (CURRENT / "sources.lock").read_text().splitlines():
+        sha, name = line.split()
+        require(
+            re.fullmatch(r"[a-f0-9]{40}(?:[a-f0-9]{24})?", sha), "Invalid source digest"
+        )
+        require(name not in records, "Duplicate source name")
+        records[name] = sha
+    for name in SIMPLEX | NATIVE:
+        require(len(records[name]) == 40, "Expected a git commit for " + name)
+    for name in ("aeson", "text-iso8601", "direct-sqlcipher"):
+        require(len(records[name]) == 64, "Expected an archive digest for " + name)
+    patches = {
+        str(p.relative_to(ROOT)): digest(p) for p in (ROOT / "patches").glob("*.patch")
+    }
+    require(
+        patches
+        and patches == {k: v for k, v in records.items() if k.startswith("patches/")},
+        "Patch set differs from preparation",
+    )
+    return records
+
+
+def validate_local(unit):
+    name = unit["pkg-name"]
+    source = unit["pkg-src"]
+    directory = (
+        ROOT
+        if name == "ianus"
+        else (CURRENT if name in SIMPLEX else ROOT / "vendor") / name
+    )
+    require(
+        source["type"] == "local"
+        and (ROOT / source["path"]).resolve() == directory.resolve(),
+        "Unexpected local source for " + name,
+    )
+    manifest = (directory / (name + ".cabal")).read_text()
+    version = re.search(
+        r"^version\s*:\s*([0-9.]+)\b", manifest, re.IGNORECASE | re.MULTILINE
+    )
+    require(
+        version and version[1] == unit["pkg-version"], "Unexpected version of " + name
+    )
+    if name in SIMPLEX:
+        require(unit["flags"]["client_library"] is True, "Missing client_library flag")
+    if name == "direct-sqlcipher":
+        require(
+            unit["flags"]["openssl"] and not unit["flags"]["systemlib"],
+            "Expected bundled SQLCipher with OpenSSL",
+        )
+
+
+def inventory(args):
+    require(
+        args.plan.stat().st_mtime_ns >= CURRENT.lstat().st_mtime_ns,
+        "Cabal plan predates source selection",
+    )
+    plan = json.loads(args.plan.read_bytes())
+    require(
+        plan["compiler-id"] == "ghc-9.6.3" and plan["cabal-version"] == "3.10.3.0",
+        "Unexpected toolchain in Cabal plan",
+    )
+    require(re.fullmatch("[a-f0-9]{40}", args.revision), "Expected a full Ianus commit")
+    lock = read_lock()
+    meta = {
+        key: plan[key]
+        for key in ("compiler-id", "cabal-version", "cabal-lib-version", "arch", "os")
+    }
+    meta.update(
+        {
+            "revision": args.revision,
+            "environment": args.environment,
+            "binary-sha256": digest(args.binary),
+            "project-sha256": digest(ROOT / "cabal.project"),
+            "sqlcipher-c-sha256": digest(
+                ROOT / "vendor/direct-sqlcipher/cbits/sqlite3.c"
+            ),
+        }
+    )
+    meta.update({"source:" + name: sha for name, sha in lock.items()})
+    components, edges = {}, []
+    local = SIMPLEX | {"ianus", "direct-sqlcipher", "aeson", "text-iso8601"}
+    seen = set()
+    for unit in plan["install-plan"]:
+        name, version, ref = unit["pkg-name"], unit["pkg-version"], unit["id"]
+        require(ref not in components, "Duplicate unit ID")
+        if name in local:
+            validate_local(unit)
+            seen.add(name)
+        details = {"flags": json.dumps(unit.get("flags", {}), sort_keys=True)}
+        for key in ("component-name", "pkg-cabal-sha256", "pkg-src-sha256"):
+            if key in unit:
+                details[key] = unit[key]
+        source = unit.get("pkg-src", {})
+        details["origin"] = source.get("type", "pre-existing")
+        if "source-repo" in source:
+            details["git"] = source["source-repo"]["tag"]
+        component = {
+            "type": "application"
+            if unit.get("component-name") == "exe:ianus"
+            else "library",
+            "name": name,
+            "version": version,
+            "bom-ref": ref,
+            "group": "Cabal",
+            "properties": properties(details),
+        }
+        if details["origin"] == "repo-tar":
+            component["purl"] = f"pkg:hackage/{name}@{version}"
+        components[ref] = component
+        targets = {
+            dep
+            for item in [unit, *unit.get("components", {}).values()]
+            for key in ("depends", "exe-depends")
+            for dep in item.get(key, [])
+        }
+        edges.append({"ref": ref, "dependsOn": sorted(targets)})
+    require(seen == local, "Incomplete plan for local dependencies")
+    require(
+        any(c["type"] == "application" for c in components.values()),
+        "Missing Ianus executable",
+    )
+    require(
+        all(dep in components for edge in edges for dep in edge["dependsOn"]),
+        "Incomplete Cabal dependency graph",
+    )
+    for name in NATIVE:
+        components["git:" + name] = {
+            "type": "library",
+            "group": "MQ native",
+            "name": name,
+            "version": lock[name],
+        }
+    native = args.native.read_text().splitlines()
+    require(native, "Empty native package inventory")
+    for line in native:
+        name, version = line.split()
+        ref = "native:" + name
+        require(ref not in components, "Duplicate native component")
+        components[ref] = {
+            "type": "library",
+            "group": "Build environment",
+            "name": name,
+            "version": version,
+        }
+    return {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "version": 1,
+        "metadata": {"properties": properties(meta)},
+        "components": [components[k] for k in sorted(components)],
+        "dependencies": sorted(edges, key=lambda edge: edge["ref"]),
+    }
+
+
+def review(args):
+    record = json.loads(args.record.read_bytes())
+    packages = {
+        (c["name"], c["version"])
+        for c in record["components"]
+        if c.get("group") == "Cabal"
+    }
+    require(packages, "No Cabal components to review")
+    checked = 0
+    findings = set()
+    for path in args.advisories.rglob("*.json"):
+        advisory = json.loads(path.read_bytes())
+        if advisory.get("withdrawn"):
+            continue
+        for scope in advisory["affected"]:
+            package = scope.get("package", {})
+            if package.get("ecosystem") != "Hackage":
+                continue
+            checked += 1
+            for name, version in packages:
+                if package["name"] != name:
+                    continue
+                # A fork can contain backports. An OSV export can omit versions.
+                # Report even name-only matches for review of ranges and patches.
+                match = (
+                    "version-listed"
+                    if version in scope.get("versions", [])
+                    else "check-range"
+                )
+                findings.add((advisory["id"], name, version, match))
+    require(checked, "No active Hackage entries in this OSV snapshot")
+    print(
+        f"Reviewed {checked} affected-package records against {len(packages)} package versions."
+    )
+    for finding in sorted(findings):
+        print(*finding)
+    return int(bool(findings))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    build = commands.add_parser("inventory")
+    build.add_argument(
+        "--plan", type=Path, default=ROOT / "dist-newstyle/cache/plan.json"
+    )
+    build.add_argument("--revision", required=True)
+    build.add_argument("--environment", required=True)
+    build.add_argument("--native", type=Path, required=True)
+    build.add_argument("--binary", type=Path, required=True)
+    build.add_argument("--compare", type=Path)
+    audit = commands.add_parser("review")
+    audit.add_argument("record", type=Path)
+    audit.add_argument("advisories", type=Path)
+    args = parser.parse_args()
+    if args.command == "review":
+        return review(args)
+    record = inventory(args)
+    changed = args.compare and json.loads(args.compare.read_bytes()) != record
+    print(json.dumps(record, sort_keys=True, indent=2))
+    if changed:
+        print("Build record differs from baseline.", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, KeyError, ValueError, TypeError, AttributeError) as error:
+        print(f"Build record input error: {error}", file=sys.stderr)
+        sys.exit(2)
