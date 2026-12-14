@@ -16,12 +16,17 @@
 
 module PublicCommandSpec (publicCommandTests) where
 
+import Control.Concurrent.MVar (newMVar, tryReadMVar, withMVar)
 import Control.Concurrent.STM (atomically, newTBQueueIO, newTVarIO, tryReadTBQueue)
+import Control.Exception (IOException, try)
 import Control.Monad (unless)
+import Data.Either (isLeft)
+import Data.IORef (modifyIORef', newIORef, readIORef)
 import qualified Data.Set as Set
 import qualified Data.Text as T
 import Data.Time.Clock (addUTCTime)
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
+import Ianus.Contact (admissionAttempt)
 import Ianus.Public.Command (emptySubscriptionGate, expiredByOtherSubscription, freshPublicTimestamp, matchesPublicCommand, subscriptionAvailable, updateSubscriptions)
 import Ianus.RateLimit (QueueResult (..), emptyWindow, tryEnqueuePublic)
 import Simplex.Chat.Messages (ChatType (CTDirect, CTGroup, CTLocal))
@@ -81,3 +86,12 @@ publicCommandTests = do
     original <- atomically $ tryReadTBQueue queue
     check "queue saturation spends the global budget and never replaces an accepted item" $
         decisions == [Queued, RateLimited, QueueFull, RateLimited] && original == Just 1
+    -- A zero budget deterministically takes the timeout branch without
+    -- sleeping or starting another admission attempt.
+    gate <- newMVar True
+    started <- newIORef False
+    failed <- try (withMVar gate $ const $ admissionAttempt 0 $ modifyIORef' started (const True)) :: IO (Either IOException ())
+    released <- tryReadMVar gate
+    ran <- readIORef started
+    check "automatic admission timeout escapes the worker and releases the gate" $
+        isLeft failed && released == Just True && not ran

@@ -62,6 +62,7 @@ module Ianus.Contact (
     recentDirectText,
     removeContact,
     admissions,
+    admissionAttempt,
     drainEvents,
     drainWorkerEvents,
     WorkerSignals (..),
@@ -728,6 +729,12 @@ atContactLimit cfg uid db = do
             IO [Only Int]
     pure $ not (null rows)
 
+-- Failure propagates through the linked admission worker. Reopening the
+-- stores under supervision rechecks pending state before any new attempt.
+admissionAttempt :: Int -> IO a -> IO a
+admissionAttempt micros action =
+    timeout micros action >>= maybe (fail "Automatic contact admission timed out.") pure
+
 admissions :: TVar Bool -> Gateway -> IO ()
 admissions stop (Gateway cfg cc@ChatController{chatStore} _ uid mutex (limiter, _, _) WorkerSignals{contactWake = wake}) = do
     cleanup <- newLimiter (cfgRequestsPerMinute cfg)
@@ -786,7 +793,7 @@ admissions stop (Gateway cfg cc@ChatController{chatStore} _ uid mutex (limiter, 
                     more <- withMVar mutex $ \accepting ->
                         if not accepting
                             then pure False
-                            else do
+                            else admissionAttempt 110000000 $ do
                                 ensureRunning
                                 exists <- withTransaction chatStore $ \db ->
                                     DB.query db ("SELECT 1" <> pendingFrom <> " AND r.contact_request_id=?") (uid, request) :: IO [Only Int]
