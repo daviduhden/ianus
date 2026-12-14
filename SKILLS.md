@@ -31,7 +31,10 @@ Trace getProtocolClient, getXFTPClient and getSMPProxyClient to their socket or
 forwarding call. Check the actual host, port, protocol and CA before lookup.
 Inspect the hs-socks fork with a numeric listener and a named destination.
 Review alternate agents, notifications, directory lookup, badge services and
-link previews when updating either dependency. Keep the upstream short-link
+link previews when updating either dependency. Trace startBadgeWork to its
+controller setting (currently storeServiceAddress). Check that networkConfig
+clears a supplied address in both direct and proxied configurations even
+when the upstream default is already Nothing. Keep the upstream short-link
 index stable; peer rendering and local authorization are different operations.
 
 ## Supervision and packaging

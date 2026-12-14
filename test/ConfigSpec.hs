@@ -21,7 +21,7 @@ import Control.Exception (IOException, bracket, bracket_, try)
 import Control.Monad (forM_, unless)
 import qualified Data.ByteString as B
 import qualified Data.List.NonEmpty as NE
-import Data.Maybe (isJust)
+import Data.Maybe (isJust, isNothing)
 import qualified Data.Text as T
 import qualified Data.Text.Encoding as TEncoding
 import qualified Data.Text.IO as T
@@ -328,6 +328,10 @@ run = do
     check "duplicate key" $ invalid $ valid <> "\nlevel = \"info\"\n"
 
     proxyCfg <- parse $ enableTor valid
+    -- Detect inherited service addresses even when upstream defaults to Nothing.
+    let withStore = defaultChatConfig{C.storeServiceAddress = Just (error "unexpected store endpoint evaluation")}
+    forM_ [cfg, proxyCfg] $ \conf ->
+        check "store and badge service disabled" $ isNothing (C.storeServiceAddress $ networkConfig conf withStore)
     let proxied = C.netCfg $ C.presetServers $ networkConfig proxyCfg defaultChatConfig
     check "all protocol hosts require the configured SOCKS proxy" $
         isJust (N.socksProxy proxied) && N.socksMode proxied == N.SMAlways

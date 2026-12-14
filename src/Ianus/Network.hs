@@ -79,7 +79,7 @@ networkConfig config chat =
     chat
         { C.presetServers = C.PresetServers (custom :| []) [] network
         , C.presetDomains = []
-        , C.badgeServiceAddress = Nothing
+        , C.storeServiceAddress = Nothing
         , C.webPreviewConfig = Nothing
         , C.agentConfig = agent{A.tcpPort = Nothing, A.reconnectInterval = retry}
         }
