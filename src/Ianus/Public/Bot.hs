@@ -168,21 +168,21 @@ handle cfg gw op origin stamp validate = do
             Direct cid _ -> replyDirect gw cid (directCheck cid >> check) text
             Member gid _ _ -> publishGroupText gw gid (validate >> check) text
         answer = reply (pure ())
-        help permissions group = helpText lang group permissions (fromMaybe "" $ T.stripPrefix "!help " body)
-        general permissions group = case information lang body of
+        help permissions isGroupChat = helpText lang isGroupChat permissions (fromMaybe "" $ T.stripPrefix "!help " body)
+        general permissions isGroupChat = case information lang body of
             Just info -> answer info
-            Nothing -> answer (help permissions group)
+            Nothing -> answer (help permissions isGroupChat)
         confirm code = serialized s $ do
             now <- getMonotonicTimeNSec
             action <- atomically $ consume s peer now code
             case action of
                 Nothing -> answer $ tr "Confirmation expired or invalid." "Confirmación caducada o no válida."
-                Just run -> do
+                Just confirmedAction -> do
                     let check =
                             validate >> case peer of
                                 Direct cid _ -> directCheck cid
                                 Member _ _ _ -> pure ()
-                    result <- run check `catch` \(AdminError _) -> pure (Acknowledgement unavailable)
+                    result <- confirmedAction check `catch` \(AdminError _) -> pure (Acknowledgement unavailable)
                     case (result, peer) of
                         (Acknowledgement response, _) -> reply check response
                         (NewAddress, Direct cid _) -> replyAddress gw cid (check >> rights cfg gw peer stamp >>= require . elem AddressManage) id
