@@ -1,0 +1,113 @@
+-- Copyright (c) 2026, David Uhden Collado <david@uhden.dev>
+--
+-- This program is free software: you can redistribute it and/or modify
+-- it under the terms of the GNU Affero General Public License
+-- as published by the Free Software Foundation, version 3.
+--
+-- This program is distributed in the hope that it will be useful,
+-- but WITHOUT ANY WARRANTY; without even the implied warranty of
+-- MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+-- See the GNU Affero General Public License for more details.
+--
+-- You should have received a copy of the
+-- GNU Affero General Public License along with this program.
+-- If not, see <https://www.gnu.org/licenses/>.
+{-# LANGUAGE OverloadedStrings #-}
+
+module CommandParitySpec (commandParityTests) where
+
+import Control.Monad (forM_, unless)
+import qualified Data.ByteString as B
+import Data.Maybe (isNothing)
+import qualified Data.Text as T
+import Ianus.Protocol
+import Ianus.Public.Catalog
+
+commandParityTests :: IO ()
+commandParityTests = do
+    let check label ok = unless ok (fail label)
+        cases =
+            [ ("!admin status", StatusRead, Status)
+            , ("!admin invitation create", InvitationsCreate, CreateInvitation)
+            , ("!health", StatusRead, Status)
+            , ("!contacts list", ContactsRead, Contacts)
+            , ("!contacts list --after 42", ContactsRead, ContactsAfter 42)
+            , ("!contacts pending", ContactsRead, Pending)
+            , ("!contacts pending --after 42", ContactsRead, PendingAfter 42)
+            , ("!contacts show 42", ContactsRead, ContactShow 42)
+            , ("!contacts accept 42", ContactsManage, Accept 42)
+            , ("!contacts reject 42", ContactsManage, RejectRequest 42)
+            , ("!contacts remove 42", ContactsManage, Remove 42)
+            , ("!groups", GroupsRead, Groups)
+            , ("!group list", GroupsRead, Groups)
+            , ("!group list --after 42", GroupsRead, GroupsAfter 42)
+            , ("!group invitations", GroupsRead, GroupInvitations)
+            , ("!group invitations --after 42", GroupsRead, GroupInvitationsAfter 42)
+            , ("!group status 42", GroupsRead, GroupStatus 42)
+            , ("!group link 42", GroupsManage, GroupLinkFor 42)
+            , ("!group link 42 --qr", GroupsManage, GroupLinkFor 42)
+            , ("!group accept 42", GroupsManage, GroupAccept 42)
+            , ("!group reject 42", GroupsManage, GroupReject 42)
+            , ("!group revoke-link 42", GroupsManage, GroupRevokeLink 42)
+            , ("!group reconcile 42", GroupsManage, GroupReconcile 42)
+            , ("!group leave 42", GroupsManage, GroupLeave 42)
+            , ("!invitation list", InvitationsManage, Invitations)
+            , ("!invitation list --after 42", InvitationsManage, InvitationsAfter 42)
+            , ("!invitation revoke 42", InvitationsManage, RevokeInvitation 42)
+            , ("!address revoke", AddressManage, Revoke)
+            , ("!address regenerate", AddressManage, Regenerate)
+            , ("!profile", ProfileRead, ProfileShow)
+            , ("!profile show", ProfileRead, ProfileShow)
+            , ("!profile update", ProfileManage, ProfileUpdate)
+            , ("!profile set-name Ianus", ProfileManage, ProfileSet Name "Ianus")
+            , ("!profile set-full-name My Bot", ProfileManage, ProfileSet FullName "My Bot")
+            , ("!profile set-description Bot", ProfileManage, ProfileSet Description "Bot")
+            , ("!profile set-biography ¡Hola!", ProfileManage, ProfileSet Biography "¡Hola!")
+            , ("!profile remove-description", ProfileManage, ProfileSet Description "")
+            , ("!profile remove-full-name", ProfileManage, ProfileSet FullName "")
+            , ("!profile remove-biography", ProfileManage, ProfileSet Biography "")
+            , ("!profile remove-image", ProfileManage, ProfileSet Image "")
+            , ("!message recent 42", MessagesRead, Recent 42)
+            , ("!message send 42 ¡Hola, mundo!", MessagesSend, SendText 42 "¡Hola, mundo!")
+            ]
+    forM_ cases $ \(body, permission, command) -> do
+        check "Chat operation or grant differs from the reviewed mapping." $ parseOperator body == Just (permission, command)
+        let frame = encodeRequest command
+        check "Chat operation did not survive the CLI wire protocol." $ parseCommand frame == Just command
+        check "Truncated operation accepted." $ isNothing (parseCommand $ B.init frame)
+        check "Wrong confirmation policy." $ needsConfirmation command == (mutating command && command /= CreateInvitation)
+        check "Trailing whitespace accepted." $ isNothing (parseOperator $ body <> " ")
+    forM_
+        [ "!operators add 42"
+        , "!storage status"
+        , "!limits status"
+        , "!run"
+        , "!config generate"
+        , "!contacts remove 0"
+        , "!contacts remove 042"
+        , "!contacts remove -42"
+        , "!group link 9223372036854775808"
+        , "!group leave 42 --yes"
+        , "!group leave 42\n!group leave 57"
+        , "!group status １"
+        , "!message send 42 --file /tmp/file"
+        , "!message send 42 "
+        , "!message send 42 a\NULb"
+        , "!profile set-image /tmp/image"
+        , "!profile set-biography --file /tmp/file"
+        , "!profile set-name  Bot"
+        , "!profile set-name " <> T.replicate 2048 "界"
+        ]
+        $ \text -> check "Malformed or local-only command accepted." (isNothing $ parseOperator text)
+    forM_ [minBound .. maxBound] $ \p -> check "Permission name changed on round trip." $ parsePermissions (permissionName p) == Just [p]
+    forM_ ["observer", "moderator", "administrator"] $ \role -> case parsePermissions role of
+        Just grants -> check "Role granted mailbox access." $ all (`notElem` grants) [MessagesRead, MessagesSend]
+        Nothing -> fail "Built-in role missing."
+    check "Invalid grant accepted." $ all (isNothing . parsePermissions) ["", "administrator,", "groups.read,groups.read", "status.read,invalid", "contacts.*"]
+    check "Explicit mailbox grants unavailable." $ parsePermissions "messages.read,messages.send" == Just [MessagesRead, MessagesSend]
+    let admin = helpText English False [ContactsRead, GroupsRead] "admin"
+        member = helpText Spanish True [] ""
+    check "Unauthorized management in read-only help." $ "!contacts show ID" `T.isInfixOf` admin && not ("!contacts remove" `T.isInfixOf` admin)
+    check "Wrong commands exposed in group help." $ "!link" `T.isInfixOf` member && not (any (`T.isInfixOf` member) ["!invite", "!admin", "!group revoke-link"])
+    check "Operator details exposed to groups." $ not $ "!contacts list" `T.isInfixOf` helpText English True [ContactsRead] "admin"
+    check "Missing translation." $ information English "!privacy" /= information Spanish "!privacy"

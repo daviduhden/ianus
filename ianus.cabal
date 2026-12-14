@@ -54,7 +54,9 @@ library
     Ianus.Profile
     Ianus.Protocol
     Ianus.Public.Command
+    Ianus.Public.Catalog
     Ianus.Public.QR
+    Ianus.Public.Session
     Ianus.RateLimit
     Ianus.Security
     Ianus.Simplex
@@ -79,7 +81,7 @@ test-suite ianus-unit
   type: exitcode-stdio-1.0
   hs-source-dirs: test
   main-is: Main.hs
-  other-modules: QRChatSpec, AvatarFixture, ConfigSpec, LinkRegistrySpec, LocalSpec, LoggingSpec, ProfileSpec, PublicCommandSpec, RetrySpec, StoreSpec
+  other-modules: CommandParitySpec, QRChatSpec, AvatarFixture, ConfigSpec, LinkRegistrySpec, LocalSpec, LoggingSpec, ProfileSpec, PublicCommandSpec, RetrySpec, StoreSpec
   ghc-options: -threaded
   build-depends:
     base, aeson, async, bytestring, containers, directory, filepath, ianus,

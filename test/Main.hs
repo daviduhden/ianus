@@ -16,6 +16,7 @@
 
 module Main (main) where
 
+import CommandParitySpec (commandParityTests)
 import qualified ConfigSpec
 import Control.Monad (unless)
 import Data.Aeson (eitherDecodeStrict')
@@ -110,6 +111,7 @@ main = do
     loggingTests
     profileTests
     publicCommandTests
+    commandParityTests
     qrChatTests
     storeTests
     retryTests
