@@ -253,20 +253,31 @@ Inspect any incompatible backup offline and preserve the original pair.
 
 ### Change relay infrastructure
 
-Transport policy is loaded when the controller starts. To migrate a pinned
-relay, first add the new authorized endpoint and credential alongside the
-old one and restart from a clean shutdown. Existing queues and permanent
-address links can still refer to the old relay. Outstanding one-time
-invitations also retain their original queue and aliases. Before retiring a
-relay, revoke unused invitations that depend on it. If individual links
-cannot be associated with the old relay, review the outstanding inventory
-with the operator. Issue replacement invitations after the new relay list
-is active. Coordinate the transition
-with peers and retain the old authorization while those queues are needed.
-Removing an old pin denies subsequent connections to it, including attempts
-from restored queues. Updating a list does not move a remote queue. A lost
-contact link may require explicit rotation and redistribution after checking
-the service state.
+Ianus accepts **one SMP identity** in either mode and **one XFTP identity**
+in group mode. To add an alias for the same server, use the same CA pin,
+effective port and authentication. Verify that every alias reaches the same
+queues. A different pin or port is a replacement, even at the same hostname.
+Direct mode can configure multiple XFTP identities.
+
+1. Rehearse a replacement with disposable identities and private relays.
+   Inventory outstanding invitation IDs, reusable links, group roles and
+   active contacts privately. Arrange a maintenance window with peers.
+2. Before retiring the old server, identify unused invitations and decide
+   explicitly which to revoke. Review reusable links separately with their
+   owners. Changing TOML cannot migrate a queue or invalidate a copied URI.
+3. Stop the service and back up the complete state and configuration.
+   Replace the server entry and credential, validate the configuration and
+   start once. Inspect `ianus status`, `ianus address`, group states and
+   the pending inventory before authorizing any replacement links.
+4. Check delivery with cooperating peers. Established connections can still
+   depend on the old infrastructure and may need to be re-established.
+   Distribute new links privately. Follow the same restore precautions as
+   for a host move if the destination has processed traffic.
+
+Removing a pin changes eligibility for locally issued links. A peer can
+still select that relay for transport, including on restored connections.
+Enforce outbound restrictions at the host and proxy, including name
+resolution. Test the effective policy independently of `strict_servers`.
 
 When an existing address contains an unauthorized SMP endpoint, Ianus suspends
 address export, admissions and profile changes. The upstream profile update can
