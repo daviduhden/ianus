@@ -137,7 +137,9 @@ erase a URI already distributed to a recipient.
 review backlog exceeds the cap. Operators can still inspect and reject
 pending rows. `limits.max_group_connections` bounds the locally visible
 member and link connections counted for each group. Missing listener queues,
-excessive fanout or an incomplete check suspend link operations. A group
+excessive fanout or an incomplete check suspend issuance and export.
+Revocation checks the local listener separately so a large membership
+alone cannot prevent removal. A group
 with an authorized link can still contain participants whose connections
 to one another are invisible to Ianus.
 
@@ -323,7 +325,14 @@ from the registry.
 
 Use `ianus group revoke-link ID --yes` to revoke the link managed by the
 bot for that group. Inspect `ianus group status ID` after an interrupted
-operation. A recorded issuance prevents automatic replacement. Explicit
+operation. An authorized operator can still revoke the link during registry
+write suspension if the local listener and role can be verified and the
+durable issuance marker exists or can be created. This path does not return
+the URI. The listener must still use the configured SMP identity, port and known
+aliases. A changed invitation host requirement or an oversized member roster
+alone does not block removal. Restore the authorized relay configuration
+under the operator's egress policy if its identity has changed.
+A recorded issuance prevents automatic replacement. Explicit
 reconciliation authorizes a new attempt. A role change can stop future
 distribution while previously distributed invitations remain usable.
 

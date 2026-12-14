@@ -24,6 +24,8 @@ module Ianus.Group (
     groupInvitationLink,
     groupInvitationLinkFor,
     publishGroupLinkFor,
+    revokeGroupChecked,
+    reconcileChecked,
     revokeGroupLink,
     listInvitationGroups,
     groupStatus,
@@ -50,7 +52,7 @@ import Data.Text.Encoding (decodeUtf8')
 import Database.SQLite.Simple (Only (..), Query)
 import Ianus.Config
 import Ianus.Contact (Gateway, gatewayGroupLimiter, gatewayPrefix, gatewayRegistry, sendGroupLinkReply, withGatewayController)
-import Ianus.GroupQueues (QueuePolicy (..), knownGroupQueues)
+import Ianus.GroupQueues (QueuePolicy (..), knownGroupQueues, knownLinkQueues)
 import Ianus.LinkRegistry (LinkKind (GeneratedLink), LinkRegistry, recordLink, requireRegistryWritable)
 import Ianus.RateLimit (admit)
 import Ianus.Security (AdminError (..), reject)
@@ -59,12 +61,13 @@ import Ianus.Storage (groupLinkAttempted, recordGroupLinkAttempt)
 import Simplex.Chat.Controller (ChatCommand (APICreateGroupLink, APIDeleteChat, APIDeleteGroupLink, APIGetGroupLink, APIGroupInfo, APIJoinGroup, APILeaveGroup), ChatController (chatStore, currentUser), ChatDeleteMode (CDMFull), ChatError (ChatErrorStore), ChatResponse (CRGroupDeletedUser, CRGroupInfo, CRGroupLink, CRGroupLinkCreated, CRGroupLinkDeleted, CRLeftMemberUser, CRUserAcceptedGroupSent))
 import Simplex.Chat.Messages (ChatRef (ChatRef), ChatType (CTGroup))
 import Simplex.Chat.Store (StoreError (SEGroupLinkNotFound, SEGroupNotFound), withTransaction)
-import Simplex.Chat.Types (BoolDef (BoolDef), CReqClientData (CRDataGroup), ConnReqContact, ConnReqInvitation, GroupInfo (GroupInfo, businessChat, groupId, membership, useRelays), GroupLink (GroupLink, acceptMemberRole, connLinkContact, groupLinkId, userContactLinkId), GroupLinkId (GroupLinkId), GroupMember (GroupMember, memberRole, memberStatus), GroupMemberStatus (..), MsgFilter (MFNone), User (User, activeUser, userId))
+import Simplex.Chat.Types (BoolDef (BoolDef), CReqClientData (CRDataGroup), ConnReqContact, ConnReqInvitation, GroupInfo (GroupInfo, businessChat, groupId, membership, useRelays), GroupLink (GroupLink, acceptMemberRole, connLinkContact, groupLinkId, userContactLinkId), GroupLinkId (GroupLinkId), GroupMember (GroupMember, memberRole, memberStatus), GroupMemberStatus (..), MsgFilter (MFNone), User (User, activeUser, userId), groupMemberId')
 import Simplex.Chat.Types.Shared (GroupMemberRole (GRAdmin, GRMember, GRObserver, GROwner))
 import Simplex.Messaging.Agent.Protocol (ConnReqUriData (crClientData, crSmpQueues), ConnectionRequestUri (CRContactUri, CRInvitationUri), CreatedConnLink (CCLink), SMPQueue (qServer), simplexConnReqUri)
 import Simplex.Messaging.Agent.Store.Common (DBStore)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import Simplex.Messaging.Encoding.String (strDecode, strEncode)
+import Simplex.Messaging.Protocol (SMPServer)
 import Simplex.Messaging.Util (decodeJSON)
 import System.Timeout (timeout)
 
@@ -78,9 +81,12 @@ managedGroup cfg GroupInfo{groupId, businessChat, useRelays = BoolDef relayed, m
         && memberStatus `elem` [GSMemConnected, GSMemComplete, GSMemCreator]
 
 validGroupURI :: Config -> GroupLinkId -> ConnReqContact -> Bool
-validGroupURI cfg token@(GroupLinkId raw) (CRContactUri details _) =
+validGroupURI cfg = validLink (invitationServerAllowed cfg)
+
+validLink :: (SMPServer -> Bool) -> GroupLinkId -> ConnReqContact -> Bool
+validLink allowed token@(GroupLinkId raw) (CRContactUri details _) =
     B.length raw == 16
-        && all (invitationServerAllowed cfg . qServer) (crSmpQueues details)
+        && all (allowed . qServer) (crSmpQueues details)
         && case crClientData details >>= decodeJSON of
             Just (CRDataGroup actual) -> actual == token
             Nothing -> False
@@ -155,17 +161,34 @@ requireSameLink gw cfg cc gid uri =
         _ -> groupUnavailable
 
 revokeGroupLink :: Gateway -> Int64 -> IO Text
-revokeGroupLink gw gid = withGatewayController gw $ \cfg cc -> do
+revokeGroupLink gw gid = revokeGroupChecked gw gid (pure ())
+
+revokeGroupChecked :: Gateway -> Int64 -> IO () -> IO Text
+revokeGroupChecked gw gid validate = withGatewayController gw $ \cfg cc -> do
     uid <- withScope cfg cc gid
-    uri <- readLink gw cfg cc gid
-    recordGroupLinkAttempt (gatewayPrefix gw) gid
-    sendGuardedGroupCmd cc gid (requireSameLink gw cfg cc gid uri) (APIDeleteGroupLink gid) >>= \case
+    -- Do not export or insert a URI to revoke it. The listener must still
+    -- belong to the configured relay, even if issuance rules have changed.
+    let target = do
+            current <- withScope cfg cc gid
+            unless (current == uid) groupUnavailable
+            policy <- knownLinkQueues cfg cc gid
+            unless (policy == QueuesAllowed) groupUnavailable
+            inspectLocalLink (configuredSmpServer cfg) cfg cc uid gid >>= \case
+                LinkReady uri -> pure uri
+                _ -> groupUnavailable
+    expected <- target
+    let authorize = validate >> target >>= \actual -> unless (actual == expected) groupUnavailable
+    recorded <- groupLinkAttempted (gatewayPrefix gw) gid
+    unless recorded $ recordGroupLinkAttempt (gatewayPrefix gw) gid
+    sendGuardedGroupCmd cc gid authorize (APIDeleteGroupLink gid) >>= \case
         Right (CRGroupLinkDeleted User{userId} info@GroupInfo{groupId})
             | uid == userId && gid == groupId && managedGroup cfg info ->
                 inspectLink cfg cc uid gid >>= \case
                     LinkMissing -> pure "revoked"
-                    _ -> groupUnavailable
-        _ -> groupUnavailable
+                    _ -> uncertain
+        _ -> uncertain
+  where
+    uncertain = reject "Group link revocation unconfirmed. Inspect group status before retrying."
 
 -- Each value is an observation of the official store, scoped to this identity.
 -- Link material is present only in the exportable state and is never rendered
@@ -254,12 +277,15 @@ readLink gw cfg cc gid =
         _ -> groupUnavailable
 
 inspectLink :: Config -> ChatController -> Int64 -> Int64 -> IO GroupState
-inspectLink cfg cc uid gid =
+inspectLink cfg = inspectLocalLink (invitationServerAllowed cfg) cfg
+
+inspectLocalLink :: (SMPServer -> Bool) -> Config -> ChatController -> Int64 -> Int64 -> IO GroupState
+inspectLocalLink allowed cfg cc uid gid =
     sendChatCmd cc (APIGetGroupLink gid) >>= \case
         Left (ChatErrorStore (SEGroupLinkNotFound info@GroupInfo{groupId}))
             | gid == groupId && managedGroup cfg info -> pure LinkMissing
         Right (CRGroupLink User{userId} info linkInfo@GroupLink{userContactLinkId, groupLinkId, connLinkContact = CCLink storedUri _})
-            | userId == uid -> case nativeLink cfg gid info linkInfo of
+            | userId == uid -> case localURI allowed cfg gid info linkInfo of
                 Nothing -> pure PolicyViolation
                 Just uri -> do
                     -- A subscriber can update roles and links outside the Ianus mutex.
@@ -279,19 +305,22 @@ inspectLink cfg cc uid gid =
         _ -> pure StateUnknown
 
 nativeLink :: Config -> Int64 -> GroupInfo -> GroupLink -> Maybe Text
-nativeLink cfg gid info@GroupInfo{groupId} GroupLink{connLinkContact = CCLink uri _, groupLinkId, acceptMemberRole}
+nativeLink cfg = localURI (invitationServerAllowed cfg) cfg
+
+localURI :: (SMPServer -> Bool) -> Config -> Int64 -> GroupInfo -> GroupLink -> Maybe Text
+localURI allowed cfg gid info@GroupInfo{groupId} GroupLink{connLinkContact = CCLink uri _, groupLinkId, acceptMemberRole}
     | gid == groupId
         && managedGroup cfg info
         && acceptMemberRole `elem` [GRMember, GRObserver]
-        && validGroupURI cfg groupLinkId uri =
+        && validLink allowed groupLinkId uri =
         either (const Nothing) Just (decodeUtf8' $ strEncode $ simplexConnReqUri uri)
     | otherwise = Nothing
 
 -- Only a typed, group-scoped missing-link response authorizes creation. An
 -- uncertain result is reconciled from the store on a later pass. A link
 -- already on disk (including one outside policy) is never rotated here.
-ensureMissing :: Gateway -> Config -> ChatController -> Int64 -> Bool -> IO ()
-ensureMissing gw cfg cc gid confirmed =
+ensureMissing :: Gateway -> Config -> ChatController -> Int64 -> Bool -> IO () -> IO ()
+ensureMissing gw cfg cc gid confirmed validate =
     inspectGroup gw cfg cc gid >>= \case
         LinkMissing -> issue
         LinkMissingAfterIssue | confirmed -> issue
@@ -303,7 +332,7 @@ ensureMissing gw cfg cc gid confirmed =
         requireRegistryWritable (gatewayRegistry gw)
         recordGroupLinkAttempt (gatewayPrefix gw) gid
         uid <- withScope cfg cc gid
-        timeout 60000000 (sendChatCmd cc $ APICreateGroupLink gid GRMember) >>= \case
+        timeout 60000000 (sendGuardedGroupCmd cc gid validate $ APICreateGroupLink gid GRMember) >>= \case
             Just (Right (CRGroupLinkCreated User{userId} info linkInfo))
                 | uid == userId
                 , Just uri <- nativeLink cfg gid info linkInfo ->
@@ -340,8 +369,11 @@ recordRestoredLinks registry cfg prefix store uid = page 0
             _ -> pure ()
 
 reconcileGroup :: Gateway -> Int64 -> IO Text
-reconcileGroup gw gid = withGatewayController gw $ \cfg cc -> do
-    ensureMissing gw cfg cc gid True
+reconcileGroup gw gid = reconcileChecked gw gid (pure ())
+
+reconcileChecked :: Gateway -> Int64 -> IO () -> IO Text
+reconcileChecked gw gid validate = withGatewayController gw $ \cfg cc -> do
+    ensureMissing gw cfg cc gid True validate
     stateName <$> inspectGroup gw cfg cc gid
 
 -- An incoming group invitation can be declined in the official client by
@@ -350,14 +382,19 @@ reconcileGroup gw gid = withGatewayController gw $ \cfg cc -> do
 rejectGroup :: Gateway -> Int64 -> IO Text
 rejectGroup gw gid = withGatewayController gw $ \cfg cc -> do
     uid <- withScope cfg cc gid
-    sendChatCmd cc (APIGroupInfo gid) >>= \case
-        Right (CRGroupInfo User{userId} GroupInfo{groupId, membership = GroupMember{memberStatus = GSMemInvited, memberRole}})
-            | memberRole /= GROwner && uid == userId && gid == groupId ->
-                sendChatCmd cc (APIDeleteChat (ChatRef CTGroup gid Nothing) (CDMFull False)) >>= \case
-                    Right (CRGroupDeletedUser User{userId = owner} GroupInfo{groupId = deleted} _ True)
-                        | uid == owner && gid == deleted -> pure "rejected"
-                    _ -> groupUnavailable
-        _ -> groupUnavailable
+    let pendingMember = do
+            current <- withScope cfg cc gid
+            unless (uid == current) groupUnavailable
+            sendChatCmd cc (APIGroupInfo gid) >>= \case
+                Right (CRGroupInfo User{userId} GroupInfo{groupId, membership = member@GroupMember{memberStatus = GSMemInvited, memberRole}})
+                    | memberRole /= GROwner && uid == userId && gid == groupId -> pure (groupMemberId' member)
+                _ -> groupUnavailable
+    expected <- pendingMember
+    let authorize = pendingMember >>= \actual -> unless (actual == expected) groupUnavailable
+    sendGuardedGroupCmd cc gid authorize (APIDeleteChat (ChatRef CTGroup gid Nothing) (CDMFull False) Nothing) >>= \case
+        Right (CRGroupDeletedUser User{userId = owner} GroupInfo{groupId = deleted} _ True)
+            | uid == owner && gid == deleted -> pure "rejected"
+        _ -> reject "Group rejection unconfirmed. Inspect group status before retrying."
 
 leaveGroup :: Gateway -> Int64 -> IO Text
 leaveGroup gw gid = withGatewayController gw $ \cfg cc -> do
@@ -487,7 +524,7 @@ withGroupLinksOn gw wake action = do
                 -- agent queue audit on every sweep for each such group.
                 attempted <- groupLinkAttempted (gatewayPrefix gw) gid
                 unless attempted $ do
-                    let provision = withGatewayController gw $ \cfg cc -> ensureMissing gw cfg cc gid False
+                    let provision = withGatewayController gw $ \cfg cc -> ensureMissing gw cfg cc gid False (pure ())
                     provision `catch` \(AdminError _) -> pure ()
                     threadDelay (max 1000000 ((60000000 + limit - 1) `div` limit))
             )

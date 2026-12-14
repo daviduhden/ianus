@@ -353,7 +353,7 @@ deleteInvitation :: ChatController -> UserId -> Int64 -> IO ()
 deleteInvitation cc uid ident =
     -- Inside the upstream connection lock CTContactConnection rechecks that
     -- contact_id is NULL. A concurrently consumed link cannot delete a chat.
-    sendChatCmd cc (APIDeleteChat (ChatRef CTContactConnection ident Nothing) (CDMFull False)) >>= \case
+    sendChatCmd cc (APIDeleteChat (ChatRef CTContactConnection ident Nothing) (CDMFull False) Nothing) >>= \case
         Right (CRContactConnectionDeleted User{userId = owner} PendingContactConnection{pccConnId})
             | owner == uid && pccConnId == ident -> pure ()
         _ -> Security.reject "Invitation revocation unconfirmed. Inspect pending invitations before retrying."
@@ -399,7 +399,7 @@ showContact (Gateway _ cc _ uid mutex _ _) ident =
 removeContact :: Gateway -> Int64 -> IO ()
 removeContact (Gateway _ cc _ uid mutex _ _) ident = withMVar mutex $ \_ -> do
     void $ activeContact cc uid ident
-    sendChatCmd cc (APIDeleteChat (ChatRef CTDirect ident Nothing) (CDMFull False)) >>= \case
+    sendChatCmd cc (APIDeleteChat (ChatRef CTDirect ident Nothing) (CDMFull False) Nothing) >>= \case
         Right (CRContactDeleted User{userId = owner} ct) | owner == uid && contactId' ct == ident -> pure ()
         _ -> Security.reject "Could not remove the direct contact."
 

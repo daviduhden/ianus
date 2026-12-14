@@ -16,7 +16,7 @@
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedStrings #-}
 
-module Ianus.GroupQueues (QueuePolicy (..), knownGroupQueues, classifyQueues) where
+module Ianus.GroupQueues (QueuePolicy (..), knownGroupQueues, knownLinkQueues, classifyQueues) where
 
 import Control.Concurrent.STM (readTVarIO)
 import Control.Monad.Except (runExceptT)
@@ -46,7 +46,15 @@ classifyQueues cfg incoming
 -- Query the local stores only. Release the chat transaction before inspecting
 -- the agent, and compare the scoped route IDs again before granting access.
 knownGroupQueues :: Config -> ChatController -> Int64 -> IO QueuePolicy
-knownGroupQueues cfg cc@ChatController{currentUser} gid = do
+knownGroupQueues = checkQueues True
+
+-- Revocation only needs the local listener. A large member roster must
+-- not prevent its removal. Require at least one positively verified route.
+knownLinkQueues :: Config -> ChatController -> Int64 -> IO QueuePolicy
+knownLinkQueues = checkQueues False
+
+checkQueues :: Bool -> Config -> ChatController -> Int64 -> IO QueuePolicy
+checkQueues includeMembers cfg cc@ChatController{currentUser} gid = do
     active <- readTVarIO currentUser
     case active of
         Nothing -> pure QueuesUnknown
@@ -57,14 +65,15 @@ knownGroupQueues cfg cc@ChatController{currentUser} gid = do
     budget = cfgMaxGroupConnections cfg
     -- SQL can stop after the overflow row; sort only this bounded result.
     snapshot uid = withTransaction (chatStore cc) $ \db ->
-        sort <$> (DB.query db routeQuery (uid, gid, budget + 2) :: IO [(Int, Maybe AgentConnId)])
+        sort <$> (DB.query db routeQuery (uid, gid, includeMembers, budget + 2) :: IO [(Int, Maybe AgentConnId)])
     inspect uid = do
         first <- snapshot uid
         case first of
             (0, Nothing) : rows
                 | length rows <= budget
                 , Just routes <- traverse route rows -> do
-                    policy <- verify (catMaybes routes)
+                    let listeners = catMaybes routes
+                    policy <- if not includeMembers && null listeners then pure QueuesUnknown else verify listeners
                     if policy /= QueuesAllowed
                         then pure policy
                         else do
@@ -93,7 +102,7 @@ routeQuery =
     \ UNION ALL SELECT 2,c.agent_conn_id FROM target t \
     \ JOIN group_members m ON m.user_id=t.user_id AND m.group_id=t.group_id AND m.member_category<>'user' \
     \ JOIN connections c ON c.user_id=t.user_id AND c.group_member_id=m.group_member_id \
-    \ AND c.conn_type='member' AND c.conn_status<>'deleted' \
+    \ AND ? AND c.conn_type='member' AND c.conn_status<>'deleted' \
     \ UNION ALL SELECT 3,c.agent_conn_id FROM target t \
     \ JOIN user_contact_links l ON l.user_id=t.user_id AND l.group_id=t.group_id \
     \ LEFT JOIN connections c ON c.user_id=t.user_id AND c.user_contact_link_id=l.user_contact_link_id \
