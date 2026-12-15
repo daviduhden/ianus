@@ -152,6 +152,15 @@
                  sendGroupMemberMessages user (GIK gInfo'' gks) conn [XGrpLinkMem profileToSend (Just $ groupMemberKey gks)]
 --- a/src/Simplex/Chat/Library/Commands.hs
 +++ b/src/Simplex/Chat/Library/Commands.hs
+@@ -40,7 +40,7 @@
+ import Data.Functor (($>))
+ import Data.Functor.Identity (Identity (..), runIdentity)
+ import Data.Int (Int64)
+-import Data.List (dropWhileEnd, find, foldl', isSuffixOf, partition, sortOn, zipWith4)
++import Data.List (dropWhileEnd, find, foldl', isSuffixOf, partition, zipWith4)
+ import Data.List.NonEmpty (NonEmpty (..))
+ import qualified Data.List.NonEmpty as L
+ import Data.Map.Strict (Map)
 @@ -74,7 +74,7 @@
  import Simplex.Chat.Image (cropToSquare, decodeResizable, resizeImageDataUri)
  import Simplex.Chat.Markdown
@@ -161,6 +170,14 @@
  import Simplex.Chat.Messages.CIContent
  import Simplex.Chat.Messages.CIContent.Events
  import Simplex.Chat.Operators
+@@ -155,6 +155,7 @@
+ #else
+ import Data.Bifunctor (bimap, first, second)
+ import qualified Data.ByteArray as BA
++import Data.List (sortOn)
+ import qualified Database.SQLite.Simple as SQL
+ import Simplex.Chat.Archive
+ import Simplex.Messaging.Agent.Client (SubInfo (..), agentClientStore, cancelWorker, getAgentQueuesInfo, getAgentWorkersDetails, getAgentWorkersSummary, temporaryOrHostError)
 @@ -4377,7 +4377,7 @@
        createInternalChatItem user cd (CISndGroupE2EEInfo $ e2eInfoGroup gInfo) Nothing
        createGroupFeatureItems user cd CISndGroupFeature gInfo

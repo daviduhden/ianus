@@ -33,6 +33,8 @@ When rebasing the Chat warnings patch, check both branches of
 getSupportScopeMembersByIndexes. SQLite calls getSupportScopeMemberByIndex
 for each index while PostgreSQL uses a single query. Keep the helper's
 CPP guard aligned with its caller and verify both builds with -Werror.
+In Chat's Library.Commands, check whether sortOn is still used only by
+SlowSQLQueries before moving it out of the SQLite import block.
 Verify a missing schema or local binding stops startup before migration.
 Check the PostgreSQL plan selects vendor/current/postgresql-simple. Apply
 both PostgreSQL patches against the recorded sources and confirm there is
