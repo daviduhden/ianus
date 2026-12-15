@@ -27,9 +27,11 @@ import qualified Data.Text as T
 import Data.Time.Clock (addUTCTime)
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Ianus.Contact (DeliveryOutcome (..), admissionAttempt, trackDelivery)
-import Ianus.Public.Command (emptySubscriptionGate, expiredByOtherSubscription, freshPublicTimestamp, matchesPublicCommand, subscriptionAvailable, updateSubscriptions)
+import Ianus.Public.Command (emptySubscriptionGate, expiredByOtherSubscription, freshPublicTimestamp, matchesPublicCommand, privateLinkAllowed, subscriptionAvailable, updateSubscriptions)
 import Ianus.RateLimit (QueueResult (..), emptyWindow, tryEnqueuePublic)
 import Simplex.Chat.Messages (ChatType (CTDirect, CTGroup, CTLocal))
+import Simplex.Chat.Types.Preferences (DirectMessagesGroupPreference (DirectMessagesGroupPreference), FullGroupPreferences (directMessages), GroupFeatureEnabled (FEOff, FEOn), defaultGroupPrefs)
+import Simplex.Chat.Types.Shared (GroupMemberRole (GRAdmin, GRMember, GRModerator, GRObserver, GROwner))
 import Simplex.Messaging.Agent.Protocol (SubscriptionStatus (SSActive, SSPending))
 
 publicCommandTests :: IO ()
@@ -37,10 +39,25 @@ publicCommandTests = do
     let check label value = unless value $ fail label
         group = matchesPublicCommand CTGroup
         direct = matchesPublicCommand CTDirect
-    check "public help contexts" $ all (\cmd -> direct cmd && group cmd) ["!help", "!ping", "!privacy"]
+    check "private commands never enter the group queue" $
+        all
+            (\cmd -> direct cmd && not (group cmd))
+            ["!help", "!help address", "!ping", "!privacy", "!about", "!license", "!status", "!address --qr", "!invite --qr", "!group commands", "!group info", "!group status", "!group revoke-link", "!group reconcile", "!cancel", "!confirm CODE"]
+    let policy enabled role = defaultGroupPrefs{directMessages = DirectMessagesGroupPreference enabled role}
+        closed = policy FEOff Nothing
+        moderated = policy FEOn (Just GRModerator)
+    check "restricted groups protect private links" $
+        all
+            ( \prefs ->
+                all (\role -> not $ privateLinkAllowed role prefs) [GRObserver, GRMember]
+                    && all (\role -> privateLinkAllowed role prefs) [GRModerator, GRAdmin, GROwner]
+            )
+            [closed, moderated]
+    check "open groups respect the sender's own role" $
+        privateLinkAllowed GRMember (policy FEOn Nothing) && not (privateLinkAllowed GRObserver (policy FEOn (Just GRMember)))
     check "no group admin IDs" $ all (not . group) ["!contacts list", "!group link 42", "!message recent 42", "!admin", "!address"]
     check "oversized commands rejected" $ not $ direct ("!message send 1 " <> T.replicate 2048 "界")
-    check "group public command and legacy spelling" $ group "/link" && group "!link"
+    check "group public command and legacy spelling" $ all group ["/link", "!link", "!group link", "/link --qr", "!link --qr", "!group link --qr"]
     check "direct command cannot request the group link" $ direct "!invite" && all (not . direct) ["/link", "!link"]
     check "group cannot mint individual invitations" $ not (group "!invite")
     check "command matching uses the entire case-sensitive body" $

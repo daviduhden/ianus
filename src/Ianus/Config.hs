@@ -132,7 +132,7 @@ groupCommandEnabled cfg gid command =
     cfgGroupEnabled cfg
         && gid > 0
         && maybe True (== gid) (cfgGroupId cfg)
-        && (command /= "admin_requests" || cfgRemoteEnabled cfg)
+        && command `elem` ["link", "source"]
         && M.findWithDefault False command (M.findWithDefault defaults gid overrides)
   where
     GroupCommands defaults overrides = cfgGroupCommands cfg
@@ -423,14 +423,19 @@ cleanMultiline = T.all (\c -> not (isControl c) || c == '\n')
 
 decodeGroupCommands :: Bool -> Toml.Table -> Checked GroupCommands
 decodeGroupCommands remoteEnabled group = do
-    let standard = M.fromList [("help", True), ("info", True), ("link", True), ("admin_requests", False)]
-        keys = M.keys standard
+    let standard = M.fromList [("link", True), ("source", True)]
+        keys = ["help", "info", "admin_requests"] ++ M.keys standard
         readPolicy table = do
             let policy = ("group.commands", table)
             known keys policy
             values <- M.traverseWithKey (\key _ -> bool policy key) table
             require (remoteEnabled || M.lookup "admin_requests" values /= Just True) "Group administration requests require administration.remote_enabled = true."
-            pure values
+            -- Preserve old source opt-outs without reviving group administration.
+            case M.lookup "info" values of
+                Nothing -> pure values
+                Just legacy -> do
+                    require (maybe True (== legacy) $ M.lookup "source" values) "Conflicting group.commands.info and source."
+                    pure $ M.insert "source" legacy values
     (_, commands) <- optionalSection group "commands" ("overrides" : keys)
     defaults <- (`M.union` standard) <$> readPolicy (M.delete "overrides" commands)
     let override (key, Toml.Table settings)

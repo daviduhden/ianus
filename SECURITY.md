@@ -231,8 +231,8 @@ raw IP sockets. The daemon still needs ordinary TCP and Unix sockets.
 See [operator grants](docs/bot-config.md#authorize-a-remote-operator).
 A compromised operator account can exercise its permissions. Grant only
 what is needed. The daemon requires a local opt-in and a live contact
-binding for global privileges. Separate group delegation is disabled by
-default. Grant changes and remote operations share a serial gate. A
+binding for global privileges. Group commands cannot exercise operator
+permissions. Grant changes and remote operations share a serial gate. A
 private socket pair enforces peer credentials, framing, command equality
 and readiness independently of the CLI listener. The peer UID identifies
 the local adapter. Chat authorization depends on the original delivered
@@ -274,6 +274,13 @@ The link registry size limit protects only its own main file.
 
 Commands are case-sensitive, standalone text. Outer whitespace, quotes,
 forwards, edits, attachments and scoped group conversations are ineligible.
+Group replies contain only the verified group invitation (text or QR). Address and personal invitation requests
+require a direct chat and a fresh check of the contact's shared groups.
+A restricted group requires moderator, administrator or owner status.
+The decision uses local membership data. It cannot identify an unrelated
+incognito profile, anticipate undelivered role changes or recall links
+already shared. Revoke exposed capabilities explicitly.
+
 The bot accepts `/link` and the older `!link` spelling in the main group chat
 and `!invite` in an admitted direct chat. Both group spellings consume the
 same conversation budget. Work can be dropped when a queue fills, the

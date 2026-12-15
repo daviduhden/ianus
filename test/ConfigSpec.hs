@@ -108,7 +108,7 @@ run = do
     check "default welcome explains commands" $ "!help" `T.isInfixOf` cfgWelcomeMessage cfg
     check "remote access and group delegation default off" $ not (cfgRemoteEnabled cfg || groupCommandEnabled cfg 42 "admin_requests")
     check "default group policy permits ordinary operations only" $
-        all (groupCommandEnabled cfg 42) ["help", "info", "link"] && not (groupCommandEnabled cfg 42 "unknown")
+        all (groupCommandEnabled cfg 42) ["source", "link"] && all (not . groupCommandEnabled cfg 42) ["help", "info", "unknown"]
     check "initial language and member limit" $ not (cfgBotSpanish cfg) && cfgMemberLimit cfg == 2
     let remoteConfig = T.replace "remote_enabled = false" "remote_enabled = true"
         override gid body = "\n[group.commands.overrides." <> gid <> "]\n" <> body <> "\n"
@@ -117,11 +117,15 @@ run = do
     custom <- parse $ remoteConfig $ T.replace "language = \"en\"" "language = \"es\"" restrictedGroup
     check "language and remote opt-in parsed" $ cfgBotSpanish custom && cfgRemoteEnabled custom
     check "overrides inherit defaults without crossing groups" $
-        groupCommandEnabled custom 42 "help"
-            && groupCommandEnabled custom 42 "admin_requests"
+        groupCommandEnabled custom 42 "source"
+            && not (groupCommandEnabled custom 42 "admin_requests")
             && not (groupCommandEnabled custom 42 "link")
             && not (groupCommandEnabled custom 43 "admin_requests")
             && groupCommandEnabled custom 43 "link"
+    legacyPolicy <- parse $ valid <> override "42" "info = false\nhelp = true"
+    check "legacy group policy cannot leak help or enable downloads" $
+        all (not . groupCommandEnabled legacyPolicy 42) ["help", "source"] && groupCommandEnabled legacyPolicy 43 "source"
+    check "reject conflicting source controls" $ invalid $ valid <> override "42" "info = false\nsource = true"
     forM_ ["0", "-1", "042", "9223372036854775808", "name"] $ \bad ->
         check "reject ambiguous group policy target" $ invalid $ valid <> override bad "link = false"
     forM_ ["unexpected = false", "help = 0", "link = true\nlink = false"] $ \bad ->
@@ -140,7 +144,7 @@ run = do
             && cfgMemberLimit legacyBot == 2
     groupCfg <- parse $ withGroup "42" dual
     check "one dual-address relay is a single group server" $ cfgGroupEnabled groupCfg && cfgGroupId groupCfg == Just 42
-    check "group selection constrains commands" $ groupCommandEnabled groupCfg 42 "info" && not (groupCommandEnabled groupCfg 43 "info")
+    check "group selection constrains commands" $ groupCommandEnabled groupCfg 42 "source" && not (groupCommandEnabled groupCfg 43 "source")
     forM_ ["0", "-1", "9223372036854775808", "1.5", "\"42\""] $ \value ->
         check "invalid group ID rejected" $ invalid $ withGroup value valid
     check "invalid group switch" $ invalid $ T.replace "[group]\nenabled = true" "[group]\nenabled = 'yes'" valid
@@ -387,7 +391,7 @@ run = do
         , ("max_pending_requests = 100", "max_pending_requests = 0")
         , ("language = \"en\"", "language = \"fr\"")
         , ("remote_enabled = false", "remote_enabled = 1")
-        , ("admin_requests = false", "admin_requests = true")
+        , ("source = true", "source = 0")
         , ("public_per_member_per_minute = 2", "public_per_member_per_minute = 0")
         , ("public_per_member_per_minute = 2", "public_per_member_per_minute = 10001")
         , ("max_concurrent_operations = 1", "max_concurrent_operations = 2")

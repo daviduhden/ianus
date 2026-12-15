@@ -22,6 +22,9 @@ module Ianus.Public.Command (
     PublicOperation (..),
     PublicRequest (..),
     publicRequest,
+    GroupRequest (..),
+    groupRequest,
+    privateLinkAllowed,
     matchesPublicCommand,
     freshPublicTimestamp,
     expiredByOtherSubscription,
@@ -35,6 +38,7 @@ import qualified Data.ByteString as B
 import Data.Char (isControl)
 import Data.Int (Int64)
 import qualified Data.Map.Strict as Map
+import Data.Maybe (isJust)
 import qualified Data.Set as Set
 import Data.Text (Text)
 import qualified Data.Text as T
@@ -44,6 +48,8 @@ import Simplex.Chat.Messages (AChatItem (AChatItem), CIDirection (CIDirectRcv, C
 import Simplex.Chat.Messages.CIContent (CIContent (CIRcvMsgContent), SMsgDirection (SMDRcv))
 import Simplex.Chat.Protocol (MsgContent (MCText))
 import Simplex.Chat.Types (GroupInfo (membership), GroupMember (GroupMember, blockedByAdmin, groupId), IsContact (contactId'), groupId', groupMemberId', memberActive, memberPending)
+import Simplex.Chat.Types.Preferences (FullGroupPreferences, SGroupFeature (SGFDirectMessages), groupFeatureMemberAllowed')
+import Simplex.Chat.Types.Shared (GroupMemberRole (GRAdmin, GRMember, GRModerator, GROwner))
 import Simplex.Messaging.Agent.Protocol (SubscriptionStatus (SSActive), UserId)
 
 -- Retain the bounded original spelling for a parameterized equality check.
@@ -83,6 +89,22 @@ updateSubscriptions relay status conns (PendingSubscriptions pending) = walk (0 
                     then SubscriptionOverflow
                     else walk (n + 1) next rest
 
+-- A role exception only permits a reply in an existing direct chat.
+privateLinkAllowed :: GroupMemberRole -> FullGroupPreferences -> Bool
+privateLinkAllowed role prefs =
+    role `elem` [GRModerator, GRAdmin, GROwner]
+        || (groupFeatureMemberAllowed' SGFDirectMessages GRMember prefs && groupFeatureMemberAllowed' SGFDirectMessages role prefs)
+
+data GroupRequest = GroupLinkRequest Bool
+
+-- Closed set shared by queue admission and dispatch. Never normalize a
+-- group message through the private command parser.
+groupRequest :: Text -> Maybe GroupRequest
+groupRequest body
+    | body `elem` ["/link", "!link", "!group link"] = Just (GroupLinkRequest False)
+    | body `elem` ["/link --qr", "!link --qr", "!group link --qr"] = Just (GroupLinkRequest True)
+    | otherwise = Nothing
+
 matchesPublicCommand :: ChatType -> Text -> Bool
 matchesPublicCommand kind body =
     T.length body <= 4096
@@ -94,7 +116,7 @@ matchesPublicCommand kind body =
                 common
                     || body `elem` ["!invite", "!invite --qr", "!invite list", "!invitation create", "!invitation create --qr", "!address", "!address --qr", "!language", "!language es", "!language en", "!next", "!previous", "!admin", "!health", "!groups", "!profile", "!notifications"]
                     || any (`T.isPrefixOf` body) ["!invite list --after ", "!invite status ", "!invite revoke ", "!admin ", "!notifications ", "!contacts ", "!group ", "!invitation ", "!address ", "!profile ", "!message "]
-            CTGroup -> common || body `elem` ["/link", "!link", "!link --qr", "!group link", "!group link --qr", "!group info", "!group status", "!group commands", "!group revoke-link", "!group reconcile"]
+            CTGroup -> isJust (groupRequest body)
             _ -> False
   where
     common =

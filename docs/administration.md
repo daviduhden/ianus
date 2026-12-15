@@ -339,7 +339,9 @@ budget (default 3). The global public budget is
 `!link` uses the same limit. Neither command accepts a target
 ID. Send the command as a new, unquoted text message, using exactly the
 lowercase spelling shown. Leading or trailing whitespace, attachments, edits,
-forwards and arguments are ineligible. The event reader uses the broker item
+forwards and unsupported arguments are ineligible. Group links also accept
+`--qr`. See the [group reply policy](bot-config.md#group-conversations).
+The event reader uses the broker item
 timestamp, the latest observed subscription boundary and a 60-second
 freshness window. Clock skew or slow delivery can suppress a valid command.
 The worker rechecks the item and its sender before dispatch. Public commands

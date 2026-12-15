@@ -87,8 +87,13 @@ mutation and the response. Review partial success before permitting retries.
 
 Compare Public.Catalog with Protocol, CLI and the command parity fixtures.
 A direct operator needs a session grant bound to the original agent
-connection. Group delegation has its own policy and never accepts a target
-ID. Keep grant changes serialized with confirmation consumption and the
+connection. Keep group admission and dispatch on `groupRequest`. Only a
+verified current-group link (including QR) or the source attachment may
+leave that branch. Check disabled downloads and errors for silence. On
+upstream changes compare `requirePrivateLink` with `getContactGroupPreferences`
+and check the requesting contact's roles before and inside the send guard.
+Review imported contact links and domains before subscriber startup.
+Keep grant changes serialized with confirmation consumption and the
 private Unix handshake. Recheck both the initiating and confirming items.
 Guards inside upstream contact and group locks must never reacquire those
 locks or the gateway mutex. Check the subscription boundary and the exact

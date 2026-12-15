@@ -47,10 +47,8 @@ auto_accept = true
 # id = 42
 
 [group.commands]
-help = true
-info = true
+source = true
 link = true
-admin_requests = false
 
 # Override only the selected keys for a local group ID.
 # [group.commands.overrides.42]

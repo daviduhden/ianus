@@ -37,10 +37,8 @@ exception that hides the link command in one group.
 
 ```toml
 [group.commands]
-help = true
-info = true
+source = true
 link = true
-admin_requests = false
 
 [group.commands.overrides.42]
 link = false
@@ -56,16 +54,16 @@ operations intact. Use explicit link revocation when appropriate.
 ## Remote access and request budgets
 
 The optional `[administration]` table defaults to `remote_enabled = false`.
-Setting `admin_requests = true` anywhere requires explicit remote opt-in.
-Review operator grants and group permissions separately. Restrict changes
-to the smallest set of groups that requires them.
+Legacy `help` and `admin_requests` settings grant no group commands.
+For compatibility `admin_requests = true` still requires remote opt-in.
+Legacy `info` controls `source` when omitted in the same table. If both
+keys are present their values must agree.
 
 In `[limits]`, set `public_per_member_per_minute` to an integer from 1 to
 10000. It defaults to 2. A group also shares the conversation budget
 (`public_per_conversation_per_minute`, default 3). The global public
 budget uses `connection_requests_per_minute` (default 30). Raising one
-budget does not raise the others. Leave room for confirmations when
-choosing a per-member or per-conversation budget.
+budget does not raise the others. Leave room for confirmations in the private chat budget.
 
 ## Start in a direct chat
 
@@ -105,21 +103,20 @@ involved. Scanning is client-dependent. The CLI still supports PBM export.
 
 ## Group conversations
 
-Use `!group commands` for the effective command list. `!group info`,
-`!group status` and `!status` report public availability. `!link`,
-`/link` and `!group link` address the current group. No group command
-accepts a target ID. Members share a group budget and also have individual
-limits. Repeated help, information or link replies of the same kind to
-one member can be suppressed for ten seconds.
+Ianus only replies in the main group chat with the current group's
+reusable link (`/link`, `!link` or `!group link`, optionally with `--qr`). Commands cannot select
+another group. Errors, help, status, administration and confirmations
+stay silent, even for owners. A group request never triggers a private
+reply. The one-time `/invite` connects to Ianus personally. SimpleX does
+not provide a separate expiring group URL through this controller.
 
-With both remote administration and `admin_requests` enabled, active
-administrators and owners of the current group may request
-`!group revoke-link` or `!group reconcile`. The latter can issue a
-replacement link. Confirm in that same group. The code is visible to
-members but bound to the initiating member and connection. Ianus must
-itself have authority in the selected group. Granting this capability
-lets group administrators change link availability without local approval
-for each operation. Keep it off unless that delegation is intended.
+In an existing private chat, Ianus checks every shared group linked by
+SimpleX to that contact before returning its address or a personal
+invitation. Where ordinary members cannot message each other, only a
+moderator, administrator or owner qualifies. In open groups the sender's
+own role must permit DMs. Blocked members are excluded. The most
+restrictive result applies across groups. Independent private contacts
+remain eligible. These checks do not confer operator permissions.
 
 ## Authorize a remote operator
 

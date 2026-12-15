@@ -34,7 +34,7 @@ module Ianus.Contact (
     gatewaySession,
     directOrigin,
     invitationOrigin,
-    groupAdministrator,
+    requirePrivateLink,
     membershipIdentity,
     pendingIdentity,
     replyDirect,
@@ -119,6 +119,8 @@ import Simplex.Chat.Messages.CIContent (CIContent (CIRcvMsgContent), SMsgDirecti
 import Simplex.Chat.Protocol (MsgContent (MCText), MsgContentTag (MCText_), MsgPriority (MPNormal))
 import Simplex.Chat.Store (AddressSettings (AddressSettings, chatLayout), StoreError (SEUserContactLinkNotFound), UserContactLink (UserContactLink, addressSettings, connLinkContact), withTransaction)
 import Simplex.Chat.Types (AgentConnId, ConnReqInvitation, GroupInfo (membership), IsContact (contactId'), PendingContactConnection (PendingContactConnection, pccConnId), User (User, userId), groupId', groupMemberId')
+import Simplex.Chat.Types.Preferences (groupPrefsFromRow, mergeGroupPreferences)
+import Simplex.Chat.Types.Shared (GroupMemberRole)
 import Simplex.Messaging.Agent.Protocol (ConnReqUriData (crSmpQueues), ConnectionRequestUri (CRContactUri, CRInvitationUri), CreatedConnLink (CCLink), SMPQueue (qServer), UserId, simplexConnReqUri)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import Simplex.Messaging.Encoding.String (strEncode)
@@ -672,11 +674,31 @@ pendingIdentity (Gateway _ ChatController{chatStore} _ uid _ _ _) rid =
             [Only identity] | not (T.null identity) -> pure identity
             _ -> Security.reject "Pending request not found."
 
-groupAdministrator :: Gateway -> Int64 -> Int64 -> IO Bool
-groupAdministrator (Gateway _ ChatController{chatStore} _ uid _ _ _) gid mid =
+-- Check the requester's roles, never the bot's. Like SimpleX's
+-- getContactGroupPreferences, use the linked contact ID and both preference
+-- encodings. Every shared group must allow disclosure. No controller locks
+-- are acquired here because submission also runs this guard under a lock.
+requirePrivateLink :: Gateway -> Int64 -> IO ()
+requirePrivateLink (Gateway cfg ChatController{chatStore} _ uid _ _ _) cid =
     withTransaction chatStore $ \db -> do
-        rows <- DB.query db "SELECT 1 FROM group_members m JOIN users u ON u.user_id=m.user_id WHERE u.active_user=1 AND m.user_id=? AND m.group_id=? AND m.group_member_id=? AND m.member_category<>'user' AND m.member_role IN ('admin','owner') AND m.member_status IN ('connected','complete','creator') AND (m.member_restriction IS NULL OR m.member_restriction='unrestricted')" (uid, gid, mid) :: IO [Only Int]
-        pure (rows == [Only 1])
+        let cap = cfgMaxGroups cfg
+        rows <-
+            DB.query
+                db
+                "SELECT m.member_role, gp.preferences, gp.preferences_json, m.member_restriction \
+                \ FROM group_members m JOIN groups g ON g.group_id=m.group_id AND g.user_id=m.user_id \
+                \ JOIN group_profiles gp ON gp.group_profile_id=g.group_profile_id \
+                \ WHERE m.user_id=? AND m.contact_id=? AND m.member_category<>'user' \
+                \ AND m.member_status NOT IN ('rejected','removed','left','deleted') \
+                \ AND EXISTS (SELECT 1 FROM group_members me WHERE me.user_id=g.user_id \
+                \ AND me.group_id=g.group_id AND me.member_category='user' \
+                \ AND me.member_status IN ('connected','complete','creator')) LIMIT ?"
+                (uid, cid, cap + 1) ::
+                IO [(GroupMemberRole, Maybe Text, Maybe Text, Maybe Text)]
+        let allowed (role, encoded, received, restriction) =
+                maybe True (== "unrestricted") restriction
+                    && privateLinkAllowed role (mergeGroupPreferences $ groupPrefsFromRow encoded received)
+        unless (length rows <= cap && all allowed rows) $ Security.reject "Address is revoked or unavailable."
 
 invitationOrigin :: Gateway -> Int64 -> IO (Maybe AgentConnId)
 invitationOrigin (Gateway _ ChatController{chatStore} _ uid _ _ _) ident =
@@ -695,7 +717,8 @@ replyDirectLocked (Gateway _ cc _ uid _ _ _) cid validate body = do
     submitChecked cc uid cid validate body
 
 replyAddress :: Gateway -> Int64 -> IO () -> (Text -> Text) -> IO ()
-replyAddress gw@(Gateway cfg cc _ uid mutex _ _) cid validate render = withMVar mutex $ \enabled -> do
+replyAddress gw@(Gateway cfg cc _ uid mutex _ _) cid validateRequest render = withMVar mutex $ \enabled -> do
+    let validate = validateRequest >> requirePrivateLink gw cid
     unless enabled $ Security.reject "Address is revoked or unavailable."
     validate
     address <- currentAddress cc uid >>= maybe (Security.reject "Address is revoked or unavailable.") pure
@@ -711,7 +734,8 @@ replyAddress gw@(Gateway cfg cc _ uid mutex _ _) cid validate render = withMVar 
     submitChecked cc uid cid sameAddress body
 
 replyInvitation :: Gateway -> Int64 -> AgentConnId -> IO () -> (Text -> Text) -> Text -> IO ()
-replyInvitation gw@(Gateway cfg cc _ uid mutex _ signals) cid origin validate render unavailable = withMVar mutex $ \enabled -> do
+replyInvitation gw@(Gateway cfg cc _ uid mutex _ signals) cid origin validateRequest render unavailable = withMVar mutex $ \enabled -> do
+    let validate = validateRequest >> requirePrivateLink gw cid
     unless enabled $ Security.reject "Address is revoked or unavailable."
     validate
     void $ activeContact cc uid cid

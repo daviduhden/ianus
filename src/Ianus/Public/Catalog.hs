@@ -187,10 +187,10 @@ information language input = case input of
   where
     tr = translate language
 
--- Match whole topics. Group help may only advertise the two explicitly
--- delegated operations, even when the sender is also a direct operator.
+-- The group catalog is for local reference only. Help replies are private.
 helpText :: Language -> Bool -> [Permission] -> Text -> Text
 helpText language group grants topic
+    | group = if topic `elem` ["", "group", "link"] then "/link [--qr] · !link [--qr] · !group link [--qr]" else ""
     | T.null topic = T.intercalate "\n" (intro : common ++ contextual ++ operators)
     | null details = tr "No such topic here. Send !help." "Tema no disponible aquí. Envía !help."
     | otherwise = T.intercalate "\n" details

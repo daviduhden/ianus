@@ -35,7 +35,7 @@ import Data.List.NonEmpty (NonEmpty ((:|)))
 import Data.Text (Text)
 import Data.Text.Encoding (encodeUtf8)
 import Ianus.Config
-import Ianus.Contact (gatewaySession)
+import Ianus.Contact (gatewaySession, requirePrivateLink)
 import Ianus.Control (authorizedRequest)
 import Ianus.Database (Only (..), postgres)
 import Ianus.GroupQueues (QueuePolicy (..), knownGroupQueues)
@@ -173,6 +173,9 @@ runGatewayTests example root = do
                         _ -> pure Nothing
             eventually "ordinary member invitation was accepted" $ (/= Nothing) <$> joinedGroup
             localId <- joinedGroup >>= maybe (fail "Joined group disappeared.") pure
+            -- The DM preference defaults to off. The requester is the owner,
+            -- while the bot still has an ordinary membership.
+            withGatewayController gw $ \_ bot -> onlyContactId bot >>= requirePrivateLink gw
             check "ordinary member cannot list groups for export" . null =<< listInvitationGroups gw 0
             check "ordinary member status is distinct from a missing link" . (== "member") =<< groupStatus gw localId
             expectExportDenied gw localId
@@ -214,15 +217,20 @@ runGatewayTests example root = do
                         \cfg bot -> (== QueuesAllowed) <$> knownGroupQueues cfg bot localId
                 let incoming = withTransaction (chatStore participant) $ \db ->
                         DB.query db "SELECT COUNT(*) FROM chat_items WHERE user_id=? AND group_id=? AND item_sent=0 AND item_text=?" (ordinaryId, memberGid, link) :: IO [Only Int]
+                let otherText = withTransaction (chatStore participant) $ \db ->
+                        DB.query db "SELECT COUNT(*) FROM chat_items WHERE user_id=? AND group_id=? AND item_sent=0 AND msg_content_tag='text' AND item_text<>?" (ordinaryId, memberGid, link) :: IO [Only Int]
                 before <- incoming
-                sendChatCmd participant (APISendMessages (SRGroup memberGid Nothing False) False Nothing False (ComposedMessage Nothing Nothing (MCText "/link") mempty MPNormal :| [])) >>= \case
-                    Right CRNewChatItems{} -> pure ()
-                    _ -> fail "Ordinary member could not post the group command."
+                baseline <- otherText
+                forM_ ["!address", "!help", "!group commands", "/link"] $ \body ->
+                    sendChatCmd participant (APISendMessages (SRGroup memberGid Nothing False) False Nothing False (ComposedMessage Nothing Nothing (MCText body) mempty MPNormal :| [])) >>= \case
+                        Right CRNewChatItems{} -> pure ()
+                        _ -> fail "Ordinary member could not post the group command."
                 eventually "ordinary member received a fresh group reply" $ do
                     after <- incoming
                     pure $ case (before, after) of
                         ([Only old], [Only new]) -> new == old + 1
                         _ -> False
+                check "no group address or help text" . (== baseline) =<< otherText
             void $ reconcileGroup gw localId
             check "repeated reconciliation preserved the capability" . (== link) =<< groupInvitationLinkFor gw localId
             pure (gid, botMember, localId, link, target)

@@ -108,6 +108,6 @@ commandParityTests = do
     let admin = helpText English False [ContactsRead, GroupsRead] "admin"
         member = helpText Spanish True [] ""
     check "Unauthorized management in read-only help." $ "!contacts show ID" `T.isInfixOf` admin && not ("!contacts remove" `T.isInfixOf` admin)
-    check "Wrong commands exposed in group help." $ "!link" `T.isInfixOf` member && not (any (`T.isInfixOf` member) ["!invite", "!admin", "!group revoke-link"])
+    check "Wrong commands exposed in group help." $ "!link" `T.isInfixOf` member && not (any (`T.isInfixOf` member) ["!address", "!help", "!status", "!group info", "!invite", "!admin", "!group revoke-link"])
     check "Operator details exposed to groups." $ not $ "!contacts list" `T.isInfixOf` helpText English True [ContactsRead] "admin"
     check "Missing translation." $ information English "!privacy" /= information Spanish "!privacy"

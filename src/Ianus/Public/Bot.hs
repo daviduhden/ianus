@@ -38,7 +38,7 @@ import Ianus.Control (authorizedRequest)
 import Ianus.Group
 import Ianus.Protocol
 import Ianus.Public.Catalog
-import Ianus.Public.Command (PublicOperation (..))
+import Ianus.Public.Command (GroupRequest (..), PublicOperation (..), groupRequest)
 import Ianus.Public.QR (chatQR)
 import Ianus.Public.Session
 import Ianus.Security (AdminError (..), reject)
@@ -106,9 +106,6 @@ rights cfg gw peer stamp
                     require (active == origin)
                     pure permissions
                 _ -> pure []
-        Member gid mid _ | groupCommandEnabled cfg gid "admin_requests" -> do
-            admin <- groupAdministrator gw gid mid
-            pure [GroupsManage | admin]
         _ -> pure []
 
 -- Notices are opt-in invalidations. Only a category is retained and each
@@ -166,7 +163,7 @@ handle cfg gw op origin stamp validate = do
         directCheck cid = validate >> directOrigin gw cid >>= require . (== origin)
         reply check text = case peer of
             Direct cid _ -> replyDirect gw cid (directCheck cid >> check) text
-            Member gid _ _ -> publishGroupText gw gid (validate >> check) text
+            Member{} -> pure ()
         answer = reply (pure ())
         help permissions isGroupChat = helpText lang isGroupChat permissions (fromMaybe "" $ T.stripPrefix "!help " body)
         general permissions isGroupChat = case information lang body of
@@ -198,7 +195,10 @@ handle cfg gw op origin stamp validate = do
                 invite = replyInvitation gw cid origin (directCheck cid) (renderLink body) unavailable
                 operator input = case parseOperator input of
                     Just (p, command) | p `elem` visible -> do
-                        let guardOp = directCheck cid >> check p
+                        let guardOp = do
+                                directCheck cid
+                                check p
+                                when (command == Regenerate) $ requirePrivateLink gw cid
                         serialized s $ executeChat gw peer lang input p command guardOp (reply guardOp)
                     _ -> answer $ tr "Command unavailable. Send !help." "Comando no disponible. Envía !help."
             case body of
@@ -233,37 +233,11 @@ handle cfg gw op origin stamp validate = do
                         maybe (answer $ tr "No further page." "No hay más páginas.") operator target
                     | "!help" `T.isPrefixOf` body || information lang body /= Nothing -> general visible False
                     | otherwise -> operator body
-        group gid = do
-            let allows = groupCommandEnabled cfg gid
-                delegated = allows "admin_requests"
-                auth = validate >> (rights cfg gw peer stamp >>= require . elem GroupsManage)
-                groupOp cmd = do
-                    auth
-                    serialized s $ executeChat gw peer lang body GroupsManage cmd auth (reply auth)
-            case body of
-                _
-                    | body `elem` ["!link", "/link", "!link --qr", "!group link", "!group link --qr"] ->
-                        when (allows "link") $ quietGroup s peer (if " --qr" `T.isSuffixOf` body then "qr" else "link") $ publishRenderedLink gw gid (renderLink body) validate
-                    | delegated, Just code <- T.stripPrefix "!confirm " body -> auth >> confirm code
-                "!cancel" | delegated -> auth >> cancelHere
-                "!group revoke-link" | delegated -> groupOp (GroupRevokeLink gid)
-                "!group reconcile" | delegated -> groupOp (GroupReconcile gid)
-                _
-                    | body `elem` ["!group status", "!group info", "!status"] -> when (allows "info") $ quietGroup s peer "info" $ do
-                        status <- groupStatus gw gid
-                        answer $
-                            if status == "link-available" && allows "link"
-                                then tr "Group link available. Send !link." "Enlace disponible. Envía !link."
-                                else tr "Ianus is active in this group." "Ianus está activo en este grupo."
-                    | body == "!group commands" || "!help" `T.isPrefixOf` body -> when (allows "help") $ quietGroup s peer "help" $ do
-                        permissions <- rights cfg gw peer stamp
-                        let available =
-                                [tr "Group commands" "Comandos del grupo", "!help · !group commands"]
-                                    ++ ["!link [--qr] · /link · !group link" | allows "link"]
-                                    ++ ["!group info · !group status · !about · !privacy · !ping · !source · !license" | allows "info"]
-                                    ++ ["!group revoke-link · !group reconcile · !confirm CODE · !cancel" | GroupsManage `elem` permissions]
-                        answer $ T.intercalate "\n" available
-                    | otherwise -> when (allows "info") $ forM_ (information lang body) (quietGroup s peer body . answer)
+        group gid = case groupRequest body of
+            Just (GroupLinkRequest qr)
+                | groupCommandEnabled cfg gid "link" ->
+                    quietGroup s peer (if qr then "qr" else "link") $ publishRenderedLink gw gid qr validate
+            _ -> pure ()
         run = case peer of
             Direct cid _ -> direct cid
             Member gid _ _ -> group gid
@@ -447,7 +421,7 @@ snapshot gw command = case command of
             _ -> reject "Pending request not found."
     profile = readTVarIO (endpoint $ gatewaySession gw) >>= maybe (reject "Control unavailable.") ($ ProfileShow)
 
--- Only operations from the permission catalog, the scoped group branch
+-- Only operations from the permission catalog
 -- and owner-checked revocation enter this private transport.
 runAuthorized :: Gateway -> Permission -> Command -> IO () -> IO Text
 runAuthorized gw permission command validate = do
