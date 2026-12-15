@@ -64,7 +64,7 @@ def read_lock():
         )
         require(name not in records, "Duplicate source name")
         records[name] = sha
-    for name in SIMPLEX | NATIVE:
+    for name in SIMPLEX | NATIVE | {"sqlcipher-simple"}:
         require(len(records[name]) == 40, "Expected a git commit for " + name)
     for name in SNAPSHOT_ARCHIVES | {"text-iso8601"}:
         require(len(records[name]) == 64, "Expected an archive digest for " + name)
@@ -84,7 +84,7 @@ def validate_local(unit):
     source = unit["pkg-src"]
     if name == "attoparsec-aeson":
         parent = CURRENT / "aeson"
-    elif name in SIMPLEX | SNAPSHOT_ARCHIVES:
+    elif name in SIMPLEX | SNAPSHOT_ARCHIVES | {"sqlcipher-simple"}:
         parent = CURRENT
     else:
         parent = ROOT / "vendor"
@@ -197,14 +197,17 @@ def inventory(args):
     meta.update({"source:" + name: sha for name, sha in lock.items()})
     components, edges = {}, []
     local = SIMPLEX | {"ianus", "aeson", "attoparsec-aeson", "text-iso8601", "yaml"}
-    if any(u["pkg-name"] == "direct-sqlcipher" for u in plan["install-plan"]):
-        local.add("direct-sqlcipher")
+    local.update(
+        u["pkg-name"]
+        for u in plan["install-plan"]
+        if u["pkg-name"] in {"direct-sqlcipher", "sqlcipher-simple"}
+    )
     meta["identity-backend"] = check_backend(plan)
     if meta["identity-backend"] == "postgresql":
         local.add("postgresql-simple")
         meta["postgres-project-sha256"] = digest(ROOT / "cabal.project.postgres")
     else:
-        local.add("direct-sqlcipher")
+        local.update({"direct-sqlcipher", "sqlcipher-simple"})
     seen = set()
     for unit in plan["install-plan"]:
         name, version, ref = unit["pkg-name"], unit["pkg-version"], unit["id"]
@@ -344,7 +347,11 @@ def main():
         plan = json.loads(args.plan.read_bytes())
         backend = check_backend(plan, args.backend)
         for unit in plan["install-plan"]:
-            if unit["pkg-name"] in SIMPLEX | {"ianus", "postgresql-simple"}:
+            if unit["pkg-name"] in SIMPLEX | {
+                "ianus",
+                "postgresql-simple",
+                "sqlcipher-simple",
+            }:
                 validate_local(unit)
         print(f"Verified {backend} for ianus, simplex-chat and simplexmq")
         return 0

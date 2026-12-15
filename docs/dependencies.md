@@ -134,6 +134,11 @@ both instances automatically and diagnoses explicit derivation under
 `-Wderiving-typeable`. The same adjustment applies to the local Aeson
 and postgresql-simple libraries, and to yaml 0.11.11.2. Keep Typeable constraints used by
 field decoders and runtime casts.
+Source preparation also checks out sqlcipher-simple at
+`6bf2796de625dca678c70e98560010c6ec7ed635` in the same snapshot. Its
+GHC 9.14 patch removes redundant Typeable derivations and checks for
+a remaining field before advancing the row parser. The direct-sqlcipher
+manifest points to the upstream repository over HTTPS.
 The local shadow-table patch looks up the base name without writing into
 the caller's read-only string. It preserves the pinned schema search order.
 

@@ -120,10 +120,14 @@ git apply --directory="$stage/snapshot/yaml" patches/yaml-typeable.patch
 unpack "https://hackage-content.haskell.org/package/text-iso8601-0.1.1.2/text-iso8601-0.1.1.2.tar.gz" ddbb13aec70a2fd54c7a25bf85e38a467d0d5599980d21f4925b3c706f8f7398 "$stage/text-iso8601"
 publish text-iso8601
 
+snapshot_repo simplex-chat/sqlcipher-simple 6bf2796de625dca678c70e98560010c6ec7ed635 sqlcipher-simple "$stage/snapshot/sqlcipher-simple"
+git apply --directory="$stage/snapshot/sqlcipher-simple" patches/sqlcipher-simple-ghc914.patch
+
 # The Cabal build uses the checked-in amalgamation, not the upstream gitlink.
 unpack "$github/simplex-chat/direct-sqlcipher/tar.gz/2330df3dc8c4b660674d3c02d76bb86f66c2abee" 3fd469a49cef7e71ec4c4239e1aea2e6ecc14fd55009bd7ea68fd1245f3c79a6 "$stage/snapshot/direct-sqlcipher"
 git apply --directory="$stage/snapshot/direct-sqlcipher" patches/direct-sqlcipher-shadow-table-const.patch
 git apply --directory="$stage/snapshot/direct-sqlcipher" patches/direct-sqlcipher-typeable.patch
+git apply --directory="$stage/snapshot/direct-sqlcipher" patches/direct-sqlcipher-https.patch
 
 # The lock names inputs, including patches in a stable order. Its digest
 # names the snapshot directory. Only the final rename switches both Cabal

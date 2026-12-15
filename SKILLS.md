@@ -199,6 +199,12 @@ and yaml under vendor/current. Compare parser sources before changing
 either origin. Keep the server-only Warp fork out of the client project
 unless a selected target actually depends on it.
 
+After changing the imported cabal.project, resolve the PostgreSQL plan
+with a fresh build directory. Check package origins as well as flags.
+For sqlcipher-simple, check fieldWith on the last column and on exhausted
+input. Both a missing value and a column past the declared count must
+return ColumnOutOfBounds with the one-based column number.
+
 Verify GHC 9.14.2 and cabal-install 3.16.1.0 in the runner and the
 inventory. Check the Chat bridge against both the pre-transition master
 and the library manifest in PR 8446. Retire simplex-chat-ghc914.patch

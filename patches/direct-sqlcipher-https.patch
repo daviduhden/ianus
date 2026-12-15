@@ -1,0 +1,9 @@
+--- a/direct-sqlcipher.cabal
++++ b/direct-sqlcipher.cabal
+@@ -25,5 +25,5 @@
+ source-repository head
+   type:     git
+-  location: git://github.com/simplex-chat/direct-sqlcipher.git
++  location: https://github.com/simplex-chat/direct-sqlcipher.git
+
+ flag systemlib
