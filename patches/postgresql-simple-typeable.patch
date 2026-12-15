@@ -1,0 +1,270 @@
+--- a/src/Database/PostgreSQL/Simple/Copy.hs
++++ b/src/Database/PostgreSQL/Simple/Copy.hs
+@@ -43,5 +43,4 @@
+ import           Control.Exception  ( throwIO )
+ import qualified Data.Attoparsec.ByteString.Char8 as P
+-import           Data.Typeable(Typeable)
+ import           Data.Int(Int64)
+ import qualified Data.ByteString.Char8 as B
+@@ -99,5 +98,5 @@
+    | CopyOutDone {-# UNPACK #-} !Int64 -- ^ No more rows, and a count of the
+                                        --   number of rows returned.
+-     deriving (Eq, Typeable, Show)
++     deriving (Eq, Show)
+
+
+--- a/src/Database/PostgreSQL/Simple/Errors.hs
++++ b/src/Database/PostgreSQL/Simple/Errors.hs
+@@ -30,5 +30,4 @@
+ import Data.Attoparsec.ByteString.Char8
+ import Data.ByteString       (ByteString)
+-import Data.Typeable
+
+ import Database.PostgreSQL.Simple.Internal
+@@ -57,5 +56,5 @@
+    | ExclusionViolation ByteString
+    -- ^ Name of the exclusion violation constraint
+-   deriving (Show, Eq, Ord, Typeable)
++   deriving (Show, Eq, Ord)
+
+ -- Default instance should be enough
+--- a/src/Database/PostgreSQL/Simple/FromField.hs
++++ b/src/Database/PostgreSQL/Simple/FromField.hs
+@@ -182,5 +182,5 @@
+                  -- unexpected low-level error occurred (e.g. mismatch
+                  -- between metadata and actual data in a row).
+-                   deriving (Eq, Show, Typeable)
++                   deriving (Eq, Show)
+
+ instance Exception ResultError where
+--- a/src/Database/PostgreSQL/Simple/HStore/Implementation.hs
++++ b/src/Database/PostgreSQL/Simple/HStore/Implementation.hs
+@@ -30,5 +30,4 @@
+ import           Data.Text.Encoding.Error(UnicodeException)
+ import qualified Data.Text.Lazy          as TL
+-import           Data.Typeable
+ import           Database.PostgreSQL.Simple.FromField
+ import           Database.PostgreSQL.Simple.ToField
+@@ -41,5 +40,5 @@
+    = Empty
+    | Comma !Builder
+-     deriving (Typeable)
++
+
+ instance ToHStore HStoreBuilder where
+@@ -70,5 +69,5 @@
+
+ -- | Represents escape text, ready to be the key or value to a hstore value
+-newtype HStoreText = HStoreText Builder deriving (Typeable, Semigroup, Monoid)
++newtype HStoreText = HStoreText Builder deriving (Semigroup, Monoid)
+
+ instance ToHStoreText HStoreText where
+@@ -112,5 +111,5 @@
+     toField (Comma x) = toField (BU.toLazyByteString x)
+
+-newtype HStoreList = HStoreList {fromHStoreList :: [(Text,Text)]} deriving (Typeable, Show)
++newtype HStoreList = HStoreList {fromHStoreList :: [(Text,Text)]} deriving (Show)
+
+ -- | hstore
+@@ -139,5 +138,5 @@
+                          return val
+
+-newtype HStoreMap  = HStoreMap {fromHStoreMap :: Map Text Text} deriving (Eq, Ord, Typeable, Show)
++newtype HStoreMap  = HStoreMap {fromHStoreMap :: Map Text Text} deriving (Eq, Ord, Show)
+
+ instance ToHStore HStoreMap where
+--- a/src/Database/PostgreSQL/Simple/Internal.hs
++++ b/src/Database/PostgreSQL/Simple/Internal.hs
+@@ -79,5 +79,5 @@
+    , connectionObjects :: {-# UNPACK #-} !(MVar TypeInfoCache)
+    , connectionTempNameCounter :: {-# UNPACK #-} !(IORef Int64)
+-   } deriving (Typeable)
++   }
+
+ instance Eq Connection where
+@@ -86,5 +86,5 @@
+ -- | Superclass for postgresql exceptions
+ data SomePostgreSqlException = forall e. Exception e => SomePostgreSqlException e
+-  deriving Typeable
++
+
+ postgresqlExceptionToException :: Exception e => e -> SomeException
+@@ -109,5 +109,5 @@
+    , sqlErrorDetail :: ByteString
+    , sqlErrorHint   :: ByteString
+-   } deriving (Eq, Show, Typeable)
++   } deriving (Eq, Show)
+
+ fatalError :: ByteString -> SqlError
+@@ -124,5 +124,5 @@
+       qeMessage :: String
+     , qeQuery :: Query
+-    } deriving (Eq, Show, Typeable)
++    } deriving (Eq, Show)
+
+ instance Exception QueryError where
+@@ -137,5 +137,5 @@
+     , fmtQuery :: Query
+     , fmtParams :: [ByteString]
+-    } deriving (Eq, Show, Typeable)
++    } deriving (Eq, Show)
+
+ instance Exception FormatError where
+@@ -149,5 +149,5 @@
+     , connectPassword :: String
+     , connectDatabase :: String
+-    } deriving (Generic,Eq,Read,Show,Typeable)
++    } deriving (Generic,Eq,Read,Show)
+
+ -- | Default information for setting up a connection.
+--- a/src/Database/PostgreSQL/Simple/Newtypes.hs
++++ b/src/Database/PostgreSQL/Simple/Newtypes.hs
+@@ -38,5 +38,5 @@
+ --  @since 0.6.3
+ newtype Aeson a = Aeson a
+-  deriving (Eq, Show, Read, Typeable, Functor)
++  deriving (Eq, Show, Read, Functor)
+
+ getAeson :: Aeson a -> a
+--- a/src/Database/PostgreSQL/Simple/Ok.hs
++++ b/src/Database/PostgreSQL/Simple/Ok.hs
+@@ -36,5 +36,4 @@
+ import Control.Exception
+ import Control.Monad(MonadPlus(..))
+-import Data.Typeable
+
+ import qualified Control.Monad.Fail as Fail
+@@ -44,5 +43,5 @@
+
+ data Ok a = Errors [SomeException] | Ok !a
+-    deriving(Show, Typeable, Functor)
++    deriving(Show, Functor)
+
+ -- | Two 'Errors' cases are considered equal, regardless of what the
+@@ -86,5 +85,5 @@
+
+ newtype ManyErrors = ManyErrors [SomeException]
+-   deriving (Show, Typeable)
++   deriving (Show)
+
+ instance Exception ManyErrors
+--- a/src/Database/PostgreSQL/Simple/Range.hs
++++ b/src/Database/PostgreSQL/Simple/Range.hs
+@@ -59,9 +59,9 @@
+                   | Exclusive !a
+                   | PosInfinity
+-     deriving (Show, Typeable, Eq, Functor)
++     deriving (Show, Eq, Functor)
+
+ -- | Generic range type
+ data PGRange a = PGRange !(RangeBound a) !(RangeBound a)
+-     deriving (Show, Typeable, Functor)
++     deriving (Show, Functor)
+
+ empty :: PGRange a
+--- a/src/Database/PostgreSQL/Simple/Time/Implementation.hs
++++ b/src/Database/PostgreSQL/Simple/Time/Implementation.hs
+@@ -21,5 +21,4 @@
+ import Data.Time.Compat (LocalTime, UTCTime, ZonedTime, Day, TimeOfDay, TimeZone, NominalDiffTime, utc)
+ import Data.Time.LocalTime.Compat (CalendarDiffTime)
+-import Data.Typeable
+ import Data.Maybe (fromMaybe)
+ import qualified Data.Attoparsec.ByteString.Char8 as A
+@@ -31,5 +30,5 @@
+    | Finite !a
+    | PosInfinity
+-     deriving (Eq, Ord, Typeable, Functor)
++     deriving (Eq, Ord, Functor)
+
+ instance Show a => Show (Unbounded a) where
+--- a/src/Database/PostgreSQL/Simple/ToField.hs
++++ b/src/Database/PostgreSQL/Simple/ToField.hs
+@@ -38,5 +38,4 @@
+ import Data.Time.Compat (Day, TimeOfDay, LocalTime, UTCTime, ZonedTime, NominalDiffTime)
+ import Data.Time.LocalTime.Compat (CalendarDiffTime)
+-import Data.Typeable (Typeable)
+ import Data.Word (Word8, Word16, Word32, Word64)
+ import {-# SOURCE #-} Database.PostgreSQL.Simple.ToRow
+@@ -82,5 +81,5 @@
+   | Many [Action]
+     -- ^ Concatenate a series of rendering actions.
+-    deriving (Typeable)
++
+
+ instance Show Action where
+--- a/src/Database/PostgreSQL/Simple/Types.hs
++++ b/src/Database/PostgreSQL/Simple/Types.hs
+@@ -37,5 +37,4 @@
+ import           Data.Semigroup
+ import           Data.String (IsString(..))
+-import           Data.Typeable (Typeable)
+ import           Data.ByteString.Builder ( stringUtf8 )
+ import qualified Data.ByteString as B
+@@ -48,9 +47,9 @@
+ -- | A placeholder for the SQL @NULL@ value.
+ data Null = Null
+-          deriving (Read, Show, Typeable)
++          deriving (Read, Show)
+
+ -- | A placeholder for the PostgreSQL @DEFAULT@ value.
+ data Default = Default
+-           deriving (Read, Show, Typeable)
++           deriving (Read, Show)
+
+ -- | A query string. This type is intended to make it difficult to
+@@ -75,5 +74,5 @@
+ newtype Query = Query {
+       fromQuery :: ByteString
+-    } deriving (Eq, Ord, Typeable)
++    } deriving (Eq, Ord)
+
+ instance Show Query where
+@@ -140,13 +139,13 @@
+
+ newtype In a = In a
+-    deriving (Eq, Ord, Read, Show, Typeable, Functor)
++    deriving (Eq, Ord, Read, Show, Functor)
+
+ -- | Wrap binary data for use as a @bytea@ value.
+ newtype Binary a = Binary {fromBinary :: a}
+-    deriving (Eq, Ord, Read, Show, Typeable, Functor)
++    deriving (Eq, Ord, Read, Show, Functor)
+
+ -- | Wrap text for use as sql identifier, i.e. a table or column name.
+ newtype Identifier = Identifier {fromIdentifier :: Text}
+-    deriving (Eq, Ord, Read, Show, Typeable, IsString)
++    deriving (Eq, Ord, Read, Show, IsString)
+
+ instance Hashable Identifier where
+@@ -156,5 +155,5 @@
+ -- with schema, or column with table.
+ data QualifiedIdentifier = QualifiedIdentifier (Maybe Text) Text
+-    deriving (Eq, Ord, Read, Show, Typeable)
++    deriving (Eq, Ord, Read, Show)
+
+ instance Hashable QualifiedIdentifier where
+@@ -176,5 +175,5 @@
+ -- | Wrap a list for use as a PostgreSQL array.
+ newtype PGArray a = PGArray {fromPGArray :: [a]}
+-    deriving (Eq, Ord, Read, Show, Typeable, Functor)
++    deriving (Eq, Ord, Read, Show, Functor)
+
+ -- | A composite type to parse your custom data structures without
+@@ -194,10 +193,10 @@
+ --   ....
+ -- @
+-data h :. t = h :. t deriving (Eq,Ord,Show,Read,Typeable)
++data h :. t = h :. t deriving (Eq,Ord,Show,Read)
+
+ infixr 3 :.
+
+ newtype Savepoint = Savepoint Query
+-    deriving (Eq, Ord, Show, Read, Typeable)
++    deriving (Eq, Ord, Show, Read)
+
+ -- | Represents a @VALUES@ table literal,  usable as an alternative to
+@@ -255,3 +254,3 @@
+ --   more information.
+ data Values a = Values [QualifiedIdentifier] [a]
+-    deriving (Eq, Ord, Show, Read, Typeable)
++    deriving (Eq, Ord, Show, Read)

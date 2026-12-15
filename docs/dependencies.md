@@ -34,15 +34,32 @@ content. They cannot establish upstream trust, patch semantics or ABI
 compatibility. SHA-256 digests check the fixed Aeson, text-iso8601,
 direct-sqlcipher and postgresql-simple archives. The record includes local patch hashes.
 
+[SimpleXMQ ab2e289](https://github.com/simplex-chat/simplexmq/commit/ab2e289de9d02ca229c26c05df2660c3075819e6)
+requires the GHC 9.14 boot libraries. The project follows its Hackage
+snapshot, SOCKS, Warp and CBOR pins and uses ram for Data.ByteArray.
+The temporary Chat patch adapts the library changes in
+[SimpleX Chat PR 8446](https://github.com/simplex-chat/simplex-chat/pull/8446)
+to the pre-transition master manifest. Preparation skips it when Chat
+already declares containers 0.8. Both paths apply the same controller
+guards and warning fixes. Remove the bridge after the transition.
+
+MQ uses the client's TLS Finished bytes on both peers. The tls 2.6.4
+getTLSUnique helper returns Nothing for TLS 1.3 and can choose the server's
+bytes for resumed TLS 1.2. The private Transport.Finished module isolates
+the two deprecated accessors and their warning exception. Changing this
+binding requires protocol interoperability tests with existing relays.
+
 Cabal reads `vendor/current/simplex-chat` and `vendor/current/simplexmq`.
 The PostgreSQL project also selects `vendor/current/postgresql-simple`
 from the same snapshot. Preparation downloads the checksum-pinned
-[0.7.0.0 archive](https://hackage-content.haskell.org/package/postgresql-simple-0.7.0.0/postgresql-simple-0.7.0.0.tar.gz)
+[0.7.0.1 fork](https://github.com/simplex-chat/postgresql-simple/tree/b82b7742b052d6a8588e03552f35e6d32a6e6d5d)
 for both builds. Only the PostgreSQL build compiles it. The paired patches
 move the bounded Word16 and Word32 decoders from SimpleXMQ to the module
 defining FromField. They remove redundant imports and handle libpq's
 CopyBoth and SingleTuple statuses explicitly. Keep the two patches together
-when refreshing either dependency.
+when refreshing either dependency. The array parser extracts the element
+type in the Array branch and passes it to the private parser. Preserve
+the element delimiter and OID, and the original field for nested arrays.
 
 The helper switches `vendor/current` to a completed snapshot directory named
 from the SHA-256 digest of its source record. Earlier snapshots remain
@@ -110,6 +127,13 @@ assembly. OpenSSL development headers must match the target architecture.
 Source preparation verifies the pinned direct-sqlcipher archive. Its Cabal
 package compiles the tracked `cbits/sqlite3.c` amalgamation, so it does not
 fetch the unused SQLCipher submodule or its historical Git objects.
+The patched library lives in `vendor/current/direct-sqlcipher` so old
+prepared trees can coexist with the GHC 9.14 build. The Typeable patch
+removes redundant derivations for SQLData and SQLError. GHC provides
+both instances automatically and diagnoses explicit derivation under
+`-Wderiving-typeable`. The same adjustment applies to the local Aeson
+and postgresql-simple libraries. Keep Typeable constraints used by
+field decoders and runtime casts.
 The local shadow-table patch looks up the base name without writing into
 the caller's read-only string. It preserves the pinned schema search order.
 
@@ -117,8 +141,7 @@ The pinned JPEG and PNG bindings include mozjpeg at 08265790774cd0714832c9e67552
 libspng at fb768002d4288590083a476af628e51c3f1d47cd and miniz at
 77d0dce8627735138c51770d1799a1ef48f2117d. The resize binding includes stb
 at 1ee679ca2ef753a528db5ba6801e1067b40481b8. Preserve these gitlinks with
-their parent revisions. Cabal 3.10.3.0's git backend synchronizes and fetches
-submodules recursively. The source helper prepares the native dependencies
+their parent revisions. Verify that Cabal fetched the required submodules recursively. The source helper prepares the native dependencies
 from the MQ commit and applies local patches before Cabal reads the packages.
 Check for new or moved submodules at each update. Chat's Android submodule
 was outside the reviewed Haskell client build.
@@ -128,7 +151,7 @@ section declarations in one translation unit. Source preparation keeps
 their empty flags and lets the assembler infer the section type. This
 change concerns object metadata only.
 [Image bindings](https://github.com/simplex-chat/hs-jpeg-turbo/tree/d0a4d954038ee5bcb5c4dc9372a6fb0b05fed77c)
-and [Cabal git driver](https://github.com/haskell/cabal/blob/cabal-install-v3.10.3.0/cabal-install/src/Distribution/Client/VCS.hs).
+and [Cabal git driver](https://github.com/haskell/cabal/blob/cabal-install-v3.16.1.0/cabal-install/src/Distribution/Client/VCS.hs).
 
 For the first authorized build, retain the compiler and Cabal versions, OS and
 architecture, compiler toolchain and native package versions, verified source
@@ -148,8 +171,8 @@ native code and vendor backports before releasing a binary.
 
 | Package | Static scope and remaining check |
 |---|---|
-| aeson 2.2.1.0 and text-iso8601 | The SimpleX fork has a one-sided exponent check in withBoundedScientific. The backport bounds negative exponents before conversion and preserves the fork's encoding behavior. Upstream text-iso8601 0.1.1.2 adds a year-length bound. Both packages are local solver inputs. [HSEC-2026-0007](https://haskell.github.io/security-advisories/advisory/HSEC-2026-0007.html) and [upstream Aeson fix](https://github.com/haskell/aeson/commit/42775f45ff8dad934d44617f6f38ee874e1c9df1). |
-| crypton 0.34.* | The version range is affected. MQ's sign' derives the Ed25519 public key from the private key for each signature. Review callers in the complete TLS and certificate dependency closure. [HSEC-2025-0002](https://github.com/haskell/security-advisories/blob/main/advisories/published/2025/HSEC-2025-0002.md) |
+| aeson 2.2.5.1 and text-iso8601 | The selected SimpleX fork checks both exponent bounds in withBoundedScientific. Upstream text-iso8601 0.1.1.2 adds a year-length bound. Both packages are local solver inputs. [HSEC-2026-0007](https://haskell.github.io/security-advisories/advisory/HSEC-2026-0007.html) and [upstream Aeson fix](https://github.com/haskell/aeson/commit/42775f45ff8dad934d44617f6f38ee874e1c9df1). |
+| crypton 2.3.* | Recheck the resolved release when reviewing the earlier 0.34 advisory. MQ's sign' derives the Ed25519 public key from the private key for each signature. Review callers in the complete TLS and certificate dependency closure. [HSEC-2025-0002](https://github.com/haskell/security-advisories/blob/main/advisories/published/2025/HSEC-2025-0002.md) |
 | http2 4.2.* | The advisory concerns validation of incoming HTTP CONNECT requests by a server. The XFTP path inspected here opens an HTTP/2 client and the local admin socket uses its own framing. Check the final component set before enabling any server features. [HSEC-2026-0015](https://github.com/haskell/security-advisories/blob/main/advisories/published/2026/HSEC-2026-0015.md) |
 | JuicyPixels 3.3.* | Versions before 3.3.10 include affected BMP/TIFF decoders. SimpleX.Image dispatches the avatar to the JPEG or PNG binding. Keep BMP/TIFF outside this path and verify any new image consumer. [HSEC-2026-0017](https://github.com/haskell/security-advisories/blob/main/advisories/published/2026/HSEC-2026-0017.md) |
 
@@ -160,13 +183,13 @@ Evaluate upstream database fixes and test migration compatibility before
 changing the amalgamation. [SQLCipher release notes](https://discuss.zetetic.net/t/sqlcipher-4-5-2-release/5502)
 and [SQLite vulnerability assessments](https://www.sqlite.org/cves.html).
 
-The index state predates the text-iso8601 fix. Preparing the exact upstream
-release separately keeps the historical index for other packages. Its
-library depends on base, time, time-compat, text and integer-conversion in
-ranges compatible on paper with the pinned fork. Check the first build plan
-for aeson 2.2.1.0 from the patched directory and text-iso8601 0.1.1.2
-from its own directory. The old text-iso8601 subdirectory inside the Aeson
-repository is not a project package. Preserve the BSD license notices in the
+Check the plan for [Aeson 2.2.5.1](https://github.com/simplex-chat/aeson/tree/ffd6c0d89ab02b06991d8157724ba95885a72b34)
+from `vendor/current/aeson` and text-iso8601 0.1.1.2 from its own directory.
+The earlier `vendor/aeson` tree can remain on disk. Keep the Solo patch
+scoped to the constructor used for encoding and decoding. The tagged-object
+patch matches TaggedObject before adding the tag to the known fields,
+both in generic decoding and in the Template Haskell parser. Preserve the
+BSD license notices in the
 dependency archives. [text-iso8601 release history](https://hackage-content.haskell.org/package/text-iso8601-0.1.1.2/src/changelog.md).
 
 The SOCKS proxy and relay selection checks do not mitigate a defect in a reachable native
@@ -177,7 +200,7 @@ some security fixes. [SimpleX security policy](https://github.com/simplex-chat/s
 ## Platform boundaries
 
 Linux amd64 and arm64 are the first build targets. Both require the matching
-GHC 9.6.3 toolchain, SQLCipher/OpenSSL linkage, image libraries and native
+GHC 9.14.2 toolchain, SQLCipher/OpenSSL linkage, image libraries and native
 assembler support. OpenBSD uses rc.d and the POSIX credential mode checks.
 Check SQLCipher linking with the installed OpenSSL-compatible provider, C
 assembly and directory fsync on the target filesystem before qualification.

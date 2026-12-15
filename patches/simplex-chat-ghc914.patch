@@ -1,0 +1,775 @@
+# Copyright (c) 2026, David Uhden Collado <david@uhden.dev>
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License
+# as published by the Free Software Foundation, version 3.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+# See the GNU Affero General Public License for more details.
+#
+# You should have received a copy of the
+# GNU Affero General Public License along with this program.
+# If not, see <https://www.gnu.org/licenses/>.
+# Adapted from SimpleX Chat PR 8446 (cccb1fe..abff4f5), library sources and manifest.
+# https://github.com/simplex-chat/simplex-chat/pull/8446
+diff --git a/simplex-chat.cabal b/simplex-chat.cabal
+--- a/simplex-chat.cabal
++++ b/simplex-chat.cabal
+@@ -375,5 +375,5 @@ library
+   default-extensions:
+       StrictData
+-  ghc-options: -O2 -Weverything -Wno-missing-exported-signatures -Wno-missing-import-lists -Wno-missed-specialisations -Wno-all-missed-specialisations -Wno-unsafe -Wno-safe -Wno-missing-local-signatures -Wno-missing-kind-signatures -Wno-missing-deriving-strategies -Wno-monomorphism-restriction -Wno-prepositive-qualified-module -Wno-unused-packages -Wno-implicit-prelude -Wno-missing-safe-haskell-mode -Wno-missing-export-lists -Wno-partial-fields -Wcompat -Werror=incomplete-record-updates -Werror=incomplete-patterns -Werror=missing-methods -Werror=incomplete-uni-patterns -Werror=tabs -Wredundant-constraints -Wincomplete-record-updates -Wunused-type-patterns -Werror=name-shadowing
++  ghc-options: -O2 -Weverything -Wno-missing-exported-signatures -Wno-missing-import-lists -Wno-missed-specialisations -Wno-all-missed-specialisations -Wno-unsafe -Wno-safe -Wno-missing-local-signatures -Wno-missing-kind-signatures -Wno-missing-deriving-strategies -Wno-monomorphism-restriction -Wno-prepositive-qualified-module -Wno-unused-packages -Wno-implicit-prelude -Wno-missing-safe-haskell-mode -Wno-missing-export-lists -Wno-partial-fields -Wno-missing-role-annotations -Wno-missing-poly-kind-signatures -Wno-term-variable-capture -Wcompat -Werror=incomplete-record-updates -Werror=incomplete-patterns -Werror=missing-methods -Werror=incomplete-uni-patterns -Werror=tabs -Wredundant-constraints -Wincomplete-record-updates -Wunused-type-patterns -Werror=name-shadowing
+   build-depends:
+       aeson ==2.2.*
+@@ -381,11 +381,12 @@ library
+     , async ==2.2.*
+     , attoparsec ==0.14.*
+-    , base >=4.7 && <5
++    , base >=4.22 && <5
+     , base64-bytestring >=1.0 && <1.3
++    , bytestring ==0.12.*
+     , composition ==1.0.*
+-    , constraints >=0.12 && <0.14
+-    , containers ==0.6.*
+-    , crypton ==0.34.*
+-    , crypton-x509 ==1.7.*
++    , constraints ==0.14.*
++    , containers ==0.8.*
++    , crypton ==2.3.*
++    , crypton-x509 ==1.11.*
+     , data-default ==0.7.*
+     , directory ==1.3.*
+@@ -393,5 +394,5 @@ library
+     , exceptions ==0.10.*
+     , file-embed ==0.0.15.*
+-    , filepath ==1.4.*
++    , filepath ==1.5.*
+     , http-types ==0.12.*
+     , http2 >=4.2.2 && <4.3
+@@ -400,9 +401,10 @@ library
+     , JuicyPixels-spng ==0.1.*
+     , JuicyPixels-stbir ==0.1.*
+-    , memory ==0.18.*
+     , mtl >=2.3.1 && <3.0
+-    , network >=3.1.2.7 && <3.2
+-    , network-transport ==0.5.6
++    , network >=3.2.13 && <3.3
++    , network-transport ==0.5.*
+     , optparse-applicative >=0.15 && <0.17
++    , process ==1.6.*
++    , ram ==0.22.*
+     , random >=1.1 && <1.3
+     , record-hasfield ==1.0.*
+@@ -411,7 +413,9 @@ library
+     , socks ==0.6.*
+     , stm ==2.5.*
++    , template-haskell ==2.24.*
+     , terminal ==0.2.*
+-    , time ==1.12.*
+-    , tls >=1.9.0 && <1.10
++    , text ==2.1.*
++    , time ==1.15.*
++    , tls ==2.6.*
+     , unliftio ==0.2.*
+     , unliftio-core ==0.2.*
+@@ -436,16 +440,4 @@ library
+         direct-sqlcipher ==2.3.*
+       , sqlcipher-simple ==0.4.*
+-  if impl(ghc >= 9.6.2)
+-    build-depends:
+-        bytestring ==0.11.*
+-      , process ==1.6.*
+-      , template-haskell ==2.20.*
+-      , text >=2.0.1 && <2.2
+-  if impl(ghc < 9.6.2)
+-    build-depends:
+-        bytestring ==0.10.*
+-      , process >=1.6 && <1.6.18
+-      , template-haskell ==2.16.*
+-      , text >=1.2.4.0 && <1.3
+
+ executable simplex-store-service
+diff --git a/src/Simplex/Chat/Badges/Code.hs b/src/Simplex/Chat/Badges/Code.hs
+--- a/src/Simplex/Chat/Badges/Code.hs
++++ b/src/Simplex/Chat/Badges/Code.hs
+@@ -49,5 +49,5 @@ import Data.ByteString.Char8 (ByteString)
+ import qualified Data.ByteString.Char8 as B
+ import Data.Char (digitToInt, isAlphaNum, toUpper)
+-import Data.List (elemIndex, foldl')
++import Data.List (elemIndex)
+ import Data.Text (Text)
+ import qualified Data.Text as T
+diff --git a/src/Simplex/Chat/ChainAddress.hs b/src/Simplex/Chat/ChainAddress.hs
+--- a/src/Simplex/Chat/ChainAddress.hs
++++ b/src/Simplex/Chat/ChainAddress.hs
+@@ -34,5 +34,5 @@ import Data.Containers.ListUtils (nubOrd)
+ import Data.Int (Int64)
+ import Data.Ix (inRange)
+-import Data.List (elemIndex, foldl', unfoldr)
++import Data.List (elemIndex, unfoldr)
+ import Data.List.NonEmpty (NonEmpty (..))
+ import Data.Maybe (catMaybes, isJust, isNothing, maybeToList)
+diff --git a/src/Simplex/Chat/Library/Commands.hs b/src/Simplex/Chat/Library/Commands.hs
+--- a/src/Simplex/Chat/Library/Commands.hs
++++ b/src/Simplex/Chat/Library/Commands.hs
+@@ -2,4 +2,5 @@
+ {-# LANGUAGE DataKinds #-}
+ {-# LANGUAGE DuplicateRecordFields #-}
++{-# LANGUAGE ExplicitNamespaces #-}
+ {-# LANGUAGE FlexibleContexts #-}
+ {-# LANGUAGE GADTs #-}
+@@ -10,5 +11,4 @@
+ {-# LANGUAGE OverloadedLists #-}
+ {-# LANGUAGE OverloadedStrings #-}
+-{-# LANGUAGE PatternSynonyms #-}
+ {-# LANGUAGE RankNTypes #-}
+ {-# LANGUAGE ScopedTypeVariables #-}
+@@ -41,5 +41,5 @@ import Data.Functor (($>))
+ import Data.Functor.Identity (Identity (..), runIdentity)
+ import Data.Int (Int64)
+-import Data.List (dropWhileEnd, find, foldl', isSuffixOf, partition, sortOn, zipWith4)
++import Data.List (dropWhileEnd, find, isSuffixOf, partition, zipWith4)
+ import Data.List.NonEmpty (NonEmpty (..))
+ import qualified Data.List.NonEmpty as L
+@@ -75,5 +75,5 @@ import Simplex.Chat.Image (cropToSquare, decodeResizable, resizeImageDataUri)
+ import Simplex.Chat.Markdown
+ import Simplex.Chat.Messages
+-import Simplex.Chat.Messages.Batch (BatchMode, encodeBatchElement)
++import Simplex.Chat.Messages.Batch (encodeBatchElement)
+ import Simplex.Chat.Messages.CIContent
+ import Simplex.Chat.Messages.CIContent.Events
+@@ -119,10 +119,10 @@ import Simplex.Messaging.Agent.Store.Shared (upMigration)
+ import qualified Simplex.Messaging.Agent.Store.DB as DB
+ import Simplex.Messaging.Agent.Store.Interface (getCurrentMigrations)
+-import Simplex.Messaging.Client (NetworkConfig (..), NetworkRequestMode (..), NetworkTimeout (..), SMPWebPortServers (..), SocksMode (SMAlways), pattern NRMInteractive, textToHostMode)
++import Simplex.Messaging.Client (NetworkConfig (..), NetworkRequestMode (..), NetworkTimeout (..), SMPWebPortServers (..), SocksMode (SMAlways), data NRMInteractive, textToHostMode)
+ import qualified Simplex.Messaging.Crypto as C
+ import qualified Simplex.Messaging.Crypto.ShortLink as SL
+ import Simplex.Messaging.Crypto.File (CryptoFile (..), CryptoFileArgs (..))
+ import qualified Simplex.Messaging.Crypto.File as CF
+-import Simplex.Messaging.Crypto.Ratchet (E2ERatchetParamsUri (..), InitialKeys (..), PQEncryption (..), PQSupport (..), pattern IKPQOff, pattern IKPQOn, pattern PQSupportOff, pattern PQSupportOn)
++import Simplex.Messaging.Crypto.Ratchet (E2ERatchetParamsUri (..), InitialKeys (..), PQEncryption (..), PQSupport (..), data IKPQOff, data IKPQOn, data PQSupportOff, data PQSupportOn)
+ import Simplex.Messaging.Encoding
+ import Simplex.Messaging.Encoding.String
+@@ -156,4 +156,5 @@ import Simplex.Messaging.Agent.Client (SubInfo (..), cancelWorker, getAgentQueue
+ import Data.Bifunctor (bimap, first, second)
+ import qualified Data.ByteArray as BA
++import Data.List (sortOn)
+ import qualified Database.SQLite.Simple as SQL
+ import Simplex.Chat.Archive
+@@ -3607,6 +3608,6 @@ processChatCommand cxt nm = \case
+   LastMessages (Just chatName) count search -> withUser $ \user -> do
+     chatRef <- getChatRef user chatName
+-    chatResp <- processChatCommand cxt nm $ APIGetChat chatRef Nothing (CPLast count) search
+-    pure $ CRChatItems user (Just chatName) (aChatItems . chat $ chatResp)
++    CRApiChat {chat} <- processChatCommand cxt nm $ APIGetChat chatRef Nothing (CPLast count) search
++    pure $ CRChatItems user (Just chatName) (aChatItems chat)
+   LastMessages Nothing count search -> withUser $ \user -> do
+     chatItems <- withFastStore $ \db -> getAllChatItems db cxt user (CPLast count) search
+@@ -3614,6 +3615,6 @@ processChatCommand cxt nm = \case
+   LastChatItemId (Just chatName) index -> withUser $ \user -> do
+     chatRef <- getChatRef user chatName
+-    chatResp <- processChatCommand cxt nm $ APIGetChat chatRef Nothing (CPLast $ index + 1) Nothing
+-    pure $ CRChatItemId user (fmap aChatItemId . listToMaybe . aChatItems . chat $ chatResp)
++    CRApiChat {chat} <- processChatCommand cxt nm $ APIGetChat chatRef Nothing (CPLast $ index + 1) Nothing
++    pure $ CRChatItemId user (fmap aChatItemId . listToMaybe $ aChatItems chat)
+   LastChatItemId Nothing index -> withUser $ \user -> do
+     chatItems <- withFastStore $ \db -> getAllChatItems db cxt user (CPLast $ index + 1) Nothing
+@@ -4470,5 +4471,5 @@ processChatCommand cxt nm = \case
+       createGroupFeatureItems user cd CISndGroupFeature gInfo
+     sendGrpInvitation :: User -> Contact -> GroupInfoKeys -> GroupMember -> ConnReqInvitation -> CM ()
+-    sendGrpInvitation user ct@Contact {contactId, localDisplayName} (GIK gInfo@GroupInfo {groupId, groupProfile, membership, businessChat} gks) m@GroupMember {groupMemberId, memberId, memberRole = memRole} cReq = do
++    sendGrpInvitation user ct@Contact {contactId, localDisplayName} (GIK gInfo@GroupInfo {groupId, groupProfile, membership, businessChat} gks) GroupMember {groupMemberId, memberId, memberRole = memRole} cReq = do
+       let currentMemCount = fromIntegral $ currentMembers $ groupSummary gInfo
+           GroupMember {memberRole = userRole, memberId = userMemberId} = membership
+@@ -7339,5 +7340,5 @@ chatCommandP =
+       ')' -> '😀'
+       ',' -> '😢'
+-      '*' -> head "❤️"
++      '*' -> '❤'
+       '^' -> '🚀'
+       c -> c
+diff --git a/src/Simplex/Chat/Library/Internal.hs b/src/Simplex/Chat/Library/Internal.hs
+--- a/src/Simplex/Chat/Library/Internal.hs
++++ b/src/Simplex/Chat/Library/Internal.hs
+@@ -2,4 +2,5 @@
+ {-# LANGUAGE DataKinds #-}
+ {-# LANGUAGE DuplicateRecordFields #-}
++{-# LANGUAGE ExplicitNamespaces #-}
+ {-# LANGUAGE FlexibleContexts #-}
+ {-# LANGUAGE GADTs #-}
+@@ -10,5 +11,4 @@
+ {-# LANGUAGE OverloadedLists #-}
+ {-# LANGUAGE OverloadedStrings #-}
+-{-# LANGUAGE PatternSynonyms #-}
+ {-# LANGUAGE RankNTypes #-}
+ {-# LANGUAGE ScopedTypeVariables #-}
+@@ -42,5 +42,5 @@ import Data.Functor (($>))
+ import Data.Functor.Identity
+ import Data.Int (Int64)
+-import Data.List (foldl', mapAccumL, partition)
++import Data.List (mapAccumL, partition)
+ import Data.List.NonEmpty (NonEmpty (..), (<|))
+ import qualified Data.List.NonEmpty as L
+@@ -99,5 +99,5 @@ import qualified Simplex.Messaging.Crypto as C
+ import Simplex.Messaging.Crypto.File (CryptoFile (..), CryptoFileArgs (..))
+ import qualified Simplex.Messaging.Crypto.File as CF
+-import Simplex.Messaging.Crypto.Ratchet (PQEncryption (..), PQSupport (..), pattern PQEncOff, pattern PQEncOn, pattern PQSupportOff, pattern PQSupportOn)
++import Simplex.Messaging.Crypto.Ratchet (PQEncryption (..), PQSupport (..), data PQEncOff, data PQEncOn, data PQSupportOff, data PQSupportOn)
+ import qualified Simplex.Messaging.Crypto.Ratchet as CR
+ import Simplex.Messaging.Crypto.BBS (BBSPresHeader (..))
+diff --git a/src/Simplex/Chat/Library/Subscriber.hs b/src/Simplex/Chat/Library/Subscriber.hs
+--- a/src/Simplex/Chat/Library/Subscriber.hs
++++ b/src/Simplex/Chat/Library/Subscriber.hs
+@@ -1,4 +1,5 @@
+ {-# LANGUAGE DataKinds #-}
+ {-# LANGUAGE DuplicateRecordFields #-}
++{-# LANGUAGE ExplicitNamespaces #-}
+ {-# LANGUAGE FlexibleContexts #-}
+ {-# LANGUAGE GADTs #-}
+@@ -9,5 +10,4 @@
+ {-# LANGUAGE OverloadedLists #-}
+ {-# LANGUAGE OverloadedStrings #-}
+-{-# LANGUAGE PatternSynonyms #-}
+ {-# LANGUAGE RankNTypes #-}
+ {-# LANGUAGE ScopedTypeVariables #-}
+@@ -30,5 +30,5 @@ import Data.Foldable (foldr', foldrM)
+ import Data.Functor (($>))
+ import Data.Int (Int64)
+-import Data.List (find, foldl')
++import Data.List (find)
+ import Data.List.NonEmpty (NonEmpty (..))
+ import qualified Data.List.NonEmpty as L
+@@ -92,5 +92,5 @@ import Simplex.Messaging.Client (NetworkRequestMode (..), ProxyClientError (..))
+ import qualified Simplex.Messaging.Crypto as C
+ import Simplex.Messaging.Crypto.File (CryptoFile (..))
+-import Simplex.Messaging.Crypto.Ratchet (PQEncryption (..), PQSupport (..), pattern PQEncOff, pattern PQEncOn, pattern PQSupportOff, pattern PQSupportOn)
++import Simplex.Messaging.Crypto.Ratchet (PQEncryption (..), PQSupport (..), data PQEncOff, data PQEncOn, data PQSupportOff, data PQSupportOn)
+ import qualified Simplex.Messaging.Crypto.Ratchet as CR
+ import qualified Simplex.Messaging.Crypto.Lazy as LC
+@@ -974,5 +974,5 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
+                 toView $ CEvtJoinedGroupMember user gInfo'' m' {memberStatus = mStatus}
+                 let Connection {viaUserContactLink} = conn
+-                when (isJust viaUserContactLink && isNothing (memberContactId m')) $ sendXGrpLinkMem gInfo'' m'
++                when (isJust viaUserContactLink && isNothing (memberContactId m')) $ sendXGrpLinkMem gInfo''
+                 if useRelays' gInfo''
+                   then do
+@@ -992,5 +992,5 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
+                       when (groupFeatureAllowed SGFHistory gInfo'' && not memberIsCustomer) $ sendHistory user gInfo'' m'
+             where
+-              sendXGrpLinkMem gInfo'' m' = do
++              sendXGrpLinkMem gInfo'' = do
+                 let incognitoProfile = ExistingIncognito <$> incognitoMembershipProfile gInfo''
+                 profileToSend <- presentUserBadge user incognitoProfile (groupPresHeader gInfo'') $ userProfileInGroup user gInfo'' (fromIncognitoProfile <$> incognitoProfile)
+diff --git a/src/Simplex/Chat/Messages.hs b/src/Simplex/Chat/Messages.hs
+--- a/src/Simplex/Chat/Messages.hs
++++ b/src/Simplex/Chat/Messages.hs
+@@ -41,5 +41,5 @@ import Data.Time.Clock (NominalDiffTime, UTCTime, diffUTCTime, nominalDay)
+ import Data.Type.Equality
+ import Data.Typeable (Typeable)
+-import GHC.TypeLits (ErrorMessage (ShowType, type (:<>:)), TypeError)
++import GHC.TypeLits (ErrorMessage (ShowType, (:<>:)), TypeError)
+ import qualified GHC.TypeLits as Type
+ import Simplex.Chat.Markdown
+@@ -1534,5 +1534,5 @@ instance MsgDirectionI d => FromJSON (CIFile d) where
+   parseJSON = $(JQ.mkParseJSON defaultJSON ''CIFile)
+
+-instance MsgDirectionI d => ToJSON (CIFile d) where
++instance ToJSON (CIFile d) where
+   toJSON = $(JQ.mkToJSON defaultJSON ''CIFile)
+   toEncoding = $(JQ.mkToEncoding defaultJSON ''CIFile)
+diff --git a/src/Simplex/Chat/Messages/Batch.hs b/src/Simplex/Chat/Messages/Batch.hs
+--- a/src/Simplex/Chat/Messages/Batch.hs
++++ b/src/Simplex/Chat/Messages/Batch.hs
+@@ -26,5 +26,5 @@ import qualified Data.ByteString.Char8 as B
+ import Data.Char (ord)
+ import Data.Function (on)
+-import Data.List (foldl', sortBy)
++import Data.List (sortBy)
+ import Data.List.NonEmpty (NonEmpty (..))
+ import qualified Data.List.NonEmpty as L
+diff --git a/src/Simplex/Chat/Messages/CIContent.hs b/src/Simplex/Chat/Messages/CIContent.hs
+--- a/src/Simplex/Chat/Messages/CIContent.hs
++++ b/src/Simplex/Chat/Messages/CIContent.hs
+@@ -2,4 +2,5 @@
+ {-# LANGUAGE DeriveAnyClass #-}
+ {-# LANGUAGE DuplicateRecordFields #-}
++{-# LANGUAGE ExplicitNamespaces #-}
+ {-# LANGUAGE GADTs #-}
+ {-# LANGUAGE KindSignatures #-}
+@@ -7,5 +8,4 @@
+ {-# LANGUAGE NamedFieldPuns #-}
+ {-# LANGUAGE OverloadedStrings #-}
+-{-# LANGUAGE PatternSynonyms #-}
+ {-# LANGUAGE ScopedTypeVariables #-}
+ {-# LANGUAGE StandaloneDeriving #-}
+@@ -33,5 +33,5 @@ import Simplex.Chat.Types.Preferences
+ import Simplex.Chat.Types.Shared
+ import Simplex.Messaging.Agent.Protocol (MsgErrorType (..), RatchetSyncState (..), SwitchPhase (..))
+-import Simplex.Messaging.Crypto.Ratchet (PQEncryption, pattern PQEncOff, pattern PQEncOn)
++import Simplex.Messaging.Crypto.Ratchet (PQEncryption, data PQEncOff, data PQEncOn)
+ import Simplex.Messaging.Encoding.String
+ import Simplex.Messaging.Parsers (defaultJSON, dropPrefix, enumJSON, fstToLower, singleFieldJSON, sumTypeJSON)
+diff --git a/src/Simplex/Chat/Operators.hs b/src/Simplex/Chat/Operators.hs
+--- a/src/Simplex/Chat/Operators.hs
++++ b/src/Simplex/Chat/Operators.hs
+@@ -33,5 +33,5 @@ import Data.IORef
+ import Data.Int (Int64)
+ import Data.Kind
+-import Data.List (find, foldl')
++import Data.List (find)
+ import Data.List.NonEmpty (NonEmpty)
+ import qualified Data.List.NonEmpty as L
+diff --git a/src/Simplex/Chat/Protocol.hs b/src/Simplex/Chat/Protocol.hs
+--- a/src/Simplex/Chat/Protocol.hs
++++ b/src/Simplex/Chat/Protocol.hs
+@@ -1073,8 +1073,7 @@ parseChatMessages msg = checkBatchLimit $ case B.head msg of
+       | ms `lengthLE` maxBatchElementCount = ms
+       | otherwise = [Left "too many messages in batch"]
+-    -- defined prefix: GHC 8.10 does not parse a bang operand in an infix definition
+     lengthLE :: [a] -> Int -> Bool
+-    lengthLE [] !n = n >= 0
+-    lengthLE (_ : xs) !n = n > 0 && lengthLE xs (n - 1)
++    [] `lengthLE` !n = n >= 0
++    (_ : xs) `lengthLE` !n = n > 0 && xs `lengthLE` (n - 1)
+     parseUncompressed c s = case c of
+       '[' -> case J.eitherDecodeStrict' s of
+diff --git a/src/Simplex/Chat/Remote/AppVersion.hs b/src/Simplex/Chat/Remote/AppVersion.hs
+--- a/src/Simplex/Chat/Remote/AppVersion.hs
++++ b/src/Simplex/Chat/Remote/AppVersion.hs
+@@ -1,2 +1,3 @@
++{-# LANGUAGE ExplicitNamespaces #-}
+ {-# LANGUAGE OverloadedLists #-}
+ {-# LANGUAGE PatternSynonyms #-}
+@@ -5,7 +6,7 @@
+ module Simplex.Chat.Remote.AppVersion
+   ( AppVersionRange (minVersion, maxVersion),
+-    pattern AppVersionRange,
++    data AppVersionRange,
+     AppVersion (..),
+-    pattern AppCompatible,
++    data AppCompatible,
+     mkAppVersionRange,
+     compatibleAppVersion,
+diff --git a/src/Simplex/Chat/Remote/Multicast.hsc b/src/Simplex/Chat/Remote/Multicast.hsc
+--- a/src/Simplex/Chat/Remote/Multicast.hsc
++++ b/src/Simplex/Chat/Remote/Multicast.hsc
+@@ -23,5 +23,5 @@ setMembership sock group membership = allocaBytes #{size struct ip_mreq} $ \mReq
+ #ifdef mingw32_HOST_OS
+
+-foreign import stdcall unsafe "setsockopt"
++foreign import ccall unsafe "setsockopt"
+     c_setsockopt :: CInt -> CInt -> CInt -> Ptr CInt -> CInt -> IO CInt
+
+diff --git a/src/Simplex/Chat/Remote/Protocol.hs b/src/Simplex/Chat/Remote/Protocol.hs
+--- a/src/Simplex/Chat/Remote/Protocol.hs
++++ b/src/Simplex/Chat/Remote/Protocol.hs
+@@ -1,4 +1,5 @@
+ {-# LANGUAGE DeriveAnyClass #-}
+ {-# LANGUAGE DuplicateRecordFields #-}
++{-# LANGUAGE ExplicitNamespaces #-}
+ {-# LANGUAGE FlexibleContexts #-}
+ {-# LANGUAGE LambdaCase #-}
+@@ -47,5 +48,5 @@ import Simplex.Messaging.Crypto.File (CryptoFile (..))
+ import Simplex.Messaging.Crypto.Lazy (LazyByteString)
+ import Simplex.Messaging.Encoding
+-import Simplex.Messaging.Parsers (defaultJSON, dropPrefix, taggedObjectJSON, pattern SingleFieldJSONTag, pattern TaggedObjectJSONData, pattern TaggedObjectJSONTag)
++import Simplex.Messaging.Parsers (defaultJSON, dropPrefix, taggedObjectJSON, data SingleFieldJSONTag, data TaggedObjectJSONData, data TaggedObjectJSONTag)
+ import qualified Simplex.Messaging.TMap as TM
+ import Simplex.Messaging.Transport (TSbChainKeys)
+diff --git a/src/Simplex/Chat/Store.hs b/src/Simplex/Chat/Store.hs
+--- a/src/Simplex/Chat/Store.hs
++++ b/src/Simplex/Chat/Store.hs
+@@ -1,3 +1,4 @@
+ {-# LANGUAGE CPP #-}
++{-# LANGUAGE DuplicateRecordFields #-}
+
+ module Simplex.Chat.Store
+diff --git a/src/Simplex/Chat/Store/Connections.hs b/src/Simplex/Chat/Store/Connections.hs
+--- a/src/Simplex/Chat/Store/Connections.hs
++++ b/src/Simplex/Chat/Store/Connections.hs
+@@ -40,5 +40,5 @@ import Simplex.Chat.Types
+ import Simplex.Chat.Types.Preferences
+ import Simplex.Messaging.Agent.Protocol (ConnId)
+-import Simplex.Messaging.Agent.Store.AgentStore (firstRow, firstRow', fromOnlyBI, maybeFirstRow)
++import Simplex.Messaging.Agent.Store.AgentStore (firstRow, firstRow', maybeFirstRow)
+ import Simplex.Messaging.Agent.Store.DB (BoolInt (..))
+ import qualified Simplex.Messaging.Agent.Store.DB as DB
+@@ -350,9 +350,10 @@ getPendingConnsToSub db User {userId} filterToSubscribe =
+
+ shouldSyncConnections :: DB.Connection -> IO Bool
+-shouldSyncConnections db =
+-  fromOnlyBI . head
+-    <$> DB.query_
++shouldSyncConnections db = do
++  [Only (BI shouldSync)] <-
++    DB.query_
+       db
+       "SELECT should_sync FROM connections_sync WHERE connections_sync_id = 1"
++  pure shouldSync
+
+ setConnectionsSyncTs :: DB.Connection -> IO ()
+diff --git a/src/Simplex/Chat/Store/Direct.hs b/src/Simplex/Chat/Store/Direct.hs
+--- a/src/Simplex/Chat/Store/Direct.hs
++++ b/src/Simplex/Chat/Store/Direct.hs
+@@ -10,5 +10,4 @@
+ {-# LANGUAGE TupleSections #-}
+ {-# LANGUAGE TypeApplications #-}
+-{-# LANGUAGE PatternSynonyms #-}
+ {-# LANGUAGE TypeOperators #-}
+ {-# OPTIONS_GHC -fno-warn-ambiguous-fields #-}
+@@ -121,5 +120,5 @@ import Simplex.Messaging.Agent.Store.AgentStore (firstRow, maybeFirstRow)
+ import Simplex.Messaging.Agent.Store.DB (BoolInt (..))
+ import qualified Simplex.Messaging.Agent.Store.DB as DB
+-import Simplex.Messaging.Crypto.Ratchet (PQSupport, pattern PQSupportOff)
++import Simplex.Messaging.Crypto.Ratchet (PQSupport, data PQSupportOff)
+ import qualified Simplex.Messaging.Crypto.Ratchet as CR
+ import Simplex.Messaging.Protocol (SubscriptionMode (..))
+diff --git a/src/Simplex/Chat/Store/Files.hs b/src/Simplex/Chat/Store/Files.hs
+--- a/src/Simplex/Chat/Store/Files.hs
++++ b/src/Simplex/Chat/Store/Files.hs
+@@ -90,5 +90,4 @@ import Data.Either (rights)
+ import Data.Functor ((<&>))
+ import Data.Int (Int64)
+-import Data.List (foldl')
+ import Data.Maybe (fromMaybe, isJust, listToMaybe)
+ import Data.Text (Text)
+@@ -98,5 +97,5 @@ import Data.Time.Clock (UTCTime (..), getCurrentTime, nominalDay)
+ import Data.Type.Equality
+ import Data.Word (Word32)
+-import Simplex.Chat.Badges (BadgeProof, BadgeProofKind (..), BadgeProofRow, BadgeStatus (..), badgeProofToRow, rowToBadgeProof)
++import Simplex.Chat.Badges (BadgeProof, BadgeProofKind (..), BadgeStatus (..), badgeProofToRow, rowToBadgeProof)
+ import Simplex.Chat.Messages
+ import Simplex.Chat.Messages.CIContent
+diff --git a/src/Simplex/Chat/Store/Groups.hs b/src/Simplex/Chat/Store/Groups.hs
+--- a/src/Simplex/Chat/Store/Groups.hs
++++ b/src/Simplex/Chat/Store/Groups.hs
+@@ -5,5 +5,4 @@
+ {-# LANGUAGE NamedFieldPuns #-}
+ {-# LANGUAGE OverloadedStrings #-}
+-{-# LANGUAGE PatternSynonyms #-}
+ {-# LANGUAGE QuasiQuotes #-}
+ {-# LANGUAGE RecordWildCards #-}
+@@ -258,5 +257,5 @@ import Simplex.Messaging.Agent.Store.Entity (DBEntityId)
+ import qualified Simplex.Messaging.Agent.Store.DB as DB
+ import qualified Simplex.Messaging.Crypto as C
+-import Simplex.Messaging.Crypto.Ratchet (pattern PQEncOff, pattern PQSupportOff)
++import Simplex.Messaging.Crypto.Ratchet (data PQEncOff, data PQSupportOff)
+ import Simplex.Messaging.Protocol (SubscriptionMode (..))
+ import Simplex.Messaging.Util (eitherToMaybe, firstRow', safeDecodeUtf8, ($>>=), (<$$>))
+@@ -1214,4 +1213,5 @@ getGroupMemberByIndex db cxt user GroupInfo {groupId} indexInGroup = do
+       (groupId, indexInGroup)
+
++#if !defined(dbPostgres)
+ getSupportScopeMemberByIndex :: DB.Connection -> StoreCxt -> User -> GroupInfo -> GroupMemberId -> Int64 -> ExceptT StoreError IO GroupMember
+ getSupportScopeMemberByIndex db cxt user GroupInfo {groupId} scopeGMId indexInGroup = do
+@@ -1222,4 +1222,5 @@ getSupportScopeMemberByIndex db cxt user GroupInfo {groupId} scopeGMId indexInGr
+       (groupMemberQuery <> " WHERE m.group_id = ? AND m.index_in_group = ? AND (m.member_role IN (?,?,?) OR m.group_member_id = ?)")
+       (groupId, indexInGroup, GRModerator, GRAdmin, GROwner, scopeGMId)
++#endif
+
+ getGroupMemberByMemberId :: DB.Connection -> StoreCxt -> User -> GroupInfo -> MemberId -> ExceptT StoreError IO GroupMember
+@@ -2177,5 +2178,5 @@ createJoiningMember
+       checkMemberNotExists :: MemberId -> ExceptT StoreError IO ()
+       checkMemberNotExists memberId = do
+-        exists <- liftIO $ fromOnly . head <$> DB.query db "SELECT EXISTS (SELECT 1 FROM group_members WHERE group_id = ? AND member_id = ?)" (groupId, memberId)
++        [Only exists] <- liftIO $ DB.query db "SELECT EXISTS (SELECT 1 FROM group_members WHERE group_id = ? AND member_id = ?)" (groupId, memberId)
+         when exists $ throwError SEDuplicateMemberId
+       memberPubKey_ = (\(MemberKey k) -> k) <$> memberKey_
+diff --git a/src/Simplex/Chat/Store/Messages.hs b/src/Simplex/Chat/Store/Messages.hs
+--- a/src/Simplex/Chat/Store/Messages.hs
++++ b/src/Simplex/Chat/Store/Messages.hs
+@@ -160,5 +160,5 @@ import Data.Char (toLower)
+ import Data.Either (fromRight, rights)
+ import Data.Int (Int64)
+-import Data.List (foldl', sortBy)
++import Data.List (sortBy)
+ import Data.List.NonEmpty (NonEmpty (..))
+ import qualified Data.List.NonEmpty as L
+@@ -170,5 +170,5 @@ import Data.Text (Text)
+ import qualified Data.Text as T
+ import Data.Time (addUTCTime)
+-import Data.Time.Clock (NominalDiffTime, UTCTime (..), getCurrentTime)
++import Data.Time.Clock (UTCTime (..), getCurrentTime)
+ import Data.Type.Equality (testEquality, (:~:) (Refl))
+ import Simplex.Chat.Badges (BadgeStatus)
+@@ -1244,10 +1244,11 @@ getContactConnectionChatPreviews_ db User {userId} pagination clq = case clq of
+
+ checkContactHasItems :: DB.Connection -> User -> Contact -> IO Bool
+-checkContactHasItems db User {userId} Contact {contactId} =
+-  fromOnly . head
+-    <$> DB.query
++checkContactHasItems db User {userId} Contact {contactId} = do
++  [Only hasItems] <-
++    DB.query
+       db
+       "SELECT EXISTS (SELECT 1 FROM chat_items WHERE user_id = ? AND contact_id = ?)"
+       (userId, contactId)
++  pure hasItems
+
+ getChatContentTypes :: DB.Connection -> User -> ChatRef -> ExceptT StoreError IO [MsgContentTag]
+@@ -1427,7 +1428,7 @@ getContactMaxViewedItemId_ db User {userId} Contact {contactId} =
+
+ getContactUnreadCount_ :: DB.Connection -> User -> Contact -> IO (Int, Int)
+-getContactUnreadCount_ db User {userId} Contact {contactId} =
+-  head
+-    <$> DB.query
++getContactUnreadCount_ db User {userId} Contact {contactId} = do
++  [counts] <-
++    DB.query
+       db
+       [sql|
+@@ -1437,4 +1438,5 @@ getContactUnreadCount_ db User {userId} Contact {contactId} =
+       |]
+       (userId, contactId, CISRcvNew, userId, CISRcvNew, contactId)
++  pure counts
+
+ getContactNavInfo_ :: DB.Connection -> User -> Contact -> CChatItem 'CTDirect -> IO NavigationInfo
+@@ -1445,7 +1447,7 @@ getContactNavInfo_ db User {userId} Contact {contactId} afterCI = do
+   where
+     getAfterUnreadCount :: IO Int
+-    getAfterUnreadCount =
+-      fromOnly . head
+-        <$> DB.query
++    getAfterUnreadCount = do
++      [Only n] <-
++        DB.query
+           db
+           [sql|
+@@ -1466,8 +1468,9 @@ getContactNavInfo_ db User {userId} Contact {contactId} afterCI = do
+               :. (userId, contactId, CISRcvNew, ciCreatedAt afterCI, cChatItemId afterCI)
+           )
++      pure n
+     getAfterTotalCount :: IO Int
+-    getAfterTotalCount =
+-      fromOnly . head
+-        <$> DB.query
++    getAfterTotalCount = do
++      [Only n] <-
++        DB.query
+           db
+           [sql|
+@@ -1488,4 +1491,5 @@ getContactNavInfo_ db User {userId} Contact {contactId} afterCI = do
+               :. (userId, contactId, ciCreatedAt afterCI, cChatItemId afterCI)
+           )
++      pure n
+
+ getGroupChat :: DB.Connection -> StoreCxt -> User -> Int64 -> Maybe GroupChatScope -> Maybe MsgContentTag -> ChatPagination -> Maybe Text -> ExceptT StoreError IO (Chat 'CTGroup, Maybe NavigationInfo)
+@@ -1763,6 +1767,6 @@ getGroupMaxViewedItemId_ db user g scopeInfo_ contentFilter =
+ getGroupUnreadCount_ :: DB.Connection -> User -> GroupInfo -> Maybe GroupChatScopeInfo -> Maybe MsgContentTag -> ExceptT StoreError IO (Int, Int, Int, Int)
+ getGroupUnreadCount_ db user g scopeInfo_ contentFilter = do
+-  (unreadCount, unreadMentions) <- head <$> queryUnreadGroupItems db user g scopeInfo_ contentFilter " item_status = ? " CISRcvNew baseQuery ""
+-  (unreadSilent, unreadHighPriority) <- head <$> queryUnreadGroupItems db user g scopeInfo_ contentFilter " item_status = ? AND item_priority <> 0 " CISRcvNew priorityQuery ""
++  [(unreadCount, unreadMentions)] <- queryUnreadGroupItems db user g scopeInfo_ contentFilter " item_status = ? " CISRcvNew baseQuery ""
++  [(unreadSilent, unreadHighPriority)] <- queryUnreadGroupItems db user g scopeInfo_ contentFilter " item_status = ? AND item_priority <> 0 " CISRcvNew priorityQuery ""
+   pure (unreadCount, unreadMentions, unreadSilent, unreadHighPriority)
+   where
+@@ -1771,10 +1775,11 @@ getGroupUnreadCount_ db user g scopeInfo_ contentFilter = do
+
+ getGroupReportsCount_ :: DB.Connection -> User -> GroupInfo -> Bool -> IO Int
+-getGroupReportsCount_ db User {userId} GroupInfo {groupId} archived =
+-  fromOnly . head
+-    <$> DB.query
++getGroupReportsCount_ db User {userId} GroupInfo {groupId} archived = do
++  [Only n] <-
++    DB.query
+       db
+       "SELECT COUNT(1) FROM chat_items WHERE user_id = ? AND group_id = ? AND msg_content_tag = ? AND item_deleted = ? AND item_sent = 0"
+       (userId, groupId, MCReport_, BI archived)
++  pure n
+
+ queryUnreadGroupItems :: (ToField p, FromRow r) => DB.Connection -> User -> GroupInfo -> Maybe GroupChatScopeInfo -> Maybe MsgContentTag -> Query -> p -> Query -> Query -> ExceptT StoreError IO [r]
+@@ -1809,7 +1814,7 @@ getGroupNavInfo_ db User {userId} GroupInfo {groupId} afterCI = do
+   where
+     getAfterUnreadCount :: IO Int
+-    getAfterUnreadCount =
+-      fromOnly . head
+-        <$> DB.query
++    getAfterUnreadCount = do
++      [Only n] <-
++        DB.query
+           db
+           [sql|
+@@ -1830,8 +1835,9 @@ getGroupNavInfo_ db User {userId} GroupInfo {groupId} afterCI = do
+               :. (userId, groupId, CISRcvNew, chatItemTs afterCI, cChatItemId afterCI)
+           )
++      pure n
+     getAfterTotalCount :: IO Int
+-    getAfterTotalCount =
+-      fromOnly . head
+-        <$> DB.query
++    getAfterTotalCount = do
++      [Only n] <-
++        DB.query
+           db
+           [sql|
+@@ -1852,4 +1858,5 @@ getGroupNavInfo_ db User {userId} GroupInfo {groupId} afterCI = do
+               :. (userId, groupId, chatItemTs afterCI, cChatItemId afterCI)
+           )
++      pure n
+
+ getLocalChat :: DB.Connection -> User -> Int64 -> Maybe MsgContentTag -> ChatPagination -> Maybe Text -> ExceptT StoreError IO (Chat 'CTLocal, Maybe NavigationInfo)
+@@ -1975,7 +1982,7 @@ getLocalMinUnreadId_ db User {userId} NoteFolder {noteFolderId} =
+
+ getLocalUnreadCount_ :: DB.Connection -> User -> NoteFolder -> IO Int
+-getLocalUnreadCount_ db User {userId} NoteFolder {noteFolderId} =
+-  fromOnly . head
+-    <$> DB.query
++getLocalUnreadCount_ db User {userId} NoteFolder {noteFolderId} = do
++  [Only n] <-
++    DB.query
+       db
+       [sql|
+@@ -1985,4 +1992,5 @@ getLocalUnreadCount_ db User {userId} NoteFolder {noteFolderId} =
+       |]
+       (userId, noteFolderId, CISRcvNew)
++  pure n
+
+ getLocalNavInfo_ :: DB.Connection -> User -> NoteFolder -> CChatItem 'CTLocal -> IO NavigationInfo
+@@ -1993,7 +2001,7 @@ getLocalNavInfo_ db User {userId} NoteFolder {noteFolderId} afterCI = do
+   where
+     getAfterUnreadCount :: IO Int
+-    getAfterUnreadCount =
+-      fromOnly . head
+-        <$> DB.query
++    getAfterUnreadCount = do
++      [Only n] <-
++        DB.query
+           db
+           [sql|
+@@ -2014,8 +2022,9 @@ getLocalNavInfo_ db User {userId} NoteFolder {noteFolderId} afterCI = do
+               :. (userId, noteFolderId, CISRcvNew, ciCreatedAt afterCI, cChatItemId afterCI)
+           )
++      pure n
+     getAfterTotalCount :: IO Int
+-    getAfterTotalCount =
+-      fromOnly . head
+-        <$> DB.query
++    getAfterTotalCount = do
++      [Only n] <-
++        DB.query
+           db
+           [sql|
+@@ -2036,4 +2045,5 @@ getLocalNavInfo_ db User {userId} NoteFolder {noteFolderId} afterCI = do
+               :. (userId, noteFolderId, ciCreatedAt afterCI, cChatItemId afterCI)
+           )
++      pure n
+
+ toChatItemRef ::
+@@ -3665,5 +3675,7 @@ getChatTTLCount db User {userId} = do
+   pure $ contactCount + groupCount
+   where
+-    getCount q = fromOnly . head <$> DB.query db q (Only userId)
++    getCount q = do
++      [Only n] <- DB.query db q (Only userId)
++      pure n
+
+ getContactExpiredFileInfo :: DB.Connection -> User -> Contact -> UTCTime -> IO [CIFileInfo]
+diff --git a/src/Simplex/Chat/Store/Profiles.hs b/src/Simplex/Chat/Store/Profiles.hs
+--- a/src/Simplex/Chat/Store/Profiles.hs
++++ b/src/Simplex/Chat/Store/Profiles.hs
+@@ -95,7 +95,7 @@ import Control.Monad.IO.Class
+ import qualified Data.Aeson.TH as J
+ import Data.Functor (($>))
++import qualified Data.Functor as F
+ import Data.Int (Int64)
+ import Data.List.NonEmpty (NonEmpty)
+-import qualified Data.List.NonEmpty as L
+ import Data.Maybe (catMaybes, fromMaybe, isJust)
+ import Data.Text (Text)
+@@ -332,5 +332,5 @@ updateUserPrivacy db User {userId, showNtfs, viewPwdHash} =
+     (hashSalt viewPwdHash :. (BI showNtfs, userId))
+   where
+-    hashSalt = L.unzip . fmap (\UserPwdHash {hash, salt} -> (hash, salt))
++    hashSalt = F.unzip . fmap (\UserPwdHash {hash, salt} -> (hash, salt))
+
+ updateClientService :: DB.Connection -> UserId -> Bool -> IO ()
+@@ -768,9 +768,8 @@ getChatRelayById db User {userId} relayId =
+ insertChatRelay :: DB.Connection -> User -> UTCTime -> NewUserChatRelay -> IO UserChatRelay
+ insertChatRelay db User {userId} ts relay@UserChatRelay {address, relayProfile = RelayProfile {displayName, fullName, shortDescr, image}, domains, preset, tested, enabled} = do
+-  crId <-
+-    fromOnly . head
+-      <$> DB.query
+-        db
+-        [sql|
++  [Only crId] <-
++    DB.query
++      db
++      [sql|
+           INSERT INTO chat_relays
+             (address, display_name, full_name, short_descr, image, domains, preset, tested, enabled, user_id, created_at, updated_at)
+@@ -778,5 +777,5 @@ insertChatRelay db User {userId} ts relay@UserChatRelay {address, relayProfile =
+           RETURNING chat_relay_id
+         |]
+-        ((address, displayName, fullName, shortDescr, image, T.intercalate "," domains, BI preset, BI <$> tested, BI enabled, userId) :. (ts, ts))
++      ((address, displayName, fullName, shortDescr, image, T.intercalate "," domains, BI preset, BI <$> tested, BI enabled, userId) :. (ts, ts))
+   pure (relay :: NewUserChatRelay) {chatRelayId = DBEntityId crId}
+
+@@ -1068,5 +1067,5 @@ setUserServers' db user@User {userId} ts UpdatedUserOperatorServers {operator, s
+         | deleted -> do
+             -- If relay is referenced in group_relays, mark it as deleted instead of deleting
+-            referenced <- fromOnly . head <$> DB.query db "SELECT EXISTS (SELECT 1 FROM group_relays WHERE chat_relay_id = ?)" (Only relayId)
++            [Only referenced] <- DB.query db "SELECT EXISTS (SELECT 1 FROM group_relays WHERE chat_relay_id = ?)" (Only relayId)
+             if referenced
+               then DB.execute db "UPDATE chat_relays SET deleted = 1, updated_at = ? WHERE chat_relay_id = ?" (ts, relayId)
+diff --git a/src/Simplex/Chat/Store/RelayRequests.hs b/src/Simplex/Chat/Store/RelayRequests.hs
+--- a/src/Simplex/Chat/Store/RelayRequests.hs
++++ b/src/Simplex/Chat/Store/RelayRequests.hs
+@@ -36,7 +36,7 @@ import Database.SQLite.Simple.QQ (sql)
+
+ hasPendingRelayRequests :: DB.Connection -> IO Bool
+-hasPendingRelayRequests db =
+-  fromOnly . head
+-    <$> DB.query
++hasPendingRelayRequests db = do
++  [Only pending] <-
++    DB.query
+       db
+       [sql|
+@@ -51,4 +51,5 @@ hasPendingRelayRequests db =
+       |]
+       (Only RSInvited)
++  pure pending
+
+ getNextPendingRelayRequest :: DB.Connection -> IO (Either StoreError (Maybe (GroupId, RelayRequestData)))
+diff --git a/src/Simplex/Chat/Store/Shared.hs b/src/Simplex/Chat/Store/Shared.hs
+--- a/src/Simplex/Chat/Store/Shared.hs
++++ b/src/Simplex/Chat/Store/Shared.hs
+@@ -188,5 +188,7 @@ $(J.deriveJSON (sumTypeJSON $ dropPrefix "SE") ''StoreError)
+
+ insertedRowId :: DB.Connection -> IO Int64
+-insertedRowId db = fromOnly . head <$> DB.query_ db q
++insertedRowId db = do
++  [Only rowId] <- DB.query_ db q
++  pure rowId
+   where
+ #if defined(dbPostgres)
+diff --git a/src/Simplex/Chat/StoreService.hs b/src/Simplex/Chat/StoreService.hs
+--- a/src/Simplex/Chat/StoreService.hs
++++ b/src/Simplex/Chat/StoreService.hs
+@@ -1,4 +1,5 @@
+ {-# LANGUAGE DataKinds #-}
+ {-# LANGUAGE DuplicateRecordFields #-}
++{-# LANGUAGE ExplicitNamespaces #-}
+ {-# LANGUAGE LambdaCase #-}
+ {-# LANGUAGE OverloadedStrings #-}
+@@ -12,5 +13,5 @@ module Simplex.Chat.StoreService
+     VersionStoreService,
+     VersionRangeStoreService,
+-    pattern VersionStoreService,
++    data VersionStoreService,
+     initialStoreServiceVersion,
+     currentStoreServiceVersion,
+diff --git a/src/Simplex/Chat/Types.hs b/src/Simplex/Chat/Types.hs
+--- a/src/Simplex/Chat/Types.hs
++++ b/src/Simplex/Chat/Types.hs
+@@ -66,5 +66,5 @@ import Simplex.Messaging.Agent.Store.DB (Binary (..), blobFieldDecoder, fromText
+ import qualified Simplex.Messaging.Crypto as C
+ import Simplex.Messaging.Crypto.File (CryptoFileArgs (..))
+-import Simplex.Messaging.Crypto.Ratchet (PQEncryption (..), PQSupport, pattern PQEncOff)
++import Simplex.Messaging.Crypto.Ratchet (PQEncryption (..), PQSupport, data PQEncOff)
+ import Simplex.Messaging.Encoding
+ import Simplex.Messaging.Encoding.String

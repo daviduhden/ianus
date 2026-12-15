@@ -113,7 +113,7 @@ databases. The fixture's relay may retain test queues. After authorization:
 ### Provision the disposable relay fixture after authorization
 
 Use a disposable Debian 13 build environment on each architecture. Install the
-native build prerequisites and GHC 9.6.3 / cabal-install 3.10.3.0 as described
+native build prerequisites and GHC 9.14.2 / cabal-install 3.16.1.0 as described
 in [INSTALL.md](../INSTALL.md). For example:
 
 ```sh
@@ -133,9 +133,9 @@ executables can use MQ's own project file (and its own solver plan):
   copy=$(mktemp -d)
   cp -R vendor/current/simplexmq "$copy/"
   cd "$copy/simplexmq"
-  cabal build --project-file=cabal.project --with-compiler=ghc-9.6.3 exe:smp-server exe:xftp-server
-  cabal list-bin --project-file=cabal.project --with-compiler=ghc-9.6.3 exe:smp-server
-  cabal list-bin --project-file=cabal.project --with-compiler=ghc-9.6.3 exe:xftp-server
+  cabal build --project-file=cabal.project --with-compiler=ghc-9.14.2 exe:smp-server exe:xftp-server
+  cabal list-bin --project-file=cabal.project --with-compiler=ghc-9.14.2 exe:smp-server
+  cabal list-bin --project-file=cabal.project --with-compiler=ghc-9.14.2 exe:xftp-server
 )
 ```
 
@@ -181,7 +181,7 @@ private links and packet captures outside the source tree.
 
 ## Outstanding deployment tests
 
-1. Build on a clean Debian/Kicksecure amd64 and native arm64 host with GHC 9.6.3.
+1. Build on a clean Debian/Kicksecure amd64 and native arm64 host with GHC 9.14.2.
    Record the resolved graph, native libraries and hashes. Exercise actual
    SQLCipher wrong-key failures on copies and verify absence of plaintext.
    Run LinkRegistrySpec with the same SQLCipher library. In a separate

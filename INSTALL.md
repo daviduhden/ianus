@@ -27,16 +27,18 @@ before initialization. Rebuilding does not migrate an identity.
 
 ## Build prerequisites
 
-Use GHC 9.6.3 and cabal-install 3.10.3.0 as the initial toolchain on Linux
-amd64 or arm64. Check each new upstream manifest against this compiler's
-template-haskell and bytestring versions. On Debian 13
+Use GHC 9.14.2 and cabal-install 3.16.1.0 on Linux amd64 or arm64.
+The Cabal projects select `ghc-9.14.2` on PATH. If your installation only
+provides `ghc`, check `ghc --numeric-version` and pass its absolute path
+with `--with-compiler`. SimpleXMQ requires base 4.22 and template-haskell
+2.24. Check the compiler before updating an installation. A Debian toolchain
+that still provides GHC 9.6 cannot build this revision. On Debian 13
 and Kicksecure use development tools including gcc, g++, make, git, curl,
 pkg-config, libgmp-dev, libffi-dev, libnuma-dev, libssl-dev and zlib1g-dev.
 Source preparation also requires GNU coreutils, sed, diffutils, tar and
 trusted HTTPS CA roots.
 Allow sufficient disk for a native GHC build; build with -j1 on low-memory
-machines. Actual dependencies, linker behavior and platform support await
-a native build.
+machines. Verify native library linkage on the target system.
 
 From the repository root, after authorization:
 
@@ -44,9 +46,9 @@ From the repository root, after authorization:
     scripts/prepare-sources.sh
     cat vendor/current/sources.lock
     cabal update
-    cabal build exe:ianus --with-compiler=ghc-9.6.3
-    cabal test ianus-unit --with-compiler=ghc-9.6.3
-    cabal list-bin exe:ianus --with-compiler=ghc-9.6.3
+    cabal build exe:ianus --with-compiler=ghc-9.14.2
+    cabal test ianus-unit --with-compiler=ghc-9.14.2
+    cabal list-bin exe:ianus --with-compiler=ghc-9.14.2
 
 Use a trusted checkout and prepare sources **before every new build**.
 The helper uses Git to resolve the current `master` of both SimpleX Chat and
@@ -100,7 +102,7 @@ finish the update. An existing regular configuration file, including one
 reached through a symlink, is preserved. A dangling symlink or other file
 type at the configuration path stops the installation. DESTDIR supports staging. It leaves service activation to the operator.
 
-    sudo scripts/install.sh "$(cabal list-bin exe:ianus --with-compiler=ghc-9.6.3)"
+    sudo scripts/install.sh "$(cabal list-bin exe:ianus --with-compiler=ghc-9.14.2)"
     sudo systemd-sysusers /usr/local/lib/sysusers.d/ianus.conf
 
 Generate a new key once with a secure source and a private umask. The shell's

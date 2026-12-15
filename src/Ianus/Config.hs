@@ -173,24 +173,34 @@ parseConfig text = parseTable text >>= decodeConfig M.empty
 maxConfigBytes :: Int
 maxConfigBytes = 128 * 1024
 
-parseTable :: Text -> Checked Toml.Table
+-- Keep source positions inside the parser. Translate keys only at each
+-- table boundary so validation and diagnostics keep the existing schema.
+type ConfigTable = M.Map String Toml.Value
+
+tableFields :: Toml.Table -> ConfigTable
+tableFields (Toml.MkTable entries) = M.mapKeys T.unpack $ M.map snd entries
+
+parseTable :: Text -> Checked ConfigTable
 parseTable text
     | T.length text > maxConfigBytes || B.length (TE.encodeUtf8 text) > maxConfigBytes = Left "Configuration exceeds size limit."
-    | otherwise = case Toml.parse $ T.unpack text of
+    | otherwise = case Toml.parse text of
         Left _ -> Left "Invalid TOML (check syntax and duplicate keys)."
-        Right t -> Right t
+        Right t -> Right $ tableFields $ Toml.forgetTableAnns t
 
-type Section = (String, Toml.Table)
+type Section = (String, ConfigTable)
 
 known :: [String] -> Section -> Checked ()
 known keys (name, t) = require (all (`elem` keys) $ M.keys t) $ "Unknown key in " ++ name ++ "."
 
-section :: Toml.Table -> String -> [String] -> Checked Section
+section :: ConfigTable -> String -> [String] -> Checked Section
 section table name keys = case M.lookup name table of
-    Just (Toml.Table t) -> known keys (name, t) >> pure (name, t)
+    Just (Toml.Table t) -> do
+        let result = (name, tableFields t)
+        known keys result
+        pure result
     _ -> Left $ "Expected table [" ++ name ++ "]."
 
-optionalSection :: Toml.Table -> String -> [String] -> Checked Section
+optionalSection :: ConfigTable -> String -> [String] -> Checked Section
 optionalSection table name keys
     | M.member name table = section table name keys
     | otherwise = pure (name, M.empty)
@@ -205,7 +215,7 @@ field (name, t) key f =
 
 string :: Section -> String -> Checked Text
 string s k = field s k $ \v -> case v of
-    Toml.String x -> Just $ T.pack x
+    Toml.Text x -> Just x
     _ -> Nothing
 
 bool :: Section -> String -> Checked Bool
@@ -220,16 +230,16 @@ bounded s k lo hi = field s k $ \v -> case v of
 
 strings :: Section -> String -> Checked [String]
 strings s k = field s k $ \v -> case v of
-    Toml.Array xs | length xs <= 32 -> traverse asString xs
+    Toml.List xs | length xs <= 32 -> traverse asString xs
     _ -> Nothing
   where
-    asString (Toml.String x) | length x <= 4096 = Just x
+    asString (Toml.Text x) | T.length x <= 4096 = Just $ T.unpack x
     asString _ = Nothing
 
-servers :: Toml.Table -> Checked Section
+servers :: ConfigTable -> Checked Section
 servers t = section t "servers" ["smp", "xftp", "chat_relays", "notifications"]
 
-serverRefs :: Toml.Table -> Checked [String]
+serverRefs :: ConfigTable -> Checked [String]
 serverRefs t = do
     s <- servers t
     vals <- (++) <$> strings s "smp" <*> strings s "xftp"
@@ -434,7 +444,7 @@ validateImagePath path = require (T.null path || safePath path) "profile.image m
 cleanMultiline :: Text -> Bool
 cleanMultiline = T.all (\c -> not (isControl c) || c == '\n')
 
-decodeGroupCommands :: Bool -> Toml.Table -> Checked GroupCommands
+decodeGroupCommands :: Bool -> ConfigTable -> Checked GroupCommands
 decodeGroupCommands remoteEnabled group = do
     let standard = M.fromList [("link", True), ("source", True)]
         keys = ["help", "info", "admin_requests"] ++ M.keys standard
@@ -459,16 +469,19 @@ decodeGroupCommands remoteEnabled group = do
             , Just n <- (readMaybe key :: Maybe Integer)
             , n > 0 && n <= toInteger (maxBound :: Int64)
             , show n == key = do
-                changes <- readPolicy settings
+                changes <- readPolicy $ tableFields settings
                 pure (fromInteger n, changes `M.union` defaults)
         override _ = Left "Expected group.commands.overrides tables keyed by positive decimal group IDs."
     overrides <- case M.lookup "overrides" commands of
         Nothing -> pure M.empty
-        Just (Toml.Table table) | M.size table <= 10000 -> M.fromList <$> traverse override (M.toList table)
+        Just (Toml.Table table)
+            | let entries = tableFields table
+            , M.size entries <= 10000 ->
+                M.fromList <$> traverse override (M.toList entries)
         _ -> Left "Expected at most 10000 group command overrides."
     pure $ GroupCommands defaults overrides
 
-decodeConfig :: Credentials -> Toml.Table -> Checked Config
+decodeConfig :: Credentials -> ConfigTable -> Checked Config
 decodeConfig creds t = do
     known ["profile", "contact", "network", "servers", "proxy", "storage", "limits", "logging", "group", "bot", "administration"] ("configuration", t)
     p <- section t "profile" ["display_name", "full_name", "description", "biography", "image"]

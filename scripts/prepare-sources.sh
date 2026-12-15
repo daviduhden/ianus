@@ -18,7 +18,7 @@ set -eu
 umask 077
 test -f ianus.cabal
 test -f patches/simplexmq-retry.patch
-test -f patches/aeson-bounded-scientific.patch
+test -f patches/aeson-solo.patch
 if test -L vendor; then
 	echo "vendor must be a directory inside the checkout." >&2
 	exit 1
@@ -86,37 +86,40 @@ native_source libsecp256k1 bitcoin-core/secp256k1
 # Preserve non-executable stack flags on x86-64 ELF.
 sed -i 's/^\([.]section[[:space:]][[:space:]]*[.]note[.]GNU-stack,""\),@progbits$/\1/' "$mq"/cbits/blst/build/elf/*-x86_64.s
 
+# Drop the transitional library patch once Chat master requires base 4.22.
+if grep -Fq 'containers ==0.6.*' "$chat/simplex-chat.cabal" && ! grep -Fq 'containers ==0.8.*' "$chat/simplex-chat.cabal"; then
+	git apply --directory="$chat" patches/simplex-chat-ghc914.patch
+fi
 git apply --directory="$chat" patches/simplex-chat-client-warnings.patch
 git apply --directory="$chat" patches/simplex-chat-group-command-guard.patch
 git apply --directory="$chat" patches/simplex-chat-quiet-group-rejection.patch
 git apply --directory="$mq" patches/simplexmq-retry.patch
 git apply --directory="$mq" patches/simplexmq-ipv6.patch
-git apply --directory="$mq" patches/simplexmq-client-dependencies.patch
-git apply --directory="$mq" patches/simplexmq-unused-parsers.patch
-git apply --directory="$mq" patches/simplexmq-entity-service-role.patch
 git apply --directory="$mq" patches/simplexmq-build-warnings.patch
 
 # Keep the unsigned FromField instances with the class and publish both
 # halves together. Only cabal.project.postgres selects this local library.
+github=https://codeload.github.com
 pg="$stage/snapshot/postgresql-simple"
-unpack "https://hackage-content.haskell.org/package/postgresql-simple-0.7.0.0/postgresql-simple-0.7.0.0.tar.gz" 8cb81bb55100715e590d3215d0f0eb6f6c39cc070c070ab621b00cfcc5e4a13e "$pg"
-git apply --directory="$pg" patches/postgresql-simple-ghc96.patch
+unpack "$github/simplex-chat/postgresql-simple/tar.gz/b82b7742b052d6a8588e03552f35e6d32a6e6d5d" b25ccf29e856256d69ee8b61088f13e878af6a09a18e2beb2209b3f81ba3e9a1 "$pg"
+git apply --directory="$pg" patches/postgresql-simple.patch
+git apply --directory="$pg" patches/postgresql-simple-typeable.patch
+git apply --directory="$pg" patches/postgresql-simple-array.patch
 git apply --directory="$mq" patches/simplexmq-postgres-fields.patch
 
-github=https://codeload.github.com
-unpack "$github/simplex-chat/aeson/tar.gz/aab7b5a14d6c5ea64c64dcaee418de1bb00dcc2b" 5cedadff2ae3c4603cae46affdbcdf163b191c121993906172fb37c7834f3004 "$stage/aeson"
-git apply --directory="$stage/aeson" patches/aeson-bounded-scientific.patch
-git apply --directory="$stage/aeson" patches/aeson-ghc96-solo.patch
-git apply --directory="$stage/aeson" patches/aeson-th-field-parsers.patch
-publish aeson
+# Keep Aeson in the snapshot so older checkouts can retain vendor/aeson.
+unpack "$github/simplex-chat/aeson/tar.gz/ffd6c0d89ab02b06991d8157724ba95885a72b34" 953476e998402e4f00d73edcdd2b1f38fda7a11aa2c1d1a26d56f5d86e2638d9 "$stage/snapshot/aeson"
+git apply --directory="$stage/snapshot/aeson" patches/aeson-solo.patch
+git apply --directory="$stage/snapshot/aeson" patches/aeson-typeable.patch
+git apply --directory="$stage/snapshot/aeson" patches/aeson-tagged-object.patch
 
 unpack "https://hackage-content.haskell.org/package/text-iso8601-0.1.1.2/text-iso8601-0.1.1.2.tar.gz" ddbb13aec70a2fd54c7a25bf85e38a467d0d5599980d21f4925b3c706f8f7398 "$stage/text-iso8601"
 publish text-iso8601
 
 # The Cabal build uses the checked-in amalgamation, not the upstream gitlink.
-unpack "$github/simplex-chat/direct-sqlcipher/tar.gz/2330df3dc8c4b660674d3c02d76bb86f66c2abee" 3fd469a49cef7e71ec4c4239e1aea2e6ecc14fd55009bd7ea68fd1245f3c79a6 "$stage/direct-sqlcipher"
-git apply --directory="$stage/direct-sqlcipher" patches/direct-sqlcipher-shadow-table-const.patch
-publish direct-sqlcipher
+unpack "$github/simplex-chat/direct-sqlcipher/tar.gz/2330df3dc8c4b660674d3c02d76bb86f66c2abee" 3fd469a49cef7e71ec4c4239e1aea2e6ecc14fd55009bd7ea68fd1245f3c79a6 "$stage/snapshot/direct-sqlcipher"
+git apply --directory="$stage/snapshot/direct-sqlcipher" patches/direct-sqlcipher-shadow-table-const.patch
+git apply --directory="$stage/snapshot/direct-sqlcipher" patches/direct-sqlcipher-typeable.patch
 
 # The lock names inputs, including patches in a stable order. Its digest
 # names the snapshot directory. Only the final rename switches both Cabal

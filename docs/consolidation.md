@@ -104,7 +104,7 @@ erasure. A peer can apply again with a fresh identity.
 
 ## Commands reserved for the authorized dynamic phase
 
-Use a disposable build checkout, GHC 9.6.3 and cabal-install 3.10.3.0.
+Use a disposable build checkout, GHC 9.14.2 and cabal-install 3.16.1.0.
 Prepare private loopback SMP and XFTP relays separately. The integration
 configuration must pass the fixture's strict numeric-loopback policy.
 
@@ -114,9 +114,9 @@ scripts/prepare-sources.sh
 cat vendor/current/sources.lock
 cabal update
 cabal build ianus:exe:ianus ianus:test:ianus-unit ianus:test:ianus-integration \
-  --dry-run --with-compiler=ghc-9.6.3 --ghc-options=-Werror
+  --dry-run --with-compiler=ghc-9.14.2 --ghc-options=-Werror
 cabal build ianus:exe:ianus ianus:test:ianus-unit ianus:test:ianus-integration \
-  --with-compiler=ghc-9.6.3 --ghc-options=-Werror
+  --with-compiler=ghc-9.14.2 --ghc-options=-Werror
 ```
 
 Save the [build inventory](build-record.md) before further Cabal commands
@@ -125,9 +125,9 @@ and private relay fixture are ready.
 
 ```sh
 set -e
-cabal test ianus-unit --with-compiler=ghc-9.6.3 --ghc-options=-Werror --test-show-details=direct
+cabal test ianus-unit --with-compiler=ghc-9.14.2 --ghc-options=-Werror --test-show-details=direct
 IANUS_TEST_CONFIG=/absolute/path/to/disposable-loopback.toml \
-  cabal test ianus-integration --with-compiler=ghc-9.6.3 --ghc-options=-Werror --test-show-details=direct
+  cabal test ianus-integration --with-compiler=ghc-9.14.2 --ghc-options=-Werror --test-show-details=direct
 ```
 
 Record `vendor/current/sources.lock`, dist-newstyle/cache/plan.json, dependency hashes, compiler and C toolchain

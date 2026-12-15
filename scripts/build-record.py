@@ -82,7 +82,9 @@ def validate_local(unit):
     name = unit["pkg-name"]
     source = unit["pkg-src"]
     parent = (
-        CURRENT if name in SIMPLEX or name == "postgresql-simple" else ROOT / "vendor"
+        CURRENT
+        if name in SIMPLEX | {"postgresql-simple", "aeson", "direct-sqlcipher"}
+        else ROOT / "vendor"
     )
     directory = ROOT if name == "ianus" else parent / name
     require(
@@ -170,7 +172,7 @@ def inventory(args):
     )
     plan = json.loads(args.plan.read_bytes())
     require(
-        plan["compiler-id"] == "ghc-9.6.3" and plan["cabal-version"] == "3.10.3.0",
+        plan["compiler-id"] == "ghc-9.14.2" and plan["cabal-version"] == "3.16.1.0",
         "Unexpected toolchain in Cabal plan",
     )
     require(re.fullmatch("[a-f0-9]{40}", args.revision), "Expected a full Ianus commit")
@@ -185,9 +187,7 @@ def inventory(args):
             "environment": args.environment,
             "binary-sha256": digest(args.binary),
             "project-sha256": digest(ROOT / "cabal.project"),
-            "sqlcipher-c-sha256": digest(
-                ROOT / "vendor/direct-sqlcipher/cbits/sqlite3.c"
-            ),
+            "sqlcipher-c-sha256": digest(CURRENT / "direct-sqlcipher/cbits/sqlite3.c"),
         }
     )
     # The Hackage index timestamp and repository pins live in the project

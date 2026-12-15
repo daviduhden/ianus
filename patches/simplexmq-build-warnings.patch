@@ -12,14 +12,138 @@
 # You should have received a copy of the
 # GNU Affero General Public License along with this program.
 # If not, see <https://www.gnu.org/licenses/>.
+diff --git a/simplexmq.cabal b/simplexmq.cabal
+index adea503..efebc2c 100644
+--- a/simplexmq.cabal
++++ b/simplexmq.cabal
+@@ -336,4 +336,5 @@ library
+   other-modules:
+       Paths_simplexmq
++      Simplex.Messaging.Transport.Finished
+   hs-source-dirs:
+       src
+@@ -410,5 +411,4 @@ library
+     , socks ==0.6.*
+     , stm ==2.5.*
+-    , template-haskell ==2.24.*
+     , text ==2.1.*
+     , time ==1.15.*
+@@ -436,4 +436,5 @@ library
+       , optparse-applicative >=0.15 && <0.17
+       , process ==1.6.*
++      , template-haskell ==2.24.*
+       , temporary ==1.3.*
+       , wai >=3.2 && <3.3
+diff --git a/src/Simplex/Messaging/Agent/Client.hs b/src/Simplex/Messaging/Agent/Client.hs
+index 0570525..2e9d917 100644
+--- a/src/Simplex/Messaging/Agent/Client.hs
++++ b/src/Simplex/Messaging/Agent/Client.hs
+@@ -216,4 +216,5 @@ import Data.ByteString.Char8 (ByteString)
+ import qualified Data.ByteString.Char8 as B
+ import Data.Composition ((.:), (.:.))
++import Data.Constraint (Dict (..))
+ import Data.Containers.ListUtils (nubOrd)
+ import Data.Either (isRight, partitionEithers)
+@@ -2552,7 +2553,7 @@ storeError = \case
+
+ userServers :: forall p. (ProtocolTypeI p, UserProtocol p) => AgentClient -> TMap UserId (UserServers p)
+-userServers c = case protocolTypeI @p of
+-  SPSMP -> smpServers c
+-  SPXFTP -> xftpServers c
++userServers c = case (Dict :: Dict (UserProtocol p), protocolTypeI @p) of
++  (Dict, SPSMP) -> smpServers c
++  (Dict, SPXFTP) -> xftpServers c
+ {-# INLINE userServers #-}
+
+@@ -2584,5 +2585,4 @@ usedOperatorsHosts srvs usedSrvs = (usedOperators, usedHosts)
+
+ getNextServer_ ::
+-  (ProtocolTypeI p, UserProtocol p) =>
+   NonEmpty (Maybe OperatorId, ProtoServerWithAuth p) ->
+   (Set (Maybe OperatorId), Set TransportHost) ->
+diff --git a/src/Simplex/Messaging/Agent/Store/AgentStore.hs b/src/Simplex/Messaging/Agent/Store/AgentStore.hs
+index cc4b42b..9c1305b 100644
+--- a/src/Simplex/Messaging/Agent/Store/AgentStore.hs
++++ b/src/Simplex/Messaging/Agent/Store/AgentStore.hs
+@@ -2758,5 +2758,5 @@ handleDBError = pure . Left . SEInternal . bshow
+
+ getConnData :: Bool -> Bool -> DB.Connection -> ConnId -> IO (Maybe (ConnData, ConnectionMode))
+-getConnData deleted' forUpdate db connId' =
++getConnData deleted' _forUpdate db connId' =
+   maybeFirstRow rowToConnData $
+     DB.query
+@@ -2769,5 +2769,5 @@ getConnData deleted' forUpdate db connId' =
+         |]
+ #if defined(dbPostgres)
+-          <> (if forUpdate then " FOR UPDATE" else "")
++          <> (if _forUpdate then " FOR UPDATE" else "")
+ #endif
+       )
+@@ -2775,9 +2775,11 @@ getConnData deleted' forUpdate db connId' =
+
+ lockConnForUpdate :: DB.Connection -> ConnId -> IO ()
+-lockConnForUpdate db connId = do
+ #if defined(dbPostgres)
++lockConnForUpdate db connId = do
+   _ :: [Only Int] <- DB.query db "SELECT 1 FROM connections WHERE conn_id = ? FOR UPDATE" (Only connId)
+-#endif
+   pure ()
++#else
++lockConnForUpdate _ _ = pure ()
++#endif
+
+ rowToConnData :: (UserId, ConnId, ConnectionMode, VersionSMPA, Maybe BoolInt, PrevExternalSndId, BoolInt, RatchetSyncState, PQSupport, Maybe UTCTime) -> (ConnData, ConnectionMode)
+@@ -2926,4 +2928,5 @@ toRcvQueue
+    in RcvQueue {userId, connId, server, rcvId, rcvPrivateKey, rcvDhSecret, e2ePrivKey, e2eDhSecret, sndId, queueMode, shortLink, rcvServiceAssoc, status, enableNtfs, clientNoticeId, dbQueueId, primary, dbReplaceQueueId, rcvSwchStatus, smpClientVersion, clientNtfCreds, deleteErrors}
+
++#if !defined(dbPostgres)
+ -- | returns all connection queue credentials, the first queue is the primary one
+ getRcvQueueSubsByConnId_ :: DB.Connection -> ConnId -> IO (Maybe (NonEmpty RcvQueueSub))
+@@ -2931,4 +2934,5 @@ getRcvQueueSubsByConnId_ db connId =
+   L.nonEmpty . sortBy primaryFirst . map toRcvQueueSub
+     <$> DB.query db (rcvQueueSubQuery <> " WHERE q.conn_id = ? AND q.deleted = 0") (Only connId)
++#endif
+
+ rcvQueueSubQuery :: Query
+@@ -3300,9 +3304,11 @@ getRcvFileRedirects db rcvFileId = do
+
+ lockRcvFileForUpdate :: DB.Connection -> DBRcvFileId -> IO ()
+-lockRcvFileForUpdate db rcvFileId = do
+ #if defined(dbPostgres)
++lockRcvFileForUpdate db rcvFileId = do
+   _ :: [Only Int] <- DB.query db "SELECT 1 FROM rcv_files WHERE rcv_file_id = ? FOR UPDATE" (Only rcvFileId)
+-#endif
+   pure ()
++#else
++lockRcvFileForUpdate _ _ = pure ()
++#endif
+
+ getRcvFile :: DB.Connection -> DBRcvFileId -> IO (Either StoreError RcvFile)
+@@ -3602,9 +3608,11 @@ getSndFileIdByEntityId_ db sndFileEntityId =
+
+ lockSndFileForUpdate :: DB.Connection -> DBSndFileId -> IO ()
+-lockSndFileForUpdate db sndFileId = do
+ #if defined(dbPostgres)
++lockSndFileForUpdate db sndFileId = do
+   _ :: [Only Int] <- DB.query db "SELECT 1 FROM snd_files WHERE snd_file_id = ? FOR UPDATE" (Only sndFileId)
+-#endif
+   pure ()
++#else
++lockSndFileForUpdate _ _ = pure ()
++#endif
+
+ getSndFile :: DB.Connection -> DBSndFileId -> IO (Either StoreError SndFile)
+diff --git a/src/Simplex/Messaging/Client.hs b/src/Simplex/Messaging/Client.hs
+index 4b008ec..6bfcd9f 100644
 --- a/src/Simplex/Messaging/Client.hs
 +++ b/src/Simplex/Messaging/Client.hs
-@@ -151,3 +151,4 @@
+@@ -152,4 +152,5 @@ import Data.ByteString.Char8 (ByteString)
+ import qualified Data.ByteString.Char8 as B
  import qualified Data.ByteString.Base64 as B64
 +import Data.Constraint (Dict (..))
  import Data.Functor (($>))
  import Data.Int (Int64)
-@@ -971,7 +972,7 @@
+@@ -952,7 +953,7 @@ subscribeService c party n idsHash = case smpClientService c of
      where
        subCmd :: Command p
 -      subCmd = case party of
@@ -29,36 +153,36 @@
 +        (Dict, SRecipientService) -> SUBS n idsHash
 +        (Dict, SNotifierService) -> NSUBS n idsHash
    Nothing -> throwE PCEServiceUnavailable
- 
-@@ -1023,5 +1024,5 @@
+
+@@ -1004,5 +1005,5 @@ secureGetSMPQueueLink c nm spKey lnkId =
  proxySecureGetSMPQueueLink :: SMPClient -> NetworkRequestMode -> ProxiedRelay -> SndPrivateAuthKey -> LinkId -> ExceptT SMPClientError IO (Either ProxyClientError (SenderId, QueueLinkData))
  proxySecureGetSMPQueueLink c nm proxiedRelay spKey lnkId =
 -  proxySMPCommand  c nm proxiedRelay (Just spKey) lnkId (LKEY $ C.toPublic spKey) >>= \case
 +  proxySMPCommand Dict c nm proxiedRelay (Just spKey) lnkId (LKEY $ C.toPublic spKey) >>= \case
      Right (LNK sId d) -> pure $ Right (sId, d)
      Right r -> throwE $ unexpectedResponse r
-@@ -1038,5 +1039,5 @@
+@@ -1019,5 +1020,5 @@ getSMPQueueLink c nm lnkId =
  proxyGetSMPQueueLink :: SMPClient -> NetworkRequestMode -> ProxiedRelay -> LinkId -> ExceptT SMPClientError IO (Either ProxyClientError (SenderId, QueueLinkData))
  proxyGetSMPQueueLink c nm proxiedRelay lnkId =
 -  proxySMPCommand c nm proxiedRelay Nothing lnkId LGET >>= \case
 +  proxySMPCommand Dict c nm proxiedRelay Nothing lnkId LGET >>= \case
      Right (LNK sId d) -> pure $ Right (sId, d)
      Right r -> throwE $ unexpectedResponse r
-@@ -1097,5 +1098,5 @@
+@@ -1078,5 +1079,5 @@ proxyResolveName :: SMPClient -> NetworkRequestMode -> ProxiedRelay -> SimplexDo
  proxyResolveName c nm proxiedRelay name
    | prVersion proxiedRelay >= namesSMPVersion =
 -      proxySMPCommand c nm proxiedRelay Nothing NoEntity (RSLV (NQDomain name)) >>= \case
 +      proxySMPCommand Dict c nm proxiedRelay Nothing NoEntity (RSLV (NQDomain name)) >>= \case
          Right (RNAME reg) | resolvedNameOrNotFound name reg -> pure $ Right reg
          Right r -> throwE $ unexpectedResponse r
-@@ -1237,5 +1238,5 @@
+@@ -1218,5 +1219,5 @@ instance StrEncoding ProxyClientError where
  proxyOKSMPCommand :: SMPClient -> NetworkRequestMode -> ProxiedRelay -> Maybe SndPrivateAuthKey -> SenderId -> Command 'Sender -> ExceptT SMPClientError IO (Either ProxyClientError ())
  proxyOKSMPCommand c nm proxiedRelay spKey sId command =
 -  proxySMPCommand  c nm proxiedRelay spKey sId command >>= \case
 +  proxySMPCommand Dict c nm proxiedRelay spKey sId command >>= \case
      Right OK -> pure $ Right ()
      Right r -> throwE $ unexpectedResponse r
-@@ -1244,5 +1245,6 @@
+@@ -1225,5 +1226,6 @@ proxyOKSMPCommand c nm proxiedRelay spKey sId command =
  proxySMPCommand ::
    forall p.
 -  (PartyI p, ForwardParty p) =>
@@ -66,134 +190,113 @@
 +  Dict (ForwardParty p) ->
    SMPClient ->
    NetworkRequestMode ->
-@@ -1254,5 +1256,5 @@
+@@ -1235,5 +1237,5 @@ proxySMPCommand ::
    Command p ->
    ExceptT SMPClientError IO (Either ProxyClientError BrokerMsg)
 -proxySMPCommand c@ProtocolClient {thParams = proxyThParams, client_ = PClient {clientCorrId = g, tcpTimeout}} nm (ProxiedRelay sessionId v _ serverKey) spKey sId command = do
 +proxySMPCommand Dict c@ProtocolClient {thParams = proxyThParams, client_ = PClient {clientCorrId = g, tcpTimeout}} nm (ProxiedRelay sessionId v _ serverKey) spKey sId command = do
    -- prepare params
    let serverThAuth = (\ta -> ta {peerServerPubKey = serverKey}) <$> thAuth proxyThParams
+diff --git a/src/Simplex/Messaging/Client/Agent.hs b/src/Simplex/Messaging/Client/Agent.hs
+index 79c08f4..4b1d5f0 100644
 --- a/src/Simplex/Messaging/Client/Agent.hs
 +++ b/src/Simplex/Messaging/Client/Agent.hs
-@@ -363,5 +363,5 @@
+@@ -363,5 +363,5 @@ reconnectSMPClient ca@SMPClientAgent {agentCfg, agentParty} srv (sSub_, qSubs_)
          let qSubs' :: [(QueueId, C.APrivateAuthKey)] =
                maybe id (\currSubs -> filter ((`M.notMember` currSubs) . fst)) currSubs_ $ M.assocs qSubs
 -        mapM_ (smpSubscribeQueues @p ca smp srv) $ toChunks (agentSubsBatchSize agentCfg) qSubs'
 +        mapM_ (smpSubscribeQueues @p Dict ca smp srv) $ toChunks (agentSubsBatchSize agentCfg) qSubs'
- 
+
  notify :: MonadIO m => SMPClientAgent p -> SMPClientAgentEvent -> m ()
-@@ -404,7 +404,4 @@
-         _ -> pure ()
- 
--cancelActions :: Foldable f => TVar (f (Async ())) -> IO ()
--cancelActions as = readTVarIO as >>= mapM_ uninterruptibleCancel
--
- withSMP :: SMPClientAgent p -> SMPServer -> (SMPClient -> ExceptT SMPClientError IO a) -> ExceptT SMPClientError IO a
- withSMP ca srv action = (getSMPServerClient' ca srv >>= action) `catchE` logSMPError
-@@ -423,9 +420,9 @@
+@@ -420,9 +420,9 @@ subscribeQueues_ ca srv subs = do
    addPendingSubs ca srv $ L.toList subs
    runExceptT (getSMPServerClient' ca srv) >>= \case
 -    Right smp -> smpSubscribeQueues ca smp srv subs
 +    Right smp -> smpSubscribeQueues Dict ca smp srv subs
      Left _ -> pure () -- no call to reconnectClient - failing getSMPServerClient' does that
- 
+
 -smpSubscribeQueues :: ServiceParty p => SMPClientAgent p -> SMPClient -> SMPServer -> NonEmpty (QueueId, C.APrivateAuthKey) -> IO ()
 -smpSubscribeQueues ca smp srv subs = do
 +smpSubscribeQueues :: Dict (ServiceParty p) -> SMPClientAgent p -> SMPClient -> SMPServer -> NonEmpty (QueueId, C.APrivateAuthKey) -> IO ()
 +smpSubscribeQueues Dict ca smp srv subs = do
    rs <- case agentParty ca of
      SRecipientService -> subscribeSMPQueues smp subs
---- a/src/Simplex/Messaging/Agent/Client.hs
-+++ b/src/Simplex/Messaging/Agent/Client.hs
-@@ -217,4 +217,5 @@
- import qualified Data.ByteString.Char8 as B
- import Data.Composition ((.:), (.:.))
-+import Data.Constraint (Dict (..))
- import Data.Containers.ListUtils (nubOrd)
- import Data.Either (isRight, partitionEithers)
-@@ -2557,7 +2558,7 @@
- 
- userServers :: forall p. (ProtocolTypeI p, UserProtocol p) => AgentClient -> TMap UserId (UserServers p)
--userServers c = case protocolTypeI @p of
--  SPSMP -> smpServers c
--  SPXFTP -> xftpServers c
-+userServers c = case (Dict :: Dict (UserProtocol p), protocolTypeI @p) of
-+  (Dict, SPSMP) -> smpServers c
-+  (Dict, SPXFTP) -> xftpServers c
- {-# INLINE userServers #-}
- 
-@@ -2589,5 +2590,4 @@
- 
- getNextServer_ ::
--  (ProtocolTypeI p, UserProtocol p) =>
-   NonEmpty (Maybe OperatorId, ProtoServerWithAuth p) ->
-   (Set (Maybe OperatorId), Set TransportHost) ->
---- a/src/Simplex/Messaging/Agent/Store/AgentStore.hs
-+++ b/src/Simplex/Messaging/Agent/Store/AgentStore.hs
-@@ -2747,5 +2747,5 @@
- 
- getConnData :: Bool -> Bool -> DB.Connection -> ConnId -> IO (Maybe (ConnData, ConnectionMode))
--getConnData deleted' forUpdate db connId' =
-+getConnData deleted' _forUpdate db connId' =
-   maybeFirstRow rowToConnData $
-     DB.query
-@@ -2758,5 +2758,5 @@
-         |]
- #if defined(dbPostgres)
--          <> (if forUpdate then " FOR UPDATE" else "")
-+          <> (if _forUpdate then " FOR UPDATE" else "")
- #endif
-       )
-@@ -2764,9 +2764,11 @@
- 
- lockConnForUpdate :: DB.Connection -> ConnId -> IO ()
-+#if defined(dbPostgres)
- lockConnForUpdate db connId = do
--#if defined(dbPostgres)
-   _ :: [Only Int] <- DB.query db "SELECT 1 FROM connections WHERE conn_id = ? FOR UPDATE" (Only connId)
-+  pure ()
-+#else
-+lockConnForUpdate _ _ = pure ()
- #endif
--  pure ()
- 
- rowToConnData :: (UserId, ConnId, ConnectionMode, VersionSMPA, Maybe BoolInt, PrevExternalSndId, BoolInt, RatchetSyncState, PQSupport, Maybe UTCTime) -> (ConnData, ConnectionMode)
-@@ -2923,8 +2925,10 @@
+diff --git a/src/Simplex/Messaging/Protocol.hs b/src/Simplex/Messaging/Protocol.hs
+index fccfa69..432bccc 100644
+--- a/src/Simplex/Messaging/Protocol.hs
++++ b/src/Simplex/Messaging/Protocol.hs
+@@ -513,7 +513,9 @@ partyClientRole = \case
 
-+#if !defined(dbPostgres)
- -- | returns all connection queue credentials, the first queue is the primary one
- getRcvQueueSubsByConnId_ :: DB.Connection -> ConnId -> IO (Maybe (NonEmpty RcvQueueSub))
- getRcvQueueSubsByConnId_ db connId =
-   L.nonEmpty . sortBy primaryFirst . map toRcvQueueSub
-     <$> DB.query db (rcvQueueSubQuery <> " WHERE q.conn_id = ? AND q.deleted = 0") (Only connId)
-+#endif
+ partyServiceRole :: ServiceParty p => SParty p -> SMPServiceRole
+-partyServiceRole = \case
+-  SRecipientService -> SRMessaging
+-  SNotifierService -> SRNotifier
++partyServiceRole = serviceRole Dict
++  where
++    serviceRole :: Dict (ServiceParty q) -> SParty q -> SMPServiceRole
++    serviceRole Dict SRecipientService = SRMessaging
++    serviceRole Dict SNotifierService = SRNotifier
+ {-# INLINE partyServiceRole #-}
 
- rcvQueueSubQuery :: Query
-@@ -3289,9 +3293,11 @@
- 
- lockRcvFileForUpdate :: DB.Connection -> DBRcvFileId -> IO ()
-+#if defined(dbPostgres)
- lockRcvFileForUpdate db rcvFileId = do
--#if defined(dbPostgres)
-   _ :: [Only Int] <- DB.query db "SELECT 1 FROM rcv_files WHERE rcv_file_id = ? FOR UPDATE" (Only rcvFileId)
-+  pure ()
-+#else
-+lockRcvFileForUpdate _ _ = pure ()
- #endif
--  pure ()
- 
- getRcvFile :: DB.Connection -> DBRcvFileId -> IO (Either StoreError RcvFile)
-@@ -3591,9 +3597,11 @@
- 
- lockSndFileForUpdate :: DB.Connection -> DBSndFileId -> IO ()
-+#if defined(dbPostgres)
- lockSndFileForUpdate db sndFileId = do
--#if defined(dbPostgres)
-   _ :: [Only Int] <- DB.query db "SELECT 1 FROM snd_files WHERE snd_file_id = ? FOR UPDATE" (Only sndFileId)
-+  pure ()
-+#else
-+lockSndFileForUpdate _ _ = pure ()
- #endif
--  pure ()
- 
- getSndFile :: DB.Connection -> DBSndFileId -> IO (Either StoreError SndFile)
+diff --git a/src/Simplex/Messaging/Transport.hs b/src/Simplex/Messaging/Transport.hs
+index cc8f51f..2dc9297 100644
+--- a/src/Simplex/Messaging/Transport.hs
++++ b/src/Simplex/Messaging/Transport.hs
+@@ -144,4 +144,5 @@ import Simplex.Messaging.Server.Information
+ import Simplex.Messaging.SystemTime (SystemSeconds)
+ import Simplex.Messaging.Transport.Buffer
++import Simplex.Messaging.Transport.Finished (localFinished, peerFinished)
+ import Simplex.Messaging.Transport.Shared
+ import Simplex.Messaging.Util (bshow, catchOwn', liftEitherWith, stateTVar', (<$$>))
+@@ -375,6 +376,6 @@ withTlsUnique cxt f =
+   where
+     cxtFinished = case sTransportPeer @p of
+-      STServer -> T.getPeerFinished
+-      STClient -> T.getFinished
++      STServer -> peerFinished
++      STClient -> localFinished
+
+ closeTLS :: T.Context -> IO ()
+diff --git a/src/Simplex/Messaging/Transport/Finished.hs b/src/Simplex/Messaging/Transport/Finished.hs
+new file mode 100644
+index 0000000..856b17b
+--- /dev/null
++++ b/src/Simplex/Messaging/Transport/Finished.hs
+@@ -0,0 +1,13 @@
++{-# OPTIONS_GHC -Wno-deprecations #-}
++
++-- Both peers use the client's Finished bytes, including on TLS 1.3.
++-- tls-2.6 getTLSUnique returns Nothing on TLS 1.3 and can select the
++-- server's bytes on resumed TLS 1.2. Keep the legacy API isolated here.
++module Simplex.Messaging.Transport.Finished (localFinished, peerFinished) where
++
++import Network.TLS (Context, getFinished, getPeerFinished)
++import Network.TLS.Internal (VerifyData)
++
++localFinished, peerFinished :: Context -> IO (Maybe VerifyData)
++localFinished = getFinished
++peerFinished = getPeerFinished
+diff --git a/src/Simplex/Messaging/Version.hs b/src/Simplex/Messaging/Version.hs
+index 11c2c6a..7811bd0 100644
+--- a/src/Simplex/Messaging/Version.hs
++++ b/src/Simplex/Messaging/Version.hs
+@@ -79,5 +79,7 @@ versionToRange v = VRange v v
+
+ instance VersionScope v => Encoding (VersionRange v) where
+-  smpEncode (VRange v1 v2) = smpEncode (v1, v2)
++  smpEncode range = smpEncode (v1, v2)
++    where
++      VRange v1 v2 = versionRange range
+   smpP =
+     maybe (fail "invalid version range") pure
+@@ -85,7 +87,9 @@ instance VersionScope v => Encoding (VersionRange v) where
+
+ instance VersionScope v => StrEncoding (VersionRange v) where
+-  strEncode (VRange v1 v2)
++  strEncode range
+     | v1 == v2 = strEncode v1
+     | otherwise = strEncode v1 <> "-" <> strEncode v2
++    where
++      VRange v1 v2 = versionRange range
+   strP = do
+     v1 <- strP

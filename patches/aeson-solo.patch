@@ -25,14 +25,14 @@
 -    liftParseJSONList _ _ p a = fmap Solo <$> p a
 +    liftParseJSON _ p _ a = MkSolo <$> p a
 +    liftParseJSONList _ _ p a = fmap MkSolo <$> p a
- 
+
 @@ -1941,4 +1941,4 @@
  instance (FromJSONKey a) => FromJSONKey (Solo a) where
 -    fromJSONKey     = fmap Solo fromJSONKey
 -    fromJSONKeyList = fmap (map Solo) fromJSONKeyList
 +    fromJSONKey     = fmap MkSolo fromJSONKey
 +    fromJSONKeyList = fmap (map MkSolo) fromJSONKeyList
- 
+
 --- a/src/Data/Aeson/Types/ToJSON.hs
 +++ b/src/Data/Aeson/Types/ToJSON.hs
 @@ -92,3 +92,4 @@
@@ -46,7 +46,7 @@
 -    liftToJSON _ t _ (Solo a) = t a
 +    liftToJSON _ t _ (MkSolo a) = t a
      liftToJSONList _ _ tl xs = tl (map getSolo xs)
- 
+
 -    liftToEncoding _ t _ (Solo a) = t a
 +    liftToEncoding _ t _ (MkSolo a) = t a
      liftToEncodingList _ _ tl xs = tl (map getSolo xs)

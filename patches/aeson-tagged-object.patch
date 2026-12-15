@@ -1,0 +1,18 @@
+--- a/src/Data/Aeson/Types/FromJSON.hs
++++ b/src/Data/Aeson/Types/FromJSON.hs
+@@ -1425,5 +1425,5 @@
+             knownFields :: KM.KeyMap ()
+             knownFields = KM.fromList $ map ((,()) . Key.fromString) $
+-                [tagFieldName (sumEncoding opts) | fromTaggedSum] <>
++                [tag | fromTaggedSum, TaggedObject tag _ <- [sumEncoding opts]] <>
+                 (fieldLabelModifier opts <$> fieldNames (undefined :: f a) [])
+
+--- a/src/Data/Aeson/TH.hs
++++ b/src/Data/Aeson/TH.hs
+@@ -1002,3 +1002,5 @@
+       tagFieldNameAppender =
+-          if inTaggedObject then (tagFieldName (sumEncoding opts) :) else id
++          case sumEncoding opts of
++              TaggedObject tag _ | inTaggedObject -> (tag :)
++              _ -> id
+       knownFields = appE [|KM.fromList|] $ listE $

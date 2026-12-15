@@ -186,18 +186,29 @@ Use .sh for POSIX shell scripts and .ksh for Korn shell scripts. When renaming o
 check Cabal source lists, workflow commands and installation examples. Install
 the OpenBSD service script as /etc/rc.d/ianus so rcctl uses the service name.
 
-When hsc2hs fails during dependency preprocessing, inspect the GCC link
-command for the selected linker. The GHC 9.6.3 bindist requests gold.
-Check for ld.gold on the Ubuntu runner and install it if missing. Verify the selected GHC and Cabal
-versions after setting the runner path, before preparing dependencies.
+When refreshing the three Typeable patches, preserve decoder constraints
+and runtime casts. Verify the patched SQLCipher path against the source
+inventory and the Cabal plan.
+
+Verify GHC 9.14.2 and cabal-install 3.16.1.0 in the runner and the
+inventory. Check the Chat bridge against both the pre-transition master
+and the library manifest in PR 8446. Retire simplex-chat-ghc914.patch
+once master supplies the changes. Reapply the remaining patches in order.
+Keep the TLS deprecation exception confined to Transport.Finished. Compare
+client Finished bytes on full and resumed TLS 1.2 and TLS 1.3 before
+changing either accessor.
+
+When updating toml-parser, unwrap each nested MkTable including group
+overrides. Test duplicate quoted keys, non-text server values, Unicode
+profile text and both backend templates.
 
 Keep OpenBSD rc.d checks scoped to ksh. On Linux, ShellCheck cannot
 inspect the target's rc.subr. Annotate its external configuration
 variables at their assignments so unused local variables still surface.
 
 For a vendored Aeson build failure, check both encoding and decoding
-against the pinned compiler. Apply the Solo constructor patch after the
-scientific-number backport. Pin the exact Hackage timestamp reported by
+against the pinned compiler. Check both exponent bounds in the fork before
+applying the Solo constructor patch. Pin the exact Hackage timestamp reported by
 Cabal when the requested snapshot falls between index entries.
 
 For public profile defaults, keep the embedded config/ianus.toml template

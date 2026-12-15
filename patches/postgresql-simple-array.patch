@@ -1,0 +1,26 @@
+--- a/src/Database/PostgreSQL/Simple/FromField.hs
++++ b/src/Database/PostgreSQL/Simple/FromField.hs
+@@ -551,9 +551,9 @@
+         info <- typeInfo f
+         case info of
+-          TI.Array{} ->
++          TI.Array{typelem = elemInfo} ->
+               case mdat of
+                 Nothing  -> returnError UnexpectedNull f ""
+                 Just dat -> do
+-                   case parseOnly (fromArray fieldParser info f) dat of
++                   case parseOnly (fromArray fieldParser elemInfo f) dat of
+                      Left  err  -> returnError ConversionFailed f err
+                      Right conv -> PGArray <$> conv
+@@ -561,8 +561,8 @@
+
+ fromArray :: FieldParser a -> TypeInfo -> Field -> Parser (Conversion [a])
+-fromArray fieldParser typInfo f = sequence . (parseIt <$>) <$> array delim
++fromArray fieldParser elemInfo f = sequence . (parseIt <$>) <$> array delim
+   where
+-    delim = typdelim (typelem typInfo)
+-    fElem = f{ typeOid = typoid (typelem typInfo) }
++    delim = typdelim elemInfo
++    fElem = f{ typeOid = typoid elemInfo }
+
+     parseIt item =

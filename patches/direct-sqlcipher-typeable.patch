@@ -1,0 +1,27 @@
+--- a/Database/SQLite3.hs
++++ b/Database/SQLite3.hs
+@@ -1,4 +1,3 @@
+ {-# LANGUAGE BangPatterns #-}
+-{-# LANGUAGE DeriveDataTypeable #-}
+ {-# LANGUAGE OverloadedStrings #-}
+ {-# LANGUAGE DeriveGeneric #-}
+@@ -197,5 +196,4 @@
+ import Data.Text.Encoding   (encodeUtf8, decodeUtf8With)
+ import Data.Text.Encoding.Error (UnicodeException(..), lenientDecode)
+-import Data.Typeable
+ import Foreign.Ptr          (Ptr)
+ import GHC.Generics
+@@ -207,5 +205,5 @@
+     | SQLBlob       !ByteString
+     | SQLNull
+-    deriving (Eq, Show, Typeable, Generic)
++    deriving (Eq, Show, Generic)
+
+ -- | These flags are used when using the `open2` function.
+@@ -258,5 +256,5 @@
+         --   e.g. @exec \"SELECT * FROM foo\"@
+     }
+-    deriving (Eq, Typeable, Generic)
++    deriving (Eq, Generic)
+
+ -- NB: SQLError is lazy in 'sqlErrorDetails' and 'sqlErrorContext',

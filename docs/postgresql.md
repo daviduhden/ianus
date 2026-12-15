@@ -38,7 +38,7 @@ and revoked links, verify byte totals and kinds, and retain a rollback copy.
 Follow the [build prerequisites](../INSTALL.md#build-prerequisites).
 Add the libpq development files (libpq-dev on Debian) and install the
 matching runtime library on the service host. Use Cabal with project import
-support, such as the documented cabal-install 3.10.3.0.
+support, such as the documented cabal-install 3.16.1.0.
 
 ```sh
 scripts/prepare-sources.sh

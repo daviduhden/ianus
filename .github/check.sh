@@ -39,11 +39,6 @@ esac
 echo "::group::Install native dependencies"
 sudo apt-get update
 sudo apt-get install -y --no-install-recommends "$@"
-# The pinned GHC bindist requests gold when hsc2hs links its probes.
-if ! command -v ld.gold >/dev/null; then
-	sudo apt-get install -y --no-install-recommends binutils-gold
-fi
-ld.gold --version
 dpkg-query -W "$@"
 echo "::endgroup::"
 
@@ -53,11 +48,11 @@ ghcup="$RUNNER_TEMP/ghcup"
 curl -fsSL https://downloads.haskell.org/~ghcup/0.2.6.2/x86_64-linux-ghcup-0.2.6.2 -o "$ghcup"
 echo "9ed5da5449b48043a0d17e767c05d2ef585e25a639bb934329496c6d2fad9cf8  $ghcup" | sha256sum -c -
 chmod 0755 "$ghcup"
-"$ghcup" install ghc --set 9.6.3
-"$ghcup" install cabal --set 3.10.3.0
+"$ghcup" install ghc --set 9.14.2
+"$ghcup" install cabal --set 3.16.1.0
 export PATH="$GHCUP_INSTALL_BASE_PREFIX/.ghcup/bin:$PATH"
-test "$(ghc --numeric-version)" = '9.6.3'
-test "$(cabal --numeric-version)" = '3.10.3.0'
+test "$(ghc --numeric-version)" = '9.14.2'
+test "$(cabal --numeric-version)" = '3.16.1.0'
 echo "::endgroup::"
 
 echo "::group::Prepare current SimpleX sources"
