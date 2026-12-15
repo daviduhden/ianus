@@ -29,6 +29,10 @@ Review both branches of Ianus.Database and Ianus.StoreOptions against
 Simplex.Chat.Options.DB and the agent store selected by client_postgres.
 Check the Cabal plan for matching flags in all three packages. Compare
 SQLite and PostgreSQL column types, byte encodings and query limits.
+When rebasing the Chat warnings patch, check both branches of
+getSupportScopeMembersByIndexes. SQLite calls getSupportScopeMemberByIndex
+for each index while PostgreSQL uses a single query. Keep the helper's
+CPP guard aligned with its caller and verify both builds with -Werror.
 Verify a missing schema or local binding stops startup before migration.
 Check the PostgreSQL plan selects vendor/current/postgresql-simple. Apply
 both PostgreSQL patches against the recorded sources and confirm there is

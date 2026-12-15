@@ -194,3 +194,21 @@
    where
      u = uncurry3 $ UpdatedUserOperatorServers operator
      uncurry3 :: (a -> b -> c -> d) -> ((a, b, c) -> d)
+--- a/src/Simplex/Chat/Store/Groups.hs
++++ b/src/Simplex/Chat/Store/Groups.hs
+@@ -1213,6 +1213,7 @@
+       (groupMemberQuery <> " WHERE m.group_id = ? AND m.index_in_group = ?")
+       (groupId, indexInGroup)
+
++#if !defined(dbPostgres)
+ getSupportScopeMemberByIndex :: DB.Connection -> StoreCxt -> User -> GroupInfo -> GroupMemberId -> Int64 -> ExceptT StoreError IO GroupMember
+ getSupportScopeMemberByIndex db cxt user GroupInfo {groupId} scopeGMId indexInGroup = do
+   currentTs <- liftIO getCurrentTime
+@@ -1221,6 +1222,7 @@
+       db
+       (groupMemberQuery <> " WHERE m.group_id = ? AND m.index_in_group = ? AND (m.member_role IN (?,?,?) OR m.group_member_id = ?)")
+       (groupId, indexInGroup, GRModerator, GRAdmin, GROwner, scopeGMId)
++#endif
+
+ getGroupMemberByMemberId :: DB.Connection -> StoreCxt -> User -> GroupInfo -> MemberId -> ExceptT StoreError IO GroupMember
+ getGroupMemberByMemberId db cxt user GroupInfo {groupId} memberId = do
