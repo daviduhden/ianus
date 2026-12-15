@@ -92,8 +92,9 @@ import Simplex.Chat.Store (AddressSettings (AddressSettings), GroupLinkInfo (Gro
 import Simplex.Chat.Store.Direct (setDirectChatTTL)
 import Simplex.Chat.Store.Groups (setGroupChatTTL)
 import Simplex.Chat.Store.Messages (getChatItemTTL)
-import Simplex.Chat.Store.Profiles (UserMsgReceiptSettings (UserMsgReceiptSettings), getUser, getUserAddress, getUsers, updateUserAutoAcceptGroupInvitations, updateUserAutoAcceptMemberContacts, updateUserContactReceipts, updateUserGroupReceipts)
+import Simplex.Chat.Store.Profiles (UserMsgReceiptSettings (UserMsgReceiptSettings), getUser, getUserAddress, getUsers, setUserProfileContactLink, updateUserAutoAcceptGroupInvitations, updateUserAutoAcceptMemberContacts, updateUserContactReceipts, updateUserGroupReceipts)
 import Simplex.Chat.Types (BoolDef (BoolDef), GroupInfo (GroupInfo, groupId), GroupRejectionReason (GRRUnknown), Profile, User (User, activeUser, clientService, userChatRelay, userId))
+import qualified Simplex.Chat.Types as Chat
 import Simplex.Chat.Types.Shared (GroupAcceptance (GAAccepted), GroupMemberRole (GRMember, GRObserver))
 import Simplex.Messaging.Agent (disposeAgentClient)
 import Simplex.Messaging.Agent.Env.SQLite (createAgentStore)
@@ -305,6 +306,11 @@ prepareUser cfg store user@User{userId} = withTransaction store $ \db -> do
         Left SEUserContactLinkNotFound -> pure ()
         Right UserContactLink{addressSettings = AddressSettings False Nothing _ _} -> pure ()
         _ -> fail "Incompatible address policy in the gateway database."
+    -- Unpublish imported profile metadata before subscriptions start. This
+    -- keeps the address listener and the independently managed group links.
+    case user of
+        Chat.User{Chat.profile = Chat.LocalProfile{Chat.contactLink = Nothing, Chat.contactDomain = Nothing}} -> pure ()
+        _ -> void $ setUserProfileContactLink db user Nothing
     -- Group mode accepts through joinInvitedGroups after checking queue pins,
     -- group scope and capacity. The subscriber's blanket switch bypasses them.
     updateUserAutoAcceptGroupInvitations db user False
@@ -314,6 +320,8 @@ prepareUser cfg store user@User{userId} = withTransaction store $ \db -> do
     updateUserGroupReceipts db user receipts
     retention <- prepareRetention (fromIntegral $ cfgRetentionSeconds cfg) db user
     refreshed <- runExceptT (getUser db userId) >>= checked "Cannot reload the chat profile."
+    case refreshed of
+        Chat.User{Chat.profile = local} -> checkProfilePrivacy (Chat.fromLocalProfile local)
     pure (refreshed, retention)
 
 -- SimpleX treats zero at chat scope as "never expire". Positive per-chat

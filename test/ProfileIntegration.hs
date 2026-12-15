@@ -24,11 +24,11 @@ import Control.Exception (bracket, try)
 import Control.Monad (unless, void)
 import qualified Data.ByteString as B
 import Ianus.Config (Config, cfgBiography, cfgDescription, cfgFullName, cfgImage)
-import Ianus.Profile (ProfileCommand (..), desiredProfile, profileAdmin)
+import Ianus.Profile (ProfileCommand (..), checkProfilePrivacy, desiredProfile, profileAdmin)
 import Ianus.Security (AdminError)
 import Ianus.Simplex (Gateway, getAddress, listContacts, sendChatCmd, withProfileController)
 import Simplex.Chat.Controller (ChatCommand (ShowActiveUser), ChatResponse (CRActiveUser))
-import Simplex.Chat.Types (Profile (Profile, description, displayName, fullName, image, shortDescr), User (User, agentUserId, profile, userId), fromLocalProfile, localProfileId)
+import Simplex.Chat.Types (Profile (Profile, contactDomain, contactLink, description, displayName, fullName, image, shortDescr), User (User, agentUserId, profile, userId), fromLocalProfile, localProfileId)
 import System.Directory (removeDirectoryRecursive)
 import System.FilePath ((</>))
 import System.Posix.Files (setFileMode)
@@ -52,6 +52,11 @@ profileIntegration cfg gw = bracket (mkdtemp "/tmp/ianus-profile-") removeDirect
     contacts <- listContacts gw
     ensure "Live profile fixture requires a published address and two contacts." (address /= Nothing && length contacts == 2)
     (identity, original) <- snapshot
+    case original of
+        Profile{contactLink = Nothing, contactDomain = Nothing} -> pure ()
+        _ -> fail "The active profile advertises contact information."
+    exposed <- try (checkProfilePrivacy original{description = address}) :: IO (Either AdminError ())
+    ensure "The public biography accepted the private contact URI." $ either (const True) (const False) exposed
     let Profile{displayName = originalName} = original
         nextName = if originalName == "IanusRenamed" then "IanusRenamedAgain" else "IanusRenamed"
     void $ execute cfg (SetName nextName)

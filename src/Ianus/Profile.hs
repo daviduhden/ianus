@@ -22,6 +22,7 @@ module Ianus.Profile (
     profileAdmin,
     loadAvatar,
     desiredProfile,
+    checkProfilePrivacy,
     createProfile,
     reconcileProfile,
 ) where
@@ -29,7 +30,7 @@ module Ianus.Profile (
 import qualified Codec.Picture.JPEGTurbo as Jpeg
 import qualified Codec.Picture.Spng as Png
 import Control.Exception (ErrorCall, catch)
-import Control.Monad (unless, void)
+import Control.Monad (unless, void, when)
 import qualified Data.ByteString.Lazy as LB
 import Data.Char (toLower)
 import Data.Maybe (fromMaybe, isJust)
@@ -41,9 +42,9 @@ import Ianus.Simplex.Command (sendChatCmd)
 import Simplex.Chat.Controller (ChatCommand (APIUpdateProfile, CreateActiveUser, ShowActiveUser), ChatController, ChatResponse (CRActiveUser, CRUserProfileNoChange, CRUserProfileUpdated), UserProfileUpdateSummary (UserProfileUpdateSummary, updateFailures, updateSuccesses))
 import Simplex.Chat.Image (cropToSquare, decodeResizable, resizeImageDataUri)
 import Simplex.Chat.Library.Commands (maxProfileImageSize)
-import Simplex.Chat.Names (SimplexDomainClaim (proof))
+import Simplex.Chat.Markdown (hasObfuscatedSimplexLink)
 import Simplex.Chat.Protocol (ChatMessage (ChatMessage), ChatMsgEvent (XInfo), EncodedChatMessage (..), encodeChatMessage, maxEncodedInfoLength, supportedChatVRange)
-import Simplex.Chat.Types (BoolDef (..), ChatPeerType (CPTBot), ImageData (ImageData), NewUser (NewUser), Profile (Profile, badge, contactDomain, description, displayName, fullName, image, peerType, preferences, shortDescr), User (User, profile, userId), fromLocalProfile, profileFromName)
+import Simplex.Chat.Types (BoolDef (..), ChatPeerType (CPTBot), ImageData (ImageData), NewUser (NewUser), Profile (Profile, badge, contactDomain, contactLink, description, displayName, fullName, image, peerType, preferences, shortDescr), User (User, profile, userId), fromLocalProfile, profileFromName)
 import Simplex.Chat.Types.Preferences (FeatureAllowed (FANo), FilesPreference (FilesPreference), Preferences (files), emptyChatPrefs)
 import System.FilePath (takeExtension)
 
@@ -107,12 +108,20 @@ desiredProfile cfg = do
 -- fields. Individually valid UTF-8 text and image data can jointly exceed the
 -- connection-info envelope, even when both pass their individual limits.
 checkWireProfile :: Profile -> IO Profile
-checkWireProfile target@Profile{contactDomain} =
+checkWireProfile target = do
+    checkProfilePrivacy target
     case encodeChatMessage maxEncodedInfoLength (ChatMessage supportedChatVRange Nothing (XInfo unsigned Nothing)) of
         ECMEncoded _ -> pure target
         ECMLarge -> reject "The combined public profile exceeds the SimpleX connection-info limit."
   where
-    unsigned = target{badge = Nothing, contactDomain = (\d -> (d :: SimplexDomainClaim){proof = Nothing}) <$> contactDomain}
+    unsigned = target{badge = Nothing}
+
+checkProfilePrivacy :: Profile -> IO ()
+checkProfilePrivacy Profile{contactLink, contactDomain, displayName, fullName, shortDescr, description} =
+    when (isJust contactLink || isJust contactDomain || any hasObfuscatedSimplexLink fields) $
+        reject "Public profiles cannot contain SimpleX links or contact domains."
+  where
+    fields = [displayName, fullName, fromMaybe "" shortDescr, fromMaybe "" description]
 
 createProfile :: ChatController -> Profile -> IO User
 createProfile controller initial = do
@@ -121,8 +130,7 @@ createProfile controller initial = do
         Right (CRActiveUser user) -> pure user
         _ -> reject "Cannot create the Ianus profile."
 
--- Overlay only the fields Ianus owns. The upstream user may have its own
--- address link, domain claim, badge or other negotiated chat preferences.
+-- Startup clears public address fields. Preserve badges and other preferences.
 managedProfile :: Profile -> Profile -> Profile
 managedProfile old@Profile{preferences = existing} Profile{displayName, fullName, shortDescr, description, image} =
     old

@@ -53,6 +53,14 @@ daemon to another file.
 | biography | description | Up to 2048 characters |
 | image | image | Absolute path to a trusted local JPEG or PNG |
 
+Startup removes any public contact link and associated domain claim
+from the stored profile before connecting. It preserves the private
+address and group links. Keep contact details out of avatars and profile
+text. A recognized SimpleX link in configured or stored text blocks
+startup. Clean imported profiles before migration. Existing recipients
+may retain old links. Revoke an exposed address and distribute its
+replacement privately.
+
 In an older configuration with no biography key, description retains its
 original long-field meaning. Add an explicit biography key when using the
 short description. Both text fields accept UTF-8 and line feeds. Empty
@@ -318,7 +326,7 @@ unchanged.
 
 ## Link registry
 
-Give participants the output of `ianus address`. Both operating modes require
+Share `ianus address` privately with authorized contacts. Both operating modes require
 one configured SMP server. A single server URI may list multiple hostnames
 for the same pinned identity. Admission policy still applies. An accepted
 contact can send exactly `!invite` in a direct chat to request a new single-use

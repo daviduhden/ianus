@@ -43,9 +43,11 @@ case Ianus keeps the original mapping of `description` to the long field and
 leaves the short field empty. When migrating such a configuration, move the
 existing long text to `biography` and supply the desired short description.
 The bot peer type and disabled file preference come from gateway policy.
-Contact links, verified domain claims and badges have separate upstream
-semantics. Applying TOML preserves those fields and other preferences on an
-existing account. See the [reviewed profile type and conversion](https://github.com/simplex-chat/simplex-chat/blob/8a2524bc8fd621ac9ee3912b566a596ecadb1470/src/Simplex/Chat/Types.hs).
+Before starting subscriptions Ianus clears the public profile contact
+link and its domain claim, including on imported accounts. The address
+listener remains available. TOML reload preserves badges and unrelated
+preferences. Ianus rejects SimpleX connection links detected in public
+profile text. Review avatar contents separately. See the [reviewed profile type and conversion](https://github.com/simplex-chat/simplex-chat/blob/8a2524bc8fd621ac9ee3912b566a596ecadb1470/src/Simplex/Chat/Types.hs).
 
 ## Updating a running instance
 
