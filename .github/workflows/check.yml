@@ -12,61 +12,19 @@
 # You should have received a copy of the
 # GNU Affero General Public License along with this program.
 # If not, see <https://www.gnu.org/licenses/>.
-name: Build and test Ianus
-on: workflow_dispatch
+---
+name: Build and test Ianus (SQLite3/SQLCipher)
+'on': workflow_dispatch
 permissions:
   contents: read
 jobs:
   check:
+    name: SQLite3 and SQLCipher
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        image: ['ubuntu:26.04', 'debian:13', 'archlinux:base']
-    container: ${{ matrix.image }}
     steps:
-      - name: Install native build dependencies
-        run: |
-          if command -v pacman >/dev/null; then
-            # Pacman's tmpfiles hook expands %m before this container has booted.
-            if ! grep -Eq '^[0-9a-f]{32}$' /etc/machine-id 2>/dev/null; then
-              tr -d '-' < /proc/sys/kernel/random/uuid > /etc/machine-id
-            fi
-            # The minimal Arch job image lacks a local key for package trust updates.
-            pacman-key --init
-            pacman-key --populate archlinux
-            set --
-            for pkg in base-devel git curl numactl gmp libffi openssl zlib xz diffutils; do
-              if ! pacman -Q "$pkg" >/dev/null 2>&1; then set -- "$@" "$pkg"; fi
-            done
-            pacman -Syu --noconfirm "$@"
-          else
-            # Minimal images exclude manuals used by update-alternatives.
-            echo "path-include=/usr/share/man/*" > /etc/dpkg/dpkg.cfg.d/zz-ianus-manpages
-            apt-get update
-            DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends build-essential pkg-config libgmp-dev libffi-dev libnuma-dev libssl-dev zlib1g-dev ca-certificates curl git xz-utils
-            if ! command -v ld.gold >/dev/null; then apt-get install -y binutils-gold; fi
-          fi
-          ld.gold --version
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out Ianus
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
           persist-credentials: false
-      - name: Select pinned Haskell tools
-        env:
-          GHCUP_SKIP_UPDATE_CHECK: '1'
-        run: |
-          curl -fsSL https://downloads.haskell.org/~ghcup/0.2.6.2/x86_64-linux-ghcup-0.2.6.2 -o /tmp/ghcup
-          echo '9ed5da5449b48043a0d17e767c05d2ef585e25a639bb934329496c6d2fad9cf8  /tmp/ghcup' | sha256sum -c -
-          install -m 0755 /tmp/ghcup /usr/local/bin/ghcup
-          ghcup install ghc 9.6.3
-          ghcup install cabal 3.10.3.0
-          dirname "$(ghcup whereis ghc 9.6.3)" >> "$GITHUB_PATH"
-          dirname "$(ghcup whereis cabal 3.10.3.0)" >> "$GITHUB_PATH"
-      - name: Verify selected tools
-        run: |
-          test "$(ghc --numeric-version)" = '9.6.3'
-          test "$(cabal --numeric-version)" = '3.10.3.0'
-      - run: scripts/prepare-sources.sh
-      - run: cabal update
-      - run: cabal build ianus:exe:ianus ianus:test:ianus-unit ianus:test:ianus-integration --ghc-options=-Werror
-      - run: cabal test ianus-unit --ghc-options=-Werror --test-show-details=direct
+      - name: Build and test sqlite
+        run: sh .github/check.sh sqlite
