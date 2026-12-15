@@ -18,7 +18,7 @@
 set -eu
 : "${RUNNER_TEMP:?Missing runner temporary directory}"
 backend=$1
-set -- build-essential pkg-config libgmp-dev libffi-dev libnuma-dev \
+set -- python3 build-essential pkg-config libgmp-dev libffi-dev libnuma-dev \
 	libssl-dev zlib1g-dev curl git xz-utils
 # Hosted Ubuntu already supplies the CA bundle. Avoid triggering a full
 # rehash of the concatenated bundle just to install build dependencies.
@@ -65,8 +65,11 @@ cat vendor/current/sources.lock
 cabal update --project-file="$project"
 echo "::endgroup::"
 
-set -- --project-file="$project" --ghc-options=-Werror
+set -- --project-file="$project" --ghc-options=-Werror --builddir=dist-newstyle
+cabal build "$@" --dry-run ianus:exe:ianus ianus:test:ianus-unit ianus:test:ianus-integration
+python3 -B scripts/build-record.py check-backend "$backend"
 cabal build "$@" ianus:exe:ianus ianus:test:ianus-unit ianus:test:ianus-integration
+python3 -B scripts/build-record.py check-backend "$backend"
 binary=$(cabal list-bin "$@" ianus:exe:ianus)
 version=$("$binary" version)
 echo "$version"

@@ -104,6 +104,61 @@ def validate_local(unit):
         )
 
 
+def check_backend(plan, expected=None):
+    """Check all components, including the libraries linked into the bot."""
+    required = SIMPLEX | {"ianus"}
+    selected = {}
+    for unit in plan["install-plan"]:
+        name = unit["pkg-name"]
+        if name not in required:
+            continue
+        flags = unit["flags"]
+        value = flags.get("client_postgres")
+        require(isinstance(value, bool), f"{name}: missing client_postgres flag")
+        if name in SIMPLEX:
+            require(
+                flags.get("client_library") is True, f"{name}: expected client_library"
+            )
+        backend = "postgresql" if value else "sqlite"
+        require(
+            selected.setdefault(name, backend) == backend, f"{name}: mixed backends"
+        )
+    missing = required - selected.keys()
+    require(not missing, "Missing packages: " + ", ".join(sorted(missing)))
+    backend = expected or selected["ianus"]
+    for name, actual in selected.items():
+        require(actual == backend, f"{name}: expected {backend}, got {actual}")
+    # Project packages can appear in the plan even when unused. Inspect
+    # actual library dependencies, not just the presence of a driver.
+    packages = {u["id"]: u["pkg-name"] for u in plan["install-plan"]}
+    driver = "postgresql-simple" if backend == "postgresql" else "sqlcipher-simple"
+    libraries = set()
+    for unit in plan["install-plan"]:
+        name = unit["pkg-name"]
+        if name not in required:
+            continue
+        lib = (
+            unit
+            if unit.get("component-name") == "lib"
+            else unit.get("components", {}).get("lib")
+        )
+        if lib is None:
+            continue
+        libraries.add(name)
+        deps = {packages[dep] for dep in lib["depends"]}
+        require(
+            deps & {"postgresql-simple", "sqlcipher-simple"} == {driver},
+            f"{name}: expected only {driver} as store driver",
+        )
+        if backend == "postgresql":
+            require(
+                "direct-sqlcipher" not in deps,
+                f"{name}: unexpected SQLCipher dependency",
+            )
+    require(libraries == required, "Incomplete library plan")
+    return backend
+
+
 def inventory(args):
     require(
         args.plan.stat().st_mtime_ns >= CURRENT.lstat().st_mtime_ns,
@@ -133,10 +188,15 @@ def inventory(args):
     )
     meta.update({"source:" + name: sha for name, sha in lock.items()})
     components, edges = {}, []
-    local = SIMPLEX | {"ianus", "direct-sqlcipher", "aeson", "text-iso8601"}
-    if any(u["pkg-name"] == "postgresql-simple" for u in plan["install-plan"]):
+    local = SIMPLEX | {"ianus", "aeson", "text-iso8601"}
+    if any(u["pkg-name"] == "direct-sqlcipher" for u in plan["install-plan"]):
+        local.add("direct-sqlcipher")
+    meta["identity-backend"] = check_backend(plan)
+    if meta["identity-backend"] == "postgresql":
         local.add("postgresql-simple")
         meta["postgres-project-sha256"] = digest(ROOT / "cabal.project.postgres")
+    else:
+        local.add("direct-sqlcipher")
     seen = set()
     for unit in plan["install-plan"]:
         name, version, ref = unit["pkg-name"], unit["pkg-version"], unit["id"]
@@ -252,6 +312,11 @@ def review(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    check = commands.add_parser("check-backend")
+    check.add_argument("backend", choices=("sqlite", "postgresql"))
+    check.add_argument(
+        "--plan", type=Path, default=ROOT / "dist-newstyle/cache/plan.json"
+    )
     build = commands.add_parser("inventory")
     build.add_argument(
         "--plan", type=Path, default=ROOT / "dist-newstyle/cache/plan.json"
@@ -265,6 +330,14 @@ def main():
     audit.add_argument("record", type=Path)
     audit.add_argument("advisories", type=Path)
     args = parser.parse_args()
+    if args.command == "check-backend":
+        plan = json.loads(args.plan.read_bytes())
+        backend = check_backend(plan, args.backend)
+        for unit in plan["install-plan"]:
+            if unit["pkg-name"] in SIMPLEX | {"ianus", "postgresql-simple"}:
+                validate_local(unit)
+        print(f"Verified {backend} for ianus, simplex-chat and simplexmq")
+        return 0
     if args.command == "review":
         return review(args)
     record = inventory(args)
