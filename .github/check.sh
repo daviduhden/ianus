@@ -19,7 +19,12 @@ set -eu
 : "${RUNNER_TEMP:?Missing runner temporary directory}"
 backend=$1
 set -- build-essential pkg-config libgmp-dev libffi-dev libnuma-dev \
-	libssl-dev zlib1g-dev ca-certificates curl git xz-utils
+	libssl-dev zlib1g-dev curl git xz-utils
+# Hosted Ubuntu already supplies the CA bundle. Avoid triggering a full
+# rehash of the concatenated bundle just to install build dependencies.
+if ! test -s /etc/ssl/certs/ca-certificates.crt; then
+	set -- "$@" ca-certificates
+fi
 case "$backend" in
 sqlite) project=cabal.project ;;
 postgresql)
