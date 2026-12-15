@@ -105,7 +105,8 @@ if `/link` never reaches the main group chat.
 
 | Direct command | Result |
 |---|---|
-| `!about`, `!source`, `!license`, `!privacy` | Site information and data handling |
+| `/source` or `!source` | Request the public source archive |
+| `!about`, `!license`, `!privacy` | Site information and data handling |
 | `!ping`, `!status` | Responsiveness and public status |
 | `!address` | Current permanent address while enabled |
 | `!invite` or `!invitation create` | A new single-use invitation |
@@ -128,10 +129,36 @@ line wrapping and suitable contrast. When the QR cannot fit in one message,
 Ianus sends the same URI as text. No external service or file transfer is
 involved. Scanning is client-dependent. The CLI still supports PBM export.
 
+## Source archives
+
+Send `/source` or `!source` without arguments. Ianus downloads the current
+public `main` branch of daviduhden/ianus from GitHub and sends
+`ianus.tar.gz` by XFTP in the same conversation. **Every member of the
+requesting group can receive the file.** Group requests require `source`
+access, a managed group and permission for Ianus to post files. Use
+`/info` privately for the repository link without a download.
+
+The setting `source_enabled` in `[bot]` defaults to true, including when
+omitted on upgrade. Set it to false and restart to return a link in private chats and remain silent in groups.
+The normal public request budgets apply. A separate worker accepts at
+most one attempt every five minutes across the bot and one every thirty
+minutes per contact or group. Attempts count even on download failure.
+Changing group member or reconnecting does not renew the budget. These
+timers reset on daemon restart. An outstanding agent upload prevents
+preparing another archive until it finishes or fails.
+
+The snapshot is independent of the installed binary and local checkout.
+GNU tar uses PAX and gzip level 9. The [exclusion list](../scripts/source-archive.py)
+omits documentation, repository metadata, editor files and build caches.
+It excludes `tests/` and `t/` but keeps the Ianus `test/` directory.
+The archive is a filtered snapshot. For the full project and build
+history use [the repository](https://github.com/daviduhden/ianus).
+
 ## Group conversations
 
 Ianus only replies in the main group chat with the current group's
-reusable link (`/link`, `!link` or `!group link`, optionally with `--qr`). Commands cannot select
+reusable link (`/link`, `!link` or `!group link`, optionally with `--qr`)
+or the source archive (`/source` or `!source`). Commands cannot select
 another group. Errors, help, status, administration and confirmations
 stay silent, even for owners. A group request never triggers a private
 reply. The one-time `/invite` connects to Ianus personally. SimpleX does

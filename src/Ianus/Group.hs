@@ -26,6 +26,7 @@ module Ianus.Group (
     publishGroupLinkFor,
     publishRenderedLink,
     replyOperatorLink,
+    checkSourceGroup,
     revokeGroupChecked,
     reconcileChecked,
     revokeGroupLink,
@@ -65,7 +66,8 @@ import Ianus.Storage (groupLinkAttempted, recordGroupLinkAttempt)
 import Simplex.Chat.Controller (ChatCommand (APICreateGroupLink, APIDeleteChat, APIDeleteGroupLink, APIGetGroupLink, APIGroupInfo, APIJoinGroup, APILeaveGroup), ChatController (chatStore, currentUser), ChatDeleteMode (CDMFull), ChatError (ChatErrorStore), ChatResponse (CRGroupDeletedUser, CRGroupInfo, CRGroupLink, CRGroupLinkCreated, CRGroupLinkDeleted, CRLeftMemberUser, CRUserAcceptedGroupSent))
 import Simplex.Chat.Messages (ChatRef (ChatRef), ChatType (CTGroup))
 import Simplex.Chat.Store (StoreError (SEGroupLinkNotFound, SEGroupNotFound), withTransaction)
-import Simplex.Chat.Types (BoolDef (BoolDef), CReqClientData (CRDataGroup), ConnReqContact, ConnReqInvitation, GroupInfo (GroupInfo, businessChat, groupId, membership, useRelays), GroupLink (GroupLink, acceptMemberRole, connLinkContact, groupLinkId, userContactLinkId), GroupLinkId (GroupLinkId), GroupMember (GroupMember, memberRole, memberStatus), GroupMemberStatus (..), MsgFilter (MFNone), User (User, activeUser, userId), groupMemberId')
+import Simplex.Chat.Types (BoolDef (BoolDef), CReqClientData (CRDataGroup), ConnReqContact, ConnReqInvitation, GroupInfo (GroupInfo, businessChat, groupId, membership, useRelays), GroupLink (GroupLink, acceptMemberRole, connLinkContact, groupLinkId, userContactLinkId), GroupLinkId (GroupLinkId), GroupMember (GroupMember, memberRole, memberStatus), GroupMemberStatus (..), MsgFilter (MFNone), User (User, activeUser, userId), groupFeatureMemberAllowed, groupMemberId')
+import Simplex.Chat.Types.Preferences (SGroupFeature (SGFFiles))
 import Simplex.Chat.Types.Shared (GroupMemberRole (GRAdmin, GRMember, GRObserver, GROwner))
 import Simplex.Messaging.Agent.Protocol (ConnReqUriData (crClientData, crSmpQueues), ConnectionRequestUri (CRContactUri, CRInvitationUri), CreatedConnLink (CCLink), SMPQueue (qServer), simplexConnReqUri)
 import Simplex.Messaging.Agent.Store.Common (DBStore)
@@ -151,6 +153,18 @@ groupInvitationLinkFor gw gid = withGatewayController gw $ \cfg cc -> readLink g
 publishGroupLinkFor :: Gateway -> Int64 -> IO () -> IO ()
 publishGroupLinkFor gw gid = publishRenderedLink gw gid False
 
+checkedGroup :: Config -> ChatController -> Int64 -> IO GroupInfo
+checkedGroup cfg cc gid = do
+    uid <- withScope cfg cc gid
+    sendChatCmd cc (APIGroupInfo gid) >>= \case
+        Right (CRGroupInfo User{userId} info@GroupInfo{groupId})
+            | userId == uid && groupId == gid && managedGroup cfg info -> pure info
+        _ -> groupUnavailable
+
+checkSourceGroup :: Config -> ChatController -> Int64 -> IO ()
+checkSourceGroup cfg cc gid = do
+    info@GroupInfo{membership} <- checkedGroup cfg cc gid
+    unless (groupCommandEnabled cfg gid "source" && groupFeatureMemberAllowed SGFFiles membership info) groupUnavailable
 
 replyOperatorLink :: Gateway -> Int64 -> Int64 -> (Text -> Text) -> IO () -> Text -> IO ()
 replyOperatorLink gw cid gid render validate uri = withGatewayController gw $ \cfg cc ->

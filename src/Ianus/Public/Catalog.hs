@@ -183,7 +183,7 @@ information language input = case input of
 -- The group catalog is for local reference only. Help replies are private.
 helpText :: Language -> Bool -> [Permission] -> Text -> Text
 helpText language group grants topic
-    | group = if topic `elem` ["", "group", "link"] then "/link [--qr] · !link [--qr] · !group link [--qr]" else ""
+    | group = if topic `elem` ["", "group", "link", "source"] then "/link [--qr] · !link [--qr] · !group link [--qr] · /source · !source" else ""
     | T.null topic = T.intercalate "\n" (intro : common ++ contextual ++ operators)
     | null details = tr L.NoTopic
     | otherwise = T.intercalate "\n" details
@@ -279,7 +279,7 @@ directHelp lang grants topic = case topic of
                 "_Отправляйте каждую команду отдельным текстовым сообщением._"
                 "_请将每条命令作为一条新的文本消息发送。_"
             ]
-    "commands" -> paragraphs [linesOf [commands, start, info], linesOf [invite, pending, manage, address, qr "/address"], linesOf $ [languages, privacy, status, ping, license] ++ operator]
+    "commands" -> paragraphs [linesOf [commands, start, info], linesOf [invite, pending, manage, address, qr "/address"], linesOf $ [languages, privacy, status, ping, source, license] ++ operator]
     "invite" ->
         paragraphs
             [ linesOf [invite, qr "/invite", pending, checkRef, revoke]
@@ -317,5 +317,6 @@ directHelp lang grants topic = case topic of
     privacy = entry "/privacy" "how I handle your data." "cómo trato tus datos." "обработка данных." "数据处理方式。"
     status = entry "/status" "check availability." "consultar la disponibilidad." "проверить доступность." "查看可用状态。"
     ping = entry "/ping" "check the connection." "comprobar la conexión." "проверить соединение." "检查连接。"
+    source = entry "/source" "get the source archive (.tar.gz)." "recibir el código fuente (.tar.gz)." "получить архив исходного кода (.tar.gz)." "获取源码压缩包 (.tar.gz)。"
     license = entry "/license" "read the license." "leer la licencia." "лицензия." "查看许可证。"
     operator = [entry "/admin" "see your operator commands." "ver tus comandos de administración." "ваши команды управления." "查看你的管理命令。" | not (null grants)]

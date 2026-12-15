@@ -55,6 +55,10 @@ publicCommandTests = do
             [closed, moderated]
     check "open groups respect the sender's own role" $
         privateLinkAllowed GRMember (policy FEOn Nothing) && not (privateLinkAllowed GRObserver (policy FEOn (Just GRMember)))
+    check "source archive is scoped to direct and group conversations" $
+        all (\cmd -> direct cmd && group cmd && not (matchesPublicCommand CTLocal cmd)) ["/source", "!source"]
+    check "source never accepts arguments" $
+        all (\cmd -> not (direct cmd || group cmd)) ["/source main", "!source /tmp", "/source\n", "/Source", "!source --help"]
     check "Directory aliases stay private" $
         all (\cmd -> direct cmd && not (group cmd)) ["/help", "/help commands", "/info", "!info", "/invite", "/invite list", "/language ru", "/address --qr", "/admin permissions", "/confirm 123"]
     check "slash syntax is exact" $ all (not . direct) ["//help", "/Help", "/info extra", "/invite ", "/invite\n", " /help", "/invite /invite"]

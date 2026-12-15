@@ -33,6 +33,14 @@ Verify a missing schema or local binding stops startup before migration.
 Keep the link archive local and use only a disposable PostgreSQL cluster
 for integration. Follow [the PostgreSQL recovery guide](docs/postgresql.md).
 
+For `/source` review both the embedded helper and the agent's send
+lifecycle. Confirm `snd_files.path`, `user_id`, `failed`, `deleted`
+and the status encoding in both upstream schemas. A successful
+APISendMessages result can precede encryption. Keep the unique input
+until the agent releases it, including across restart. Keep GitHub out
+of relay fixtures. Review SOCKS remote DNS, inherited environment, GNU
+tar exclusions and the per-conversation budget on every transport change.
+
 ## Transport review
 
 Trace getProtocolClient, getXFTPClient and getSMPProxyClient to their socket or

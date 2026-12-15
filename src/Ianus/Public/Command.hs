@@ -113,7 +113,7 @@ privateLinkAllowed role prefs =
     role `elem` [GRModerator, GRAdmin, GROwner]
         || (groupFeatureMemberAllowed' SGFDirectMessages GRMember prefs && groupFeatureMemberAllowed' SGFDirectMessages role prefs)
 
-data GroupRequest = GroupLinkRequest Bool
+data GroupRequest = GroupLinkRequest Bool | GroupSourceRequest
 
 -- Closed set shared by queue admission and dispatch. Never normalize a
 -- group message through the private command parser.
@@ -121,6 +121,7 @@ groupRequest :: Text -> Maybe GroupRequest
 groupRequest body
     | body `elem` ["/link", "!link", "!group link"] = Just (GroupLinkRequest False)
     | body `elem` ["/link --qr", "!link --qr", "!group link --qr"] = Just (GroupLinkRequest True)
+    | body `elem` ["/source", "!source"] = Just GroupSourceRequest
     | otherwise = Nothing
 
 matchesPublicCommand :: ChatType -> Text -> Bool

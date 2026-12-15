@@ -33,6 +33,8 @@ welcome_message = "Welcome to Ianus!\n\n/invite - get a single-use invitation.\n
 # Reply language: en (US English), es (Spain), ru (Russian), zh (Simplified Chinese).
 # The welcome message is site-provided text.
 language = "en"
+# Allow /source to download main from GitHub and send it via XFTP.
+source_enabled = true
 
 [administration]
 # Keep off unless the local operator has reviewed and enabled remote access.

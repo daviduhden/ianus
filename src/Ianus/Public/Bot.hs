@@ -43,6 +43,7 @@ import Ianus.Public.Language (languageCommand, languageName)
 import qualified Ianus.Public.Language as L
 import Ianus.Public.QR (chatQR)
 import Ianus.Public.Session
+import Ianus.Public.Source (SourceQueue, requestSource, withSourceWorker)
 import Ianus.Security (AdminError (..), reject)
 import Simplex.Chat.Types (AgentConnId)
 import System.Timeout (timeout)
@@ -145,7 +146,7 @@ notifyLoop cfg gw = forever $ do
     s = gatewaySession gw
 
 runBot :: Config -> Gateway -> IO ()
-runBot cfg gw = withAsync (notifyLoop cfg gw) $ \worker -> link worker >> publicInvitations gw (handle cfg gw)
+runBot cfg gw = withSourceWorker gw $ \sources -> withAsync (notifyLoop cfg gw) $ \worker -> link worker >> publicInvitations gw (handle sources cfg gw)
 
 renderLink :: Text -> Text -> Text
 renderLink command uri
@@ -153,8 +154,8 @@ renderLink command uri
     | otherwise = uri
 
 -- The only chat entrypoint. A group never enters the direct operator parser.
-handle :: Config -> Gateway -> PublicOperation -> Maybe Int64 -> AgentConnId -> UTCTime -> IO () -> IO ()
-handle cfg gw op quote origin stamp validate = do
+handle :: SourceQueue -> Config -> Gateway -> PublicOperation -> Maybe Int64 -> AgentConnId -> UTCTime -> IO () -> IO ()
+handle sources cfg gw op quote origin stamp validate = do
     let s = gatewaySession gw
         (peer, body) = case op of
             DirectCommand cid input -> (Direct cid origin, directCommand input)
@@ -203,6 +204,7 @@ handle cfg gw op quote origin stamp validate = do
                         serialized s $ executeChat gw peer lang input p command guardOp (reply guardOp)
                     _ -> answer $ tr L.CommandUnavailable
             case body of
+                "!source" -> requestSource sources cfg gw peer lang (directCheck cid) answer
                 "!cancel" -> cancelHere
                 _
                     | Just code <- T.stripPrefix "!confirm " body -> confirm code
@@ -237,6 +239,9 @@ handle cfg gw op quote origin stamp validate = do
             Just (GroupLinkRequest qr)
                 | groupCommandEnabled cfg gid "link" ->
                     quietGroup s peer (if qr then "qr" else "link") $ publishRenderedLink gw gid qr validate
+            Just GroupSourceRequest
+                | groupCommandEnabled cfg gid "source" ->
+                    quietGroup s peer "source" $ requestSource sources cfg gw peer lang validate (const $ pure ())
             _ -> pure ()
         run = case peer of
             Direct cid _ -> direct cid

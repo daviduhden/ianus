@@ -81,6 +81,7 @@ runGatewayTests :: Config -> FilePath -> IO ()
 runGatewayTests example root = do
     key <- fixtureCredential example
     let welcome = "Ianus fixture welcome."
+        offlineSource = "Source archive unavailable.\nhttps://github.com/daviduhden/ianus" :: Text
         -- Keep the operator's relay and encryption settings. The scenarios
         -- own admission policy and must also work with a direct-only TOML.
         config =
@@ -88,6 +89,7 @@ runGatewayTests example root = do
                 { cfgStorageDirectory = root
                 , -- Never resolve deployment links-key in a disposable fixture.
                   cfgEncryptLinks = False
+                , cfgSourceEnabled = False
                 , cfgRemoteEnabled = False
                 , cfgBotLanguage = English
                 , cfgMemberLimit = 2
@@ -223,7 +225,7 @@ runGatewayTests example root = do
                         DB.query db "SELECT COUNT(*) FROM chat_items WHERE user_id=? AND group_id=? AND item_sent=0 AND msg_content_tag='text' AND item_text<>?" (ordinaryId, memberGid, link) :: IO [Only Int]
                 before <- incoming
                 baseline <- otherText
-                forM_ ["!address", "!help", "!group commands", "/link"] $ \body ->
+                forM_ ["!address", "!help", "!group commands", "!source", "/link"] $ \body ->
                     sendChatCmd participant (APISendMessages (SRGroup memberGid Nothing False) False Nothing False (ComposedMessage Nothing Nothing (MCText body) mempty MPNormal :| [])) >>= \case
                         Right CRNewChatItems{} -> pure ()
                         _ -> fail "Ordinary member could not post the group command."
@@ -232,7 +234,7 @@ runGatewayTests example root = do
                     pure $ case (before, after) of
                         ([Only old], [Only new]) -> new == old + 1
                         _ -> False
-                check "no group address or help text" . (== baseline) =<< otherText
+                check "no group address, help or source failure text" . (== baseline) =<< otherText
             void $ reconcileGroup gw localId
             check "repeated reconciliation preserved the capability" . (== link) =<< groupInvitationLinkFor gw localId
             pure (gid, botMember, localId, link, target)
@@ -401,6 +403,8 @@ runGatewayTests example root = do
             eventually "Pong quotes this peer's command" $ withTransaction (chatStore cc) $ \db -> do
                 hits <- DB.query db "SELECT 1 FROM chat_items reply JOIN chat_items request ON request.user_id=reply.user_id AND request.contact_id=reply.contact_id AND request.shared_msg_id=reply.quoted_shared_msg_id WHERE reply.user_id=? AND reply.contact_id=? AND reply.item_sent=0 AND reply.item_text='Pong' AND request.chat_item_id=? AND request.item_sent=1 LIMIT 1" (peerUid, target, pingId) :: IO [Only Int]
                 pure (hits == [Only 1])
+            void $ post Nothing "/source"
+            eventually "disabled source downloads stay offline" (receivedReply offlineSource)
             void $ post Nothing "/help"
             eventually "private getting started guide" (receivedReply $ directHelp English [] "")
             forM_

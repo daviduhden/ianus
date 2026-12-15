@@ -69,6 +69,25 @@ record lock on its .ianus.lock file. Both operations must succeed. Stop older
 versions before upgrading. An AppArmor override for a relocated directory
 must allow locks on the directory itself and its lock file.
 
+## Runtime requirements for source archives
+
+For `/source` install Python 3.9 or later, curl, CA certificates, GNU tar
+and gzip on the daemon host. On Debian the packages are `python3 curl
+ca-certificates tar gzip`. On OpenBSD provide GNU tar as `gtar` and
+Python as `/usr/local/bin/python3`. The Python helper is embedded at
+build time. Allow HTTPS to `codeload.github.com` through the configured
+network path and keep the configured XFTP service available. Review
+AppArmor executable and Python library paths for the installed versions.
+For a relay-only deployment set `source_enabled = false` under `[bot]`
+before starting the upgraded daemon.
+
+Keep `ianus.source-tmp` and `ianus.xftp-tmp` under the private state
+directory (0700). The former holds a per-request scratch directory and
+the outgoing file, the latter holds agent-managed encrypted work.
+Preserve both in stopped-state backups with the two stores. Wait for
+transfers to finish before changing the absolute state path. An in-flight
+transfer can reference its original path after restart.
+
 ## Debian or Kicksecure installation
 
 Run the following only on the chosen deployment host with operator approval.

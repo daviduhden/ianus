@@ -26,6 +26,7 @@ module Ianus.Config (
     cfgImage,
     cfgWelcomeMessage,
     cfgBotLanguage,
+    cfgSourceEnabled,
     cfgRemoteEnabled,
     cfgAutoAccept,
     cfgEncrypted,
@@ -109,7 +110,7 @@ data Config = Config
     { cfgDisplayName, cfgFullName, cfgDescription, cfgBiography, cfgImage, cfgWelcomeMessage :: Text
     , cfgAutoAccept, cfgEncrypted, cfgEncryptLinks, cfgStrictServers, cfgGroupEnabled, cfgGroupAutoAccept :: Bool
     , cfgBotLanguage :: Language
-    , cfgRemoteEnabled :: Bool
+    , cfgRemoteEnabled, cfgSourceEnabled :: Bool
     , cfgMemberLimit :: Int
     , cfgGroupCommands :: GroupCommands
     , cfgStorageDirectory :: FilePath
@@ -481,7 +482,8 @@ decodeConfig creds t = do
     cfgWelcomeMessage <- string contact "welcome_message"
     require (T.length cfgWelcomeMessage <= 1024 && cleanMultiline cfgWelcomeMessage) "Invalid contact.welcome_message."
 
-    bot <- optionalSection t "bot" ["language"]
+    bot <- optionalSection t "bot" ["language", "source_enabled"]
+    cfgSourceEnabled <- if M.member "source_enabled" (snd bot) then bool bot "source_enabled" else pure True
     cfgBotLanguage <-
         if M.member "language" (snd bot)
             then do

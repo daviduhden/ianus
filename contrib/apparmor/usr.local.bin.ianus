@@ -30,6 +30,11 @@ profile ianus /usr/local/bin/ianus {
   network unix stream,
   network unix dgram,
   /usr/local/bin/ianus mr,
+  # Fixed embedded /source helper and GNU tar compression pipeline.
+  /usr/bin/python3{,.[0-9]*} mrix,
+  /usr/lib/python3*/ r,
+  /usr/lib/python3*/** mr,
+  /usr/bin/{curl,tar,gzip,dash} mrix,
   /etc/ianus/ianus.toml r,
   /etc/ianus/profile.{png,jpg,jpeg} r,
   /run/credentials/ianus.service/db-key r,

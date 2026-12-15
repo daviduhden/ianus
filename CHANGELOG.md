@@ -19,6 +19,10 @@ If not, see <https://www.gnu.org/licenses/>.
 
 ## 0.1.0.0 (unreleased)
 
+Added rate-limited `/source` and `!source` archive delivery in private
+chats and managed groups. Review the new default GitHub endpoint and
+runtime requirements in INSTALL.md before upgrading.
+
 Private chat now accepts slash commands alongside the existing exclamation
 mark syntax. The new guide, command menu and project information use
 SimpleX formatting. Short replies can quote the original command.
@@ -58,8 +62,10 @@ The bot adds contextual help, replies in US English (default), Spanish
 from Spain, Russian and Simplified Chinese, personal
 invitation references, text QR output, scoped group commands, optional
 session operators, confirmation codes, private activity digests and
-aggregate auditing. Remote administration and group delegation default
-to disabled. These changes await runtime verification.
+aggregate auditing. Remote administration defaults to disabled. Groups
+only receive their own invitation link or the source archive. Startup
+unpublishes profile contact links and domains. Private address and
+invitation replies check shared group permissions. These changes await runtime verification.
 
 ### Earlier development milestones
 

@@ -198,6 +198,17 @@ with a fresh code in the original conversation for sensitive operations.
 An accepted contact can send
 .Cm !invite
 to obtain a new one-use invitation in that direct chat.
+Send
+.Cm /source
+or
+.Cm !source
+without arguments to receive ianus.tar.gz from the public GitHub main
+branch via XFTP in the same private chat or managed group.
+The bot allows one attempt per conversation every 30 minutes and one
+globally every 5 minutes.
+Set
+.Va bot.source_enabled
+to false to disable downloads.
 An active member can send
 .Cm /link
 in a managed group to request its current link in the same group.

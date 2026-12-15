@@ -67,11 +67,18 @@ Use `!address` for the permanent address and `!invite list`
 for your pending invitations. Run `ianus help chat` for the operator catalog.
 See [chat commands and permissions](docs/bot-config.md).
 
+Send `/source` in a private chat or managed group for `ianus.tar.gz`
+from the public GitHub main branch. This uses HTTPS and XFTP. Review the
+[source download policy](docs/bot-config.md#source-archives) before
+deployment or set `source_enabled = false` in `[bot]` to disable it.
+
 Anyone admitted as a contact can send `!invite` in a direct SimpleX chat.
 Ianus replies in that conversation with a separate, single-use invitation to
 contact the bot. In a managed group, an active member can send `/link`
 as a text message to request the group's reusable invitation there. The group
-description can be empty. Remote administration is disabled by default.
+description can be empty. Group replies are limited to that group's
+link or QR and the source archive. See the [private address policy](docs/bot-config.md#group-conversations)
+for groups that restrict direct messages. Remote administration is disabled by default.
 Operators are granted locally for the running process only.
 
 Ianus records the reusable contact address and generated links in a private

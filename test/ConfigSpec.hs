@@ -106,6 +106,8 @@ run = do
         direct = T.replace "[group]\nenabled = true" "[group]\nenabled = false"
         moreXftp = T.replace "xftp.example.org" ("xftp.example.org\", \"xftp://" <> differentPin <> "@second.invalid") valid
     check "default group management discovers eligible groups" $ cfgGroupEnabled cfg && cfgGroupId cfg == Nothing
+    check "source archives enabled by default" $ cfgSourceEnabled cfg
+    check "source downloads can be disabled" . not . cfgSourceEnabled =<< parse (T.replace "source_enabled = true" "source_enabled = false" valid)
     check "default welcome explains commands" $ "!help" `T.isInfixOf` cfgWelcomeMessage cfg
     check "remote access and group delegation default off" $ not (cfgRemoteEnabled cfg || groupCommandEnabled cfg 42 "admin_requests")
     check "default group policy permits ordinary operations only" $
@@ -145,6 +147,7 @@ run = do
     check "legacy configuration defaults to local administration and public links" $
         not (cfgRemoteEnabled legacyBot)
             && cfgBotLanguage legacyBot == English
+            && cfgSourceEnabled legacyBot
             && groupCommandEnabled legacyBot 42 "link"
             && cfgMemberLimit legacyBot == 2
     groupCfg <- parse $ withGroup "42" dual
@@ -394,6 +397,7 @@ run = do
         , ("retry_max = 180", "retry_max = 1")
         , ("ipv4 = true", "ipv4 = false")
         , ("max_pending_requests = 100", "max_pending_requests = 0")
+        , ("source_enabled = true", "source_enabled = 1")
         , ("language = \"en\"", "language = \"fr\"")
         , ("language = \"en\"", "language = \"zh-Hant\"")
         , ("remote_enabled = false", "remote_enabled = 1")

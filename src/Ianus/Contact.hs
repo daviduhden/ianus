@@ -854,7 +854,7 @@ drainWorkerEventsWith selected perMember limit perSource ChatController{outputQ}
                                         let text = case operation of
                                                 DirectCommand _ body -> directCommand body
                                                 GroupCommand _ _ body -> body
-                                            queue = if text `elem` ["!help", "!ping", "!about", "!status", "!source", "!license", "!privacy"] then lightRequests else publicRequests
+                                            queue = if text `elem` ["!help", "!ping", "!about", "!status", "!license", "!privacy"] then lightRequests else publicRequests
                                         result <- if permitted then tryEnqueuePublic limit perSource ticks source (publicWindow signals) (queue signals) request else pure RateLimited
                                         -- Commit both windows atomically. A group already over
                                         -- budget cannot evict other groups' member allowances.

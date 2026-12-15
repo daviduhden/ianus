@@ -71,6 +71,32 @@ alone does not prove which rules are installed. Onion services avoid exit relay 
 host owner or network observer may still correlate users through content,
 arrival time, profile reuse and other behavior.
 
+## Public source downloads
+
+A permitted `/source` request can cause an outbound HTTPS connection to
+`codeload.github.com`. GitHub can observe timing and the direct or proxy
+exit address. The download uses a fixed public repository and branch.
+With SOCKS enabled curl resolves the host through the proxy, uses fresh
+isolation credentials when configured and does not retry directly.
+The helper inherits a fixed executable search path without service
+credentials or proxy environment overrides. Disable this endpoint with
+`bot.source_enabled = false` if the site's network policy forbids it.
+
+The helper accepts up to 8 MiB of ZIP data, 4096 entries, 32 MiB of
+expanded file content and an 8 MiB output. It copies regular files into
+a private fresh tree, rejects traversal and links, and never executes the
+download. Reserve extra space for metadata and XFTP work. The PAX archive
+can include the service account's numeric and textual ownership metadata.
+The downloaded code is public and mutable. It has no build attestation.
+
+Ianus never accepts a chat-supplied URL, filename or archive option.
+The rate gate is independent of `/link`. The worker revalidates the
+request and the current conversation under the guarded send path.
+An uncertain send is never retried automatically. Cleanup checks the
+active user's exact source path in the agent store about once a minute
+and before new downloads. Preserve pending jobs on restart. Incoming
+files remain outside the command protocol.
+
 ## State, messages and abuse
 
 The [PostgreSQL build](docs/postgresql.md) trusts the database server,
@@ -274,7 +300,8 @@ The link registry size limit protects only its own main file.
 
 Commands are case-sensitive, standalone text. Outer whitespace, quotes,
 forwards, edits, attachments and scoped group conversations are ineligible.
-Group replies contain only the verified group invitation (text or QR). Address and personal invitation requests
+Group replies contain only the verified group invitation (text or QR) or
+the requested source archive. Address and personal invitation requests
 require a direct chat and a fresh check of the contact's shared groups.
 A restricted group requires moderator, administrator or owner status.
 The decision uses local membership data. It cannot identify an unrelated

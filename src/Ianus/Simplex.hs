@@ -78,7 +78,7 @@ import Ianus.Network (networkConfig, networkOptions)
 import Ianus.Profile
 import Ianus.Public.Bot (runBot)
 import Ianus.RateLimit (admit, newLimiter)
-import Ianus.Security (reject)
+import Ianus.Security (ensurePrivateDirectory, reject)
 import Ianus.Simplex.Command (sendChatCmd)
 import Ianus.Storage (StoreState (..), addressWasPublished, databasePrefix, markAddressPublished, markEstablished, recordRevocation, requireQuiescentTransfers)
 import Ianus.StoreOptions (withStoreOptions)
@@ -86,7 +86,7 @@ import Options.Applicative (defaultPrefs, execParserPure, getParseResult, info)
 import Simplex.Chat (defaultChatConfig, newChatController)
 import Simplex.Chat.Controller (ChatCommand (APISetChatItemTTL, ShowActiveUser), ChatConfig (chatHooks, confirmMigrations), ChatController (currentUser, smpAgent), ChatDatabase (ChatDatabase), ChatHooks (acceptMember, dropRejectedGroupRequests), ChatResponse (CRActiveUser, CRCmdOk))
 import Simplex.Chat.Library.Commands (startChatController, stopChatController)
-import Simplex.Chat.Options (ChatOpts (coreOptions), CoreChatOpts (dbOptions, headless), chatOptsP)
+import Simplex.Chat.Options (ChatOpts (coreOptions, optTempDirectory), CoreChatOpts (dbOptions, headless), chatOptsP)
 import Simplex.Chat.Options.DB (ChatDbOpts, agentSuffix, chatDBFunctions, chatSuffix, toDBOpts)
 import Simplex.Chat.Store (AddressSettings (AddressSettings), GroupLinkInfo (GroupLinkInfo, groupId, memberRole), StoreError (SEUserContactLinkNotFound), UserContactLink (UserContactLink, addressSettings), createChatStore, withTransaction)
 import Simplex.Chat.Store.Direct (setDirectChatTTL)
@@ -174,7 +174,9 @@ startController registry operation cfg prefix profile defaults storeState db use
     let core = coreOptions defaults
         -- Pass the credential only to database opening, never via argv, logging
         -- or the options retained by the controller.
-        opts = networkOptions cfg (defaults{coreOptions = core{headless = True}})
+        -- XFTP stores relative encrypted chunk paths across restarts.
+        xftpWork = prefix <> ".xftp-tmp"
+        opts = networkOptions cfg (defaults{coreOptions = core{headless = True}, optTempDirectory = Just xftpWork})
         config = networkConfig cfg (defaultChatConfig{confirmMigrations = MCYesUp})
         migration = MigrationConfig MCYesUp (Just "")
         openChat = createChatStore (toDBOpts db chatSuffix False chatDBFunctions) migration
@@ -199,6 +201,7 @@ startController registry operation cfg prefix profile defaults storeState db use
                         hooks <- groupHooks cfg chat liveController (chatHooks config)
                         pure config{chatHooks = hooks}
                     else pure config
+            when (operation == ServeGateway) $ ensurePrivateDirectory xftpWork
             let open = newChatController (ChatDatabase chat agent) existing policy opts False >>= checked "Cannot initialize the SimpleX controller."
             let close cc = stopChatController cc `finally` disposeAgentClient (smpAgent cc)
             bracket open close $ \cc -> do
