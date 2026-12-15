@@ -63,7 +63,8 @@ checkQueues includeMembers cfg cc@ChatController{currentUser} gid = do
             pure $ maybe QueuesUnknown id result
   where
     budget = cfgMaxGroupConnections cfg
-    -- SQL can stop after the overflow row; sort only this bounded result.
+    -- Reserve one row for the group anchor and one for overflow. Sort
+    -- the bounded rows so SQL ordering alone cannot invalidate a snapshot.
     snapshot uid = withTransaction (chatStore cc) $ \db ->
         sort <$> (DB.query db routeQuery (uid, gid, includeMembers, budget + 2) :: IO [(Int, Maybe AgentConnId)])
     inspect uid = do
@@ -84,6 +85,9 @@ checkQueues includeMembers cfg cc@ChatController{currentUser} gid = do
     route (2, Just _) = Just Nothing
     route (3, Just ident) = Just (Just ident)
     route _ = Nothing
+    -- A scoped group can legitimately lack a link before provisioning.
+    -- A link row with no live connection instead produces (3, Nothing)
+    -- through the left join and fails the route check above.
     verify [] = pure QueuesAllowed
     verify (AgentConnId conn : rs) = do
         result <- runExceptT $ getConnectionServers (smpAgent cc) conn

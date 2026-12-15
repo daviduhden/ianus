@@ -74,6 +74,9 @@ simpleNetwork config =
         , C.logTLSErrors = False
         }
 
+-- Presets cover the bot's own server selection. Peers may supply other
+-- routes, so restricting destinations also requires an egress policy.
+-- Clear the optional store service separately from the relay presets.
 networkConfig :: Config -> C.ChatConfig -> C.ChatConfig
 networkConfig config chat =
     chat
@@ -107,8 +110,9 @@ networkConfig config chat =
             , Retry.maxInterval = fromIntegral (cfgRetryMax config) * 1000000
             }
 
--- Safety gate for the opt-in live tests, applied before opening any database
--- or starting the upstream controller. DNS, onion aliases and proxies fail it.
+-- The live fixture requires every configured relay alias to be numeric
+-- loopback. This tests the initial configuration only. It cannot constrain
+-- destinations a peer supplies later.
 integrationSafe :: Config -> Bool
 integrationSafe cfg =
     cfgStrictServers cfg

@@ -34,13 +34,16 @@ import System.FilePath ((</>))
 import System.Posix.Files (setFileMode)
 import System.Posix.Temp (mkdtemp)
 
--- Exercise the active daemon's typed administration path without opening a
+-- Exercise the gateway's typed profile administration path without opening a
 -- second database handle. The caller has already connected two distinct peers.
 profileIntegration :: Config -> Gateway -> IO ()
 profileIntegration cfg gw = bracket (mkdtemp "/tmp/ianus-profile-") removeDirectoryRecursive $ \dir -> do
     let isMutation ShowProfile = False
         isMutation _ = True
         execute config cmd = withProfileController gw (isMutation cmd) $ \_ cc -> profileAdmin cc (pure config) cmd
+        -- Compare all three identifiers separately from the visible profile.
+        -- Recreating a user could reproduce the public fields while breaking
+        -- existing connections.
         snapshot = withProfileController gw False $ \_ cc ->
             sendChatCmd cc ShowActiveUser >>= \case
                 Right (CRActiveUser User{userId, agentUserId, profile}) ->

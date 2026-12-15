@@ -119,6 +119,8 @@ runGatewayTests example root = do
             withGateway cfg prefix key (not revoked) use
         peer :: Text -> FilePath -> (User -> ChatController -> IO a) -> IO a
         peer name peerPrefix use = withClient (config{cfgDisplayName = name}) (root </> peerPrefix) key use
+    -- Provision the invitation outside the gateway. Reopening this prefix
+    -- must distinguish an existing group identity from a fresh direct account.
     (fixtureGroup, expectedGroupLink) <- peer "ImportedGroupAccount" "imported-group" $ \User{userId = peerUid} cc -> do
         let group = GroupProfile "PrivateFixture" "" Nothing Nothing Nothing Nothing Nothing Nothing Nothing
         sendChatCmd cc (APINewGroup peerUid False group) >>= \case
@@ -654,6 +656,8 @@ checkArchiveRecovery config root key original = do
     server (config{cfgLinkRegistryMaxBytes = 65536}) $ \gw -> do
         let registry = gatewayRegistry gw
         before <- registryStatus registry
+        -- Each character takes two UTF-8 bytes. The payload alone exceeds the
+        -- 64 KiB limit even though its character count fits.
         expectRegistryFailure "quota overflow" $ recordNewLink registry (T.replicate 32769 "é")
         expectRegistryFailure "suspended registry" $ requireRegistryWritable registry
         recordLink registry ContactLink original
@@ -723,6 +727,8 @@ checkStoreLayout config prefix = do
     check "PostgreSQL binding exists" =<< doesPathExist (prefix <> ".postgres")
     pair <- mapM (doesPathExist . (prefix <>)) ["_chat.db", "_agent.db"]
     check "PostgreSQL did not create local identity databases" (not $ or pair)
+    -- Derive all names from the persisted binding. Merely finding three
+    -- tables somewhere in this cluster could match a different fixture peer.
     token <- BC.readFile (prefix <> ".postgres")
     let name = "ianus_" <> BC.unpack token
     dsn <- fixtureCredential config

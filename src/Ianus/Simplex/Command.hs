@@ -24,10 +24,14 @@ import Simplex.Chat.Types (ContactId, GroupId)
 sendChatCmd :: ChatController -> ChatCommand -> IO (Either ChatError ChatResponse)
 sendChatCmd cc command = runReaderT (execChatCommand' command 0) cc
 
--- The callback runs under the subscriber's group lock. It must only read
--- current state and must never acquire that same lock recursively.
+-- The local dependency patch checks the command shape and target, then
+-- runs the guard under the upstream group lock. A guard may already be
+-- inside the gateway mutex and must not reacquire either lock.
 sendGuardedGroupCmd :: ChatController -> GroupId -> IO () -> ChatCommand -> IO (Either ChatError ChatResponse)
 sendGuardedGroupCmd cc gid check command = runReaderT (execGuardedGroupCommand gid check command) cc
 
+-- For direct sends the guard runs after acquiring the recipient's
+-- contact lock. Revalidate the initiating item here even if the caller
+-- already checked it before waiting for that lock.
 sendGuardedDirect :: ChatController -> ContactId -> IO () -> ChatCommand -> IO (Either ChatError ChatResponse)
 sendGuardedDirect cc cid check command = runReaderT (execGuardedDirectMessage cid check command) cc

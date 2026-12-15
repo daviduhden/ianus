@@ -110,6 +110,9 @@ data GatewayOperation = InitializeGateway | ServeGateway deriving (Eq)
 withGateway :: Config -> FilePath -> B.ByteString -> Bool -> (Gateway -> IO a) -> IO a
 withGateway = withGatewayOperation ServeGateway
 
+-- The address flag reflects revocation policy. Creation also requires fresh
+-- stores and no publication marker. Recover pending invitations before any
+-- gateway worker can hand out another link.
 withGatewayOperation :: GatewayOperation -> Config -> FilePath -> B.ByteString -> Bool -> (Gateway -> IO a) -> IO a
 withGatewayOperation operation cfg prefix key createAddress use =
     withController True operation cfg prefix key $ \archive initialState user cc signals reconcile -> do
@@ -126,6 +129,8 @@ withGatewayOperation operation cfg prefix key createAddress use =
                     else
                         configureExistingAddress gw >>= \case
                             AddressEnabled -> recordPublished >> reconcile
+                            -- Profile changes can refresh upstream short-link data.
+                            -- Defer them while the stored relay is outside policy.
                             AddressSuspended -> recordPublished
                             -- A group-only import might never have had a contact address.
                             AddressMissing | cfgGroupEnabled cfg && not published -> reconcile
@@ -190,6 +195,8 @@ startController registry operation cfg prefix profile defaults storeState db use
                     pure (Just u)
                 [User{activeUser = True}] -> fail "Cannot open a chat relay or client service identity as a contact gateway."
                 _ -> fail "The database must contain one active gateway profile."
+            -- The hook must be installed before the controller exists. Only a
+            -- serving controller publishes a handle for queue inspection.
             liveController <- newTVarIO Nothing
             policy <-
                 if cfgGroupEnabled cfg
@@ -209,6 +216,10 @@ startController registry operation cfg prefix profile defaults storeState db use
                 markEstablished prefix
                 signals <- newWorkerSignals
                 atomically $ putTMVar (contactWake signals) ()
+                -- Launch the event reader before starting subscriptions so the
+                -- bounded queue can drain as startup produces events.
+                -- The reader and subscriber monitor leave scope before the controller
+                -- is stopped, while its database handles are still available.
                 withAsync (drainWorkerEventsWith (Just uid) (cfgMemberLimit cfg) (cfgRequestsPerMinute cfg) (cfgPublicPerConversation cfg) cc signals) $ \reader -> do
                     link reader
                     -- Upstream non-main startup selects create-only subscriptions and
@@ -276,6 +287,9 @@ groupHooks cfg store liveController hooks = do
                                     [Only n] -> max 0 (cfgMaxContacts cfg - n)
                                     _ -> 0
                             _ -> pure 0
+                    -- An accepted join may not yet appear in the membership count.
+                    -- Only decrease the in-memory allowance on acceptance. Aborted
+                    -- joins can therefore cost a slot until the next startup.
                     let free = maybe remaining (min remaining) prior
                     pure $ if free > 0 then (Just (free - 1), Right (GAAccepted, role)) else (prior, denied)
     pure hooks{acceptMember = Just decide, dropRejectedGroupRequests = True}
@@ -310,8 +324,8 @@ prepareUser cfg store user@User{userId} = withTransaction store $ \db -> do
     case user of
         Chat.User{Chat.profile = Chat.LocalProfile{Chat.contactLink = Nothing, Chat.contactDomain = Nothing}} -> pure ()
         _ -> void $ setUserProfileContactLink db user Nothing
-    -- Group mode accepts through joinInvitedGroups after checking queue pins,
-    -- group scope and capacity. The subscriber's blanket switch bypasses them.
+    -- Leave joins to tryJoin, which checks invitation structure, scope
+    -- and capacity. An inviting peer may use a different SMP server.
     updateUserAutoAcceptGroupInvitations db user False
     updateUserAutoAcceptMemberContacts db user False
     let receipts = UserMsgReceiptSettings False True
@@ -327,6 +341,8 @@ prepareUser cfg store user@User{userId} = withTransaction store $ \db -> do
 -- values also override the account TTL. Preserve stronger local policies.
 prepareRetention :: Int64 -> DB.Connection -> User -> IO Int64
 prepareRetention ceilingSeconds db user@User{userId} = do
+    -- Clearing a TTL removes that row from the query. Advance by ID so
+    -- shrinking the result set cannot skip the next batch.
     let clearWeak :: Query -> (DB.Connection -> Int64 -> Maybe Int64 -> IO ()) -> Int64 -> IO ()
         clearWeak query setTTL cursor = do
             rows <- DB.query db query (userId, cursor, ceilingSeconds)

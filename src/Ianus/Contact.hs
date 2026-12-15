@@ -128,7 +128,9 @@ import Simplex.Messaging.Encoding.String (strEncode)
 import Simplex.Messaging.Protocol (SMPServer)
 import System.Timeout (timeout)
 
--- The lock serializes address replacement, admission and deletion.
+-- Taking the MVar serializes admission and address changes. Its value controls
+-- admissions through the permanent address. Upstream subscribers can
+-- still change the underlying chat state while Ianus holds the mutex.
 data Gateway = Gateway Config ChatController FilePath UserId (MVar Bool) (Limiter, Limiter, LinkRegistry) WorkerSignals
 
 gateway :: LinkRegistry -> Config -> ChatController -> User -> TMVar () -> IO Gateway
@@ -205,8 +207,9 @@ exportAddress registry cfg address@UserContactLink{connLinkContact = CCLink uri 
     recordLink registry ContactLink uriText
     pure uriText
 
--- Only a fully reconciled active address admits requests. Keep the gate
--- closed if a filesystem or upstream operation fails, including cancellation.
+-- Only a fully reconciled active address admits requests. Restore the
+-- previous gate on preflight failure. Once a mutation may have started,
+-- any exception, including cancellation, leaves admissions disabled.
 withAddressChange :: MVar Bool -> Bool -> IO a -> IO a
 withAddressChange mutex enabled = checkedAddressChange mutex enabled (pure ())
 
@@ -233,8 +236,8 @@ deleteCurrentAddress cc uid = currentAddress cc uid >>= mapM_ (const revoke)
             Right (CRUserContactLinkDeleted User{userId = owner}) | owner == uid -> pure ()
             _ -> fail "Cannot revoke the contact address."
 
--- Startup reuses an existing address. Rotation deletes the previous link and
--- commits the new link before allowing any requests on it.
+-- Reuse an existing address if present. This path preserves the listener.
+-- Gateway startup calls it only for a fresh identity.
 regenerateAddress :: Gateway -> IO Text
 regenerateAddress gw@(Gateway cfg cc _ uid mutex _ _) =
     withAddressChange mutex True $ ensureAddress (gatewayRegistry gw) cfg cc uid
@@ -603,9 +606,9 @@ sendGroupLinkReply (Gateway _ cc _ uid _ _ _) gid authorize uri = do
             | owner == uid && groupId' group == gid -> pure ()
         _ -> Security.reject "Group message submission unconfirmed."
 
--- A single worker handles a bounded number of commands per minute. Track a
--- small window of official item IDs so repeated and stale events cannot issue
--- extra invitations. Incoming chat history is never scanned on startup.
+-- The light and regular queues can deliver item IDs out of order. Remember
+-- seen IDs in a sliding range ending at the highest ID and discard
+-- older work, even if unseen. Failed dispatches also consume their ID.
 publicInvitations :: Gateway -> (PublicOperation -> Maybe Int64 -> AgentConnId -> UTCTime -> IO () -> IO ()) -> IO ()
 publicInvitations (Gateway _ cc _ uid _ _ signals) handle = loop 0 Set.empty
   where
@@ -616,6 +619,8 @@ publicInvitations (Gateway _ cc _ uid _ _ signals) handle = loop 0 Set.empty
                     item <- readTBQueue $ (if isLight then lightRequests else publicRequests) signals
                     writeTVar (preferLight signals) (not isLight)
                     pure item
+            -- Prefer the other queue after each success. STM tries the
+            -- alternative only when the preferred queue is empty.
             takeWork light `orElse` takeWork (not light)
         if owner /= uid || ident <= 0 || ident <= high - 256 || Set.member ident seen
             then loop high seen
@@ -643,6 +648,8 @@ publicInvitations (Gateway _ cc _ uid _ _ signals) handle = loop 0 Set.empty
                 -- acknowledgement. A minted invitation still occupies its slot.
                 let run = do
                         origin <- validate
+                        -- A command's original connection must still match after
+                        -- waiting for the gateway mutex or a send lock.
                         let recheck = validate >>= \current -> unless (current == origin) $ Security.reject "Public connection changed."
                         let quote = case operation of
                                 DirectCommand _ input | quoteDirectCommand input -> Just ident
@@ -758,6 +765,9 @@ replyInvitation gw@(Gateway cfg cc _ uid mutex _ signals) cid origin validateReq
         body = maybe unavailable (render . snd)
         record issued outcome = forM_ issued $ \(reservation, _) ->
             noteDelivery signals (cfgMaxPendingRequests cfg) reservation outcome
+        -- Bind the requester's connection and the pending invitation's
+        -- connection separately. A reused local ID alone must not grant
+        -- control over a replacement invitation.
         prepare issued = do
             forM_ issued $ \(reservation, _) -> do
                 pending <- invitationOrigin gw reservation >>= maybe (Security.reject "Outstanding invitation not found.") pure
@@ -870,6 +880,9 @@ drainWorkerEventsWith selected perMember limit perSource ChatController{outputQ}
                 boundary <- readTVar (sessionStart signals)
                 updated <- updateSubscriptions relay status conns <$> readTVar (subscriptions signals)
                 writeTVar (subscriptions signals) $! updated
+                -- The freshness boundary is shared across subscriptions.
+                -- Keep the affected IDs for diagnostics when an unrelated
+                -- connection invalidates a queued request.
                 when (now >= boundary) $ do
                     writeTVar (sessionStart signals) now
                     -- A successful gate update proves that conns is bounded.
@@ -965,6 +978,9 @@ decidePending approve (Gateway cfg cc@ChatController{chatStore} _ uid mutex (lim
                     Right CRContactRequestRejected{} -> pure ()
                     _ -> Security.reject "Contact rejection unconfirmed. Inspect pending requests."
 
+-- Probe for the last occupied slot across contacts and unconsumed
+-- outbound reservations. UNION ALL preserves one row per slot even though
+-- both projections return the same constant.
 atContactLimit :: Config -> UserId -> DB.Connection -> IO Bool
 atContactLimit cfg uid db = do
     rows <-
@@ -990,6 +1006,9 @@ admissions stop (Gateway cfg cc@ChatController{chatStore} _ uid mutex (limiter, 
         ensureRunning
         void $ timeout 30000000 (atomically $ takeTMVar wake `orElse` (readTVar stop >>= check))
         ensureRunning
+        -- Freeze this sweep at the newest pending ID. Track the oldest
+        -- cfgMaxPendingRequests rows and overflow with separate cursors.
+        -- Recheck overflow before rejection as the eligible prefix can shrink.
         (upper, cutoff) <- withTransaction chatStore $ \db -> do
             newest <- DB.query db ("SELECT r.contact_request_id" <> pendingFrom <> " ORDER BY r.contact_request_id DESC LIMIT 1") (Only uid)
             boundary <- DB.query db ("SELECT r.contact_request_id" <> pendingFrom <> " ORDER BY r.contact_request_id LIMIT 1 OFFSET ?") (uid, cfgMaxPendingRequests cfg - 1)

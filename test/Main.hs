@@ -115,6 +115,8 @@ main = do
     sessionTests
     storeTests
     retryTests
+    -- Printing a counterexample alone would let the test executable exit
+    -- successfully. Propagate the combined result to the process status.
     result <- quickCheckWithResult stdArgs{maxSuccess = 500} propAdmissions
     public <- quickCheckWithResult stdArgs{maxSuccess = 500} propPublicWindow
     framing <- quickCheckWithResult stdArgs{maxSuccess = 500} propSendFrame

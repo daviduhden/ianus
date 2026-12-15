@@ -77,6 +77,8 @@ import Simplex.Messaging.Protocol (SMPServer)
 import Simplex.Messaging.Util (decodeJSON)
 import System.Timeout (timeout)
 
+-- This is the bot's authority to manage a local listener. The role
+-- offered to someone joining through that listener is checked separately.
 managedGroup :: Config -> GroupInfo -> Bool
 managedGroup cfg GroupInfo{groupId, businessChat, useRelays = BoolDef relayed, membership = GroupMember{memberRole, memberStatus}} =
     cfgGroupEnabled cfg
@@ -89,6 +91,8 @@ managedGroup cfg GroupInfo{groupId, businessChat, useRelays = BoolDef relayed, m
 validGroupURI :: Config -> GroupLinkId -> ConnReqContact -> Bool
 validGroupURI cfg = validLink (invitationServerAllowed cfg)
 
+-- The public URI embeds a group link token in its client data. Match it
+-- to the local record as well as checking every advertised queue.
 validLink :: (SMPServer -> Bool) -> GroupLinkId -> ConnReqContact -> Bool
 validLink allowed token@(GroupLinkId raw) (CRContactUri details _) =
     B.length raw == 16
@@ -177,9 +181,9 @@ publishRenderedLink gw gid qr validate = withGatewayController gw $ \cfg cc -> d
     let authorize = requireSameLink gw cfg cc gid uri >> validate
     sendGroupLinkReply gw gid authorize (if qr then fromMaybe uri (chatQR uri) else uri)
 
--- APIGroupInfo and APIGetGroupLink are reads outside upstream's entity locks.
--- The caller of this guard already holds the upstream group lock. Re-read
--- membership, listener, queues and URI after any wait for that lock.
+-- Compare the exact URI again after waiting to send. A group post holds
+-- the upstream group lock at this point. A private operator reply runs
+-- the same check before submission and under the recipient's contact lock.
 requireSameLink :: Gateway -> Config -> ChatController -> Int64 -> Text -> IO ()
 requireSameLink gw cfg cc gid uri =
     inspectGroup gw cfg cc gid >>= \case
@@ -204,6 +208,8 @@ revokeGroupChecked gw gid validate = withGatewayController gw $ \cfg cc -> do
                 _ -> groupUnavailable
     expected <- target
     let authorize = validate >> target >>= \actual -> unless (actual == expected) groupUnavailable
+    -- Keep the intent even after successful deletion. Without it the
+    -- automatic provisioning sweep could replace a revoked link.
     recorded <- groupLinkAttempted (gatewayPrefix gw) gid
     unless recorded $ recordGroupLinkAttempt (gatewayPrefix gw) gid
     sendGuardedGroupCmd cc gid authorize (APIDeleteGroupLink gid) >>= \case
@@ -217,8 +223,8 @@ revokeGroupChecked gw gid validate = withGatewayController gw $ \cfg cc -> do
     uncertain = reject "Group link revocation unconfirmed. Inspect group status before retrying."
 
 -- Each value is an observation of the official store, scoped to this identity.
--- Link material is present only in the exportable state and is never rendered
--- by administrative status or used as a durable cache.
+-- LinkReady carries the URI under the caller's policy. Revocation can
+-- omit the public alias check. Status never renders the URI.
 data GroupState
     = Invited
     | InvitationRejected
@@ -342,9 +348,9 @@ localURI allowed cfg gid info@GroupInfo{groupId} GroupLink{connLinkContact = CCL
         either (const Nothing) Just (decodeUtf8' $ strEncode $ simplexConnReqUri uri)
     | otherwise = Nothing
 
--- Only a typed, group-scoped missing-link response authorizes creation. An
--- uncertain result is reconciled from the store on a later pass. A link
--- already on disk (including one outside policy) is never rotated here.
+-- Only a typed, group-scoped missing-link response permits creation.
+-- If an earlier attempt left no visible link, only explicit reconciliation
+-- may try again. An existing link outside policy is left intact.
 ensureMissing :: Gateway -> Config -> ChatController -> Int64 -> Bool -> IO () -> IO ()
 ensureMissing gw cfg cc gid confirmed validate =
     inspectGroup gw cfg cc gid >>= \case
@@ -386,6 +392,8 @@ recordRestoredLinks registry cfg prefix store uid = page 0
                         | validGroupURI cfg t u ->
                             either (const groupUnavailable) (recordLink archive GeneratedLink) (decodeUtf8' $ strEncode $ simplexConnReqUri u)
                     _ -> pure ()
+                -- Even an unexportable row is evidence of a past link. Losing
+                -- it later must not authorize automatic replacement.
                 observed <- groupLinkAttempted prefix gid
                 unless observed $ recordGroupLinkAttempt prefix gid
             )
@@ -454,6 +462,9 @@ pendingIds cfg cc cursor pageSize = do
 pendingGroups :: Gateway -> Int64 -> IO [Int64]
 pendingGroups gw cursor = withGatewayController gw $ \cfg cc -> pendingIds cfg cc cursor 256
 
+-- An inbound invitation carries the peer's queue. Check its bounded
+-- encoding here. The configured invitation host policy applies to links
+-- Ianus issues, so using it here would exclude peers on other relays.
 invitationPermitted :: ChatController -> Int64 -> Int64 -> IO Bool
 invitationPermitted cc uid gid = do
     rows <- withTransaction (chatStore cc) $ \db ->
@@ -532,7 +543,7 @@ joinInvitedGroups gw wake = do
             else threadDelay 2000000
         loop next
 
--- One worker per gateway and at most one network operation at a time.
+-- The provisioning worker processes one group at a time.
 -- Releasing the mutex between groups allows administrative reads and contact
 -- admission to progress. A new sweep also discovers promotions after startup.
 withGroupLinks :: Gateway -> IO a -> IO a

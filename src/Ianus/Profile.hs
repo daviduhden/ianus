@@ -104,9 +104,9 @@ desiredProfile cfg = do
             , preferences = Just emptyChatPrefs{files = Just (FilesPreference FANo)}
             }
 
--- Match the pinned controller's checkInfoSize for the declarative public
--- fields. Individually valid UTF-8 text and image data can jointly exceed the
--- connection-info envelope, even when both pass their individual limits.
+-- Mirror the controller's checkInfoSize on the unsigned wire profile.
+-- Text and avatar share the connection-info budget. Exclude the badge
+-- from this size probe while retaining it on the returned profile.
 checkWireProfile :: Profile -> IO Profile
 checkWireProfile target = do
     checkProfilePrivacy target
@@ -166,6 +166,9 @@ applyProfile controller User{userId, profile = local} target
                         <> "."
             _ -> reject "Profile update unconfirmed. Inspect the active profile before retrying."
 
+-- Only UpdateProfile reads the configuration again. Individual changes
+-- start from the active profile and leave the file untouched, so the next
+-- declarative reconciliation can supersede them.
 profileAdmin :: ChatController -> IO Config -> ProfileCommand -> IO T.Text
 profileAdmin controller reload command =
     sendChatCmd controller ShowActiveUser >>= \case

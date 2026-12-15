@@ -155,6 +155,8 @@ profileTests = bracket (mkdtemp "/tmp/ianus-avatar-") removeDirectoryRecursive $
                 , 0
                 ]
         app1 = B.pack [0xff, 0xe1, 0, fromIntegral (2 + B.length exif)] <> exif
+    -- Keep the encoded raster identical. Only the second file carries the
+    -- APP1 metadata, so both public images should compare equal.
     B.writeFile jpeg (start <> raster)
     B.writeFile tagged (start <> app1 <> raster)
     setFileMode jpeg 0o600
@@ -169,6 +171,8 @@ profileTests = bracket (mkdtemp "/tmp/ianus-avatar-") removeDirectoryRecursive $
     let oversized = dir </> "wide.png"
         bad = dir </> "corrupt.png"
         mismatch = dir </> "wrong.jpeg"
+        -- Set the IHDR width to 2049 with a matching CRC. The original pixel
+        -- stream is too short for that width, so check the specific header error.
         wideHeader =
             B.take 16 header
                 <> B.pack [0, 0, 8, 1]
