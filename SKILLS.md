@@ -85,6 +85,13 @@ mutation and the response. Review partial success before permitting retries.
 
 ## Reviewing chat operations
 
+For private slash aliases keep the original spelling in PublicRequest
+through the final stored-item comparison. Normalize the command for
+routing only. Check multi-word actions with Simplex.Chat.Markdown.
+Native quotes must use the validated incoming item in the same direct
+chat and a fixed command allowlist. Exclude free text, confirmation
+codes and bearer links. Keep group admission independent.
+
 Compare Public.Catalog with Protocol, CLI and the command parity fixtures.
 Keep TOML decoding and direct chat language selection on the same parser.
 Check every Public.Language phrase against the UTF-8 reply limit. Translate

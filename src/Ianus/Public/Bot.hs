@@ -38,7 +38,7 @@ import Ianus.Control (authorizedRequest)
 import Ianus.Group
 import Ianus.Protocol
 import Ianus.Public.Catalog
-import Ianus.Public.Command (GroupRequest (..), PublicOperation (..), groupRequest)
+import Ianus.Public.Command (GroupRequest (..), PublicOperation (..), directCommand, groupRequest)
 import Ianus.Public.Language (languageCommand, languageName)
 import qualified Ianus.Public.Language as L
 import Ianus.Public.QR (chatQR)
@@ -137,7 +137,7 @@ notifyLoop cfg gw = forever $ do
                         ( do
                             validate
                             lang <- languageFor cfg s (Direct cid origin)
-                            let commands = ["!contacts pending" | Set.member ContactsRead kinds] ++ ["!group invitations" | Set.member GroupsRead kinds]
+                            let commands = ["/'contacts pending'" | Set.member ContactsRead kinds] ++ ["/'group invitations'" | Set.member GroupsRead kinds]
                             replyDirect gw cid validate $ L.render lang L.Activity <> "\n" <> T.intercalate "\n" commands
                         )
                         `catch` \(AdminError _) -> pure ()
@@ -153,18 +153,18 @@ renderLink command uri
     | otherwise = uri
 
 -- The only chat entrypoint. A group never enters the direct operator parser.
-handle :: Config -> Gateway -> PublicOperation -> AgentConnId -> UTCTime -> IO () -> IO ()
-handle cfg gw op origin stamp validate = do
+handle :: Config -> Gateway -> PublicOperation -> Maybe Int64 -> AgentConnId -> UTCTime -> IO () -> IO ()
+handle cfg gw op quote origin stamp validate = do
     let s = gatewaySession gw
         (peer, body) = case op of
-            DirectCommand cid input -> (Direct cid origin, input)
+            DirectCommand cid input -> (Direct cid origin, directCommand input)
             GroupCommand gid mid input -> (Member gid mid origin, input)
     lang <- languageFor cfg s peer
     let tr = L.render lang
         unavailable = tr L.Unavailable
         directCheck cid = validate >> directOrigin gw cid >>= require . (== origin)
         reply check text = case peer of
-            Direct cid _ -> replyDirect gw cid (directCheck cid >> check) text
+            Direct cid _ -> replyToCommand gw cid quote (directCheck cid >> check) text
             Member{} -> pure ()
         answer = reply (pure ())
         help permissions isGroupChat = helpText lang isGroupChat permissions (fromMaybe "" $ T.stripPrefix "!help " body)
@@ -324,7 +324,7 @@ renderResult s peer lang command result = case page of
                         _ -> start : current : take 14 prior
                 _ -> [start]
         atomically $ modifyTVar' (cursors s) $ boundedInsert 128 peer (Cursor name history next)
-        let navigation = ["!previous" | length history > 1] ++ ["!next" | Just _ <- [next]]
+        let navigation = ["/previous" | length history > 1] ++ ["/next" | Just _ <- [next]]
             entries = if null rows then empty else T.intercalate "\n" (map display rows)
         pure $ T.intercalate "\n\n" $ entries : [T.intercalate " · " navigation | not (null navigation)]
   where
@@ -358,7 +358,7 @@ ownInvitations gw peer lang body validate answer = do
         listPage candidates = do
             rows <- collect 33 candidates
             let visible = take 32 rows
-                more = ["\n!invite list --after " <> ref | length rows > 32, ref <- take 1 (reverse visible)]
+                more = ["\n/'invite list --after " <> ref <> "'" | length rows > 32, ref <- take 1 (reverse visible)]
             answer $ if null rows then tr L.NoInvitations else T.intercalate "\n" (visible ++ more)
     case T.splitOn " " body of
         ["!invite", "list"] -> listPage mine
@@ -399,7 +399,10 @@ prompt :: Session -> Peer -> Language -> Text -> (Text -> IO ()) -> (IO () -> IO
 prompt s peer lang label answer action = do
     code <- challenge s peer action
     let tr = L.render lang
-    answer (tr L.ConfirmPrompt <> "\n" <> label <> "\n!confirm " <> code <> "\n!cancel")
+        message = case peer of
+            Direct{} -> "**" <> tr L.ConfirmPrompt <> "**\n`" <> maybe label ("/" <>) (T.stripPrefix "!" label) <> "`\n\n`/confirm " <> code <> "`\n/cancel"
+            Member{} -> tr L.ConfirmPrompt <> "\n" <> label <> "\n!confirm " <> code <> "\n!cancel"
+    answer message
         `onException` atomically (cancel s peer)
 
 -- Compare the selected entity again at confirmation. Issuance/revocation

@@ -38,6 +38,7 @@ module Ianus.Contact (
     membershipIdentity,
     pendingIdentity,
     replyDirect,
+    replyToCommand,
     sendCheckedText,
     replyDirectLocked,
     replyAddress,
@@ -463,8 +464,11 @@ submitDirectText :: ChatController -> UserId -> Int64 -> Text -> IO ()
 submitDirectText cc uid ident = submitChecked cc uid ident (pure ())
 
 submitChecked :: ChatController -> UserId -> Int64 -> IO () -> Text -> IO ()
-submitChecked cc uid ident validate body = do
-    let message = ComposedMessage Nothing Nothing (MCText body) mempty MPNormal
+submitChecked cc uid ident = submitReply cc uid ident Nothing
+
+submitReply :: ChatController -> UserId -> Int64 -> Maybe Int64 -> IO () -> Text -> IO ()
+submitReply cc uid ident quote validate body = do
+    let message = ComposedMessage Nothing quote (MCText body) mempty MPNormal
     sendGuardedDirect cc ident validate (APISendMessages (SRDirect ident) False Nothing False (message :| [])) >>= \case
         Right (CRNewChatItems User{userId = owner} [AChatItem SCTDirect SMDSnd (DirectChat ct) _])
             | owner == uid && contactId' ct == ident -> pure ()
@@ -602,7 +606,7 @@ sendGroupLinkReply (Gateway _ cc _ uid _ _ _) gid authorize uri = do
 -- A single worker handles a bounded number of commands per minute. Track a
 -- small window of official item IDs so repeated and stale events cannot issue
 -- extra invitations. Incoming chat history is never scanned on startup.
-publicInvitations :: Gateway -> (PublicOperation -> AgentConnId -> UTCTime -> IO () -> IO ()) -> IO ()
+publicInvitations :: Gateway -> (PublicOperation -> Maybe Int64 -> AgentConnId -> UTCTime -> IO () -> IO ()) -> IO ()
 publicInvitations (Gateway _ cc _ uid _ _ signals) handle = loop 0 Set.empty
   where
     loop high seen = do
@@ -640,7 +644,10 @@ publicInvitations (Gateway _ cc _ uid _ _ signals) handle = loop 0 Set.empty
                 let run = do
                         origin <- validate
                         let recheck = validate >>= \current -> unless (current == origin) $ Security.reject "Public connection changed."
-                        handle operation origin stamp recheck
+                        let quote = case operation of
+                                DirectCommand _ input | quoteDirectCommand input -> Just ident
+                                _ -> Nothing
+                        handle operation quote origin stamp recheck
                 result <- timeout 30000000 $ run `catch` \(Security.AdminError _) -> pure ()
                 when (result == Nothing) $ atomically $ countPublic signals PublicTimeouts
                 recent `seq` loop next recent
@@ -711,10 +718,17 @@ replyDirect :: Gateway -> Int64 -> IO () -> Text -> IO ()
 replyDirect gw@(Gateway _ _ _ _ mutex _ _) cid validate body = withMVar mutex $ const (replyDirectLocked gw cid validate body)
 
 replyDirectLocked :: Gateway -> Int64 -> IO () -> Text -> IO ()
-replyDirectLocked (Gateway _ cc _ uid _ _ _) cid validate body = do
+replyDirectLocked gw cid = replyLocked gw cid Nothing
+
+replyToCommand :: Gateway -> Int64 -> Maybe Int64 -> IO () -> Text -> IO ()
+replyToCommand gw@(Gateway _ _ _ _ mutex _ _) cid quote validate body =
+    withMVar mutex $ const (replyLocked gw cid quote validate body)
+
+replyLocked :: Gateway -> Int64 -> Maybe Int64 -> IO () -> Text -> IO ()
+replyLocked (Gateway _ cc _ uid _ _ _) cid quote validate body = do
     prepareDirectText cc uid cid body
     validate
-    submitChecked cc uid cid validate body
+    submitReply cc uid cid quote validate body
 
 replyAddress :: Gateway -> Int64 -> IO () -> (Text -> Text) -> IO ()
 replyAddress gw@(Gateway cfg cc _ uid mutex _ _) cid validateRequest render = withMVar mutex $ \enabled -> do
@@ -838,7 +852,7 @@ drainWorkerEventsWith selected perMember limit perSource ChatController{outputQ}
                                                 let (updated, ok) = admitSource limit perMember ticks (gid, mid) window
                                                 pure (ok, writeTVar (memberWindow signals) $! updated)
                                         let text = case operation of
-                                                DirectCommand _ body -> body
+                                                DirectCommand _ body -> directCommand body
                                                 GroupCommand _ _ body -> body
                                             queue = if text `elem` ["!help", "!ping", "!about", "!status", "!source", "!license", "!privacy"] then lightRequests else publicRequests
                                         result <- if permitted then tryEnqueuePublic limit perSource ticks source (publicWindow signals) (queue signals) request else pure RateLimited

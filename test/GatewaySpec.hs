@@ -396,8 +396,10 @@ runGatewayTests example root = do
                     rows <- DB.query db "SELECT 1 FROM chat_items WHERE user_id=? AND contact_id=? AND item_sent=0 AND item_text=? LIMIT 1" (peerUid, target, expected :: Text) :: IO [Only Int]
                     pure $ rows == [Only 1]
                 changeGrant cmd = serialized (gatewaySession gw) $ authorizedRequest cmd (pure ()) (operatorCommand chatCfg gw)
-            void $ post Nothing "!ping"
-            eventually "an admitted direct contact can ping Ianus" (receivedReply "Pong")
+            pingId <- post Nothing "/ping"
+            eventually "Pong quotes this peer's command" $ withTransaction (chatStore cc) $ \db -> do
+                hits <- DB.query db "SELECT 1 FROM chat_items reply JOIN chat_items request ON request.user_id=reply.user_id AND request.contact_id=reply.contact_id AND request.shared_msg_id=reply.quoted_shared_msg_id WHERE reply.user_id=? AND reply.contact_id=? AND reply.item_sent=0 AND reply.item_text='Pong' AND request.chat_item_id=? AND request.item_sent=1 LIMIT 1" (peerUid, target, pingId) :: IO [Only Int]
+                pure (hits == [Only 1])
             cid <-
                 listContacts gw >>= \rows -> case [n | (n, name) <- rows, name == "IanusPeerA"] of
                     [n] -> pure n

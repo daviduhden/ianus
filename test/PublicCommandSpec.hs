@@ -27,7 +27,7 @@ import qualified Data.Text as T
 import Data.Time.Clock (addUTCTime)
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Ianus.Contact (DeliveryOutcome (..), admissionAttempt, trackDelivery)
-import Ianus.Public.Command (emptySubscriptionGate, expiredByOtherSubscription, freshPublicTimestamp, matchesPublicCommand, privateLinkAllowed, subscriptionAvailable, updateSubscriptions)
+import Ianus.Public.Command (directCommand, emptySubscriptionGate, expiredByOtherSubscription, freshPublicTimestamp, matchesPublicCommand, privateLinkAllowed, quoteDirectCommand, subscriptionAvailable, updateSubscriptions)
 import Ianus.RateLimit (QueueResult (..), emptyWindow, tryEnqueuePublic)
 import Simplex.Chat.Messages (ChatType (CTDirect, CTGroup, CTLocal))
 import Simplex.Chat.Types.Preferences (DirectMessagesGroupPreference (DirectMessagesGroupPreference), FullGroupPreferences (directMessages), GroupFeatureEnabled (FEOff, FEOn), defaultGroupPrefs)
@@ -55,6 +55,14 @@ publicCommandTests = do
             [closed, moderated]
     check "open groups respect the sender's own role" $
         privateLinkAllowed GRMember (policy FEOn Nothing) && not (privateLinkAllowed GRObserver (policy FEOn (Just GRMember)))
+    check "Directory aliases stay private" $
+        all (\cmd -> direct cmd && not (group cmd)) ["/help", "/help commands", "/info", "!info", "/invite", "/invite list", "/language ru", "/address --qr", "/admin permissions", "/confirm 123"]
+    check "slash syntax is exact" $ all (not . direct) ["//help", "/Help", "/info extra", "/invite ", "/invite\n", " /help", "/invite /invite"]
+    check "only the command prefix changes" $
+        directCommand "/message send 7 /help !info" == "!message send 7 /help !info" && directCommand "/info" == "!about"
+    check "quote only fixed commands" $
+        all quoteDirectCommand ["/ping", "!status", "/language es", "!contacts list"]
+            && all (not . quoteDirectCommand) ["/message send 2 text", "!confirm SECRET", "/profile set-name name", "/help", "/invite", "/address", "/invite status REF", "/contacts list text"]
     check "language settings are private" $
         all (\cmd -> direct cmd && not (group cmd)) ["!language", "!language en", "!language en-US", "!language es", "!language es-ES", "!language ru", "!language ru-RU", "!language zh", "!language zh-CN", "!language zh-Hans"]
     check "language selection requires an exact supported tag" $

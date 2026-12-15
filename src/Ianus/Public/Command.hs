@@ -26,6 +26,8 @@ module Ianus.Public.Command (
     groupRequest,
     privateLinkAllowed,
     matchesPublicCommand,
+    directCommand,
+    quoteDirectCommand,
     freshPublicTimestamp,
     expiredByOtherSubscription,
     SubscriptionGate (..),
@@ -90,6 +92,21 @@ updateSubscriptions relay status conns (PendingSubscriptions pending) = walk (0 
                     then SubscriptionOverflow
                     else walk (n + 1) next rest
 
+-- Canonicalize only the private command prefix. Keep the original item
+-- unchanged for the database checks, including arguments and punctuation.
+directCommand :: Text -> Text
+directCommand input = case input of
+    "/info" -> "!about"
+    "!info" -> "!about"
+    _ -> maybe input ("!" <>) (T.stripPrefix "/" input)
+
+-- Native quotes duplicate message content. Only quote known, fixed forms.
+quoteDirectCommand :: Text -> Bool
+quoteDirectCommand input =
+    let command = directCommand input
+     in command `elem` ["!ping", "!status", "!language", "!invite list", "!next", "!previous", "!admin permissions", "!health", "!contacts list", "!contacts pending", "!group list", "!group invitations", "!invitation list", "!notifications", "!cancel"]
+            || isJust (languageCommand command)
+
 -- A role exception only permits a reply in an existing direct chat.
 privateLinkAllowed :: GroupMemberRole -> FullGroupPreferences -> Bool
 privateLinkAllowed role prefs =
@@ -107,7 +124,7 @@ groupRequest body
     | otherwise = Nothing
 
 matchesPublicCommand :: ChatType -> Text -> Bool
-matchesPublicCommand kind body =
+matchesPublicCommand kind original =
     T.length body <= 4096
         && B.length (TE.encodeUtf8 body) <= 4096
         && T.strip body == body
@@ -121,6 +138,7 @@ matchesPublicCommand kind body =
             CTGroup -> isJust (groupRequest body)
             _ -> False
   where
+    body = if kind == CTDirect then directCommand original else original
     common =
         body `elem` ["!help", "!ping", "!status", "!source", "!license", "!privacy", "!about", "!cancel"]
             || "!help " `T.isPrefixOf` body
