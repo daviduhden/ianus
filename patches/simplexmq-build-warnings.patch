@@ -158,7 +158,18 @@
 -  pure ()
  
  rowToConnData :: (UserId, ConnId, ConnectionMode, VersionSMPA, Maybe BoolInt, PrevExternalSndId, BoolInt, RatchetSyncState, PQSupport, Maybe UTCTime) -> (ConnData, ConnectionMode)
-@@ -3289,9 +3291,11 @@
+@@ -2923,8 +2925,10 @@
+
++#if !defined(dbPostgres)
+ -- | returns all connection queue credentials, the first queue is the primary one
+ getRcvQueueSubsByConnId_ :: DB.Connection -> ConnId -> IO (Maybe (NonEmpty RcvQueueSub))
+ getRcvQueueSubsByConnId_ db connId =
+   L.nonEmpty . sortBy primaryFirst . map toRcvQueueSub
+     <$> DB.query db (rcvQueueSubQuery <> " WHERE q.conn_id = ? AND q.deleted = 0") (Only connId)
++#endif
+
+ rcvQueueSubQuery :: Query
+@@ -3289,9 +3293,11 @@
  
  lockRcvFileForUpdate :: DB.Connection -> DBRcvFileId -> IO ()
 +#if defined(dbPostgres)
@@ -172,7 +183,7 @@
 -  pure ()
  
  getRcvFile :: DB.Connection -> DBRcvFileId -> IO (Either StoreError RcvFile)
-@@ -3591,9 +3595,11 @@
+@@ -3591,9 +3597,11 @@
  
  lockSndFileForUpdate :: DB.Connection -> DBSndFileId -> IO ()
 +#if defined(dbPostgres)
