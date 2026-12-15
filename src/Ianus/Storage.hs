@@ -71,18 +71,20 @@ requireQuiescentTransfers chat agent = do
     chatWork <-
         DB.query_
             chat
-            "SELECT 1 FROM rcv_files r JOIN files f ON f.file_id=r.file_id \
-            \ WHERE (r.file_status='new' AND COALESCE(r.to_receive,0)<>0) \
-            \ OR (COALESCE(f.cancelled,0)<>1 AND r.file_status NOT IN ('new','complete','cancelled')) \
-            \ UNION ALL SELECT 1 FROM snd_files s JOIN files f ON f.file_id=s.file_id \
-            \ WHERE COALESCE(f.cancelled,0)<>1 AND s.file_status NOT IN ('complete','cancelled') LIMIT 1" ::
+            ( "SELECT 1 FROM rcv_files r JOIN files f ON f.file_id=r.file_id "
+                <> " WHERE (r.file_status='new' AND COALESCE(r.to_receive,0)<>0) "
+                <> " OR (COALESCE(f.cancelled,0)<>1 AND r.file_status NOT IN ('new','complete','cancelled')) "
+                <> " UNION ALL SELECT 1 FROM snd_files s JOIN files f ON f.file_id=s.file_id "
+                <> " WHERE COALESCE(f.cancelled,0)<>1 AND s.file_status NOT IN ('complete','cancelled') LIMIT 1"
+            ) ::
             IO [Only Int]
     agentWork <-
         DB.query_
             agent
-            "SELECT 1 FROM rcv_files WHERE deleted<>1 AND status NOT IN ('complete','error') \
-            \ UNION ALL SELECT 1 FROM snd_files WHERE deleted<>1 AND status NOT IN ('complete','error') \
-            \ UNION ALL SELECT 1 FROM deleted_snd_chunk_replicas LIMIT 1" ::
+            ( "SELECT 1 FROM rcv_files WHERE deleted<>1 AND status NOT IN ('complete','error') "
+                <> " UNION ALL SELECT 1 FROM snd_files WHERE deleted<>1 AND status NOT IN ('complete','error') "
+                <> " UNION ALL SELECT 1 FROM deleted_snd_chunk_replicas LIMIT 1"
+            ) ::
             IO [Only Int]
     unless (null chatWork && null agentWork) $
         reject "Imported stores contain unfinished file transfers. Resolve them in the original client before migration."

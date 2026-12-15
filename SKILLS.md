@@ -88,6 +88,10 @@ config/ianus.toml and the source worker embeds scripts/source-archive.py.
 Even comment changes there alter runtime bytes. Explain those contracts at
 the embedding sites. The inventory also fingerprints both Cabal project files.
 
+In CPP-enabled Haskell modules, concatenate SQL fragments explicitly.
+A trailing backslash splices lines before GHC can parse a string gap.
+Check the preprocessed text for both database drivers.
+
 ## Administrative changes
 
 Review both CLI and daemon validation. Count wire lengths in UTF-8 bytes. Check that callers waiting in the listen backlog cannot submit an operation after abandoning the connection.
