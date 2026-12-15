@@ -26,6 +26,7 @@ image = "/etc/ianus/profile.png"
 permanent_address = true
 auto_accept = true
 allow_incognito = true
+# Group mode suppresses the direct-contact welcome text below.
 welcome_message = "Welcome to Ianus!\n\n/invite - get a single-use invitation.\n/address - get my permanent address.\n/help - get started.\n\n_If your app handles slash commands locally, send !help._"
 
 [bot]
@@ -57,7 +58,8 @@ link = true
 strict_servers = true
 # Required aliases of the SMP relay used for new invitations.
 # auto accepts any combination. clearnet and onion each require that
-# kind of host. dual requires both aliases in the SMP server URI.
+# kind of host. dual requires both kinds on the same relay. This governs
+# the advertised invitation. The proxy setting controls local transport.
 invitation_hosts = "dual"
 connect_timeout = 30
 reconnect = true
@@ -91,7 +93,8 @@ fail_closed = true
 [storage]
 directory = "/var/lib/ianus"
 encrypted = true
-# Choose before first initialization. Requires a separate links-key credential.
+# In this SQLite example, enabling registry encryption also requires an
+# independent links-key credential before first initialization.
 encrypt_links = false
 retention_seconds = 3600
 # Maximum bytes in the separate links.sqlite3 file, rounded down to whole pages.

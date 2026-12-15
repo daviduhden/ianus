@@ -26,6 +26,8 @@ daemon_flags="--config /etc/ianus/ianus.toml --runtime-dir /var/run/ianus run"
 rc_bg=YES
 # shellcheck disable=SC2034
 rc_reload=NO
+# Recreate the private control socket directory after boot. The client
+# checks the daemon's peer UID against this directory's owner.
 rc_pre() {
 	install -d -o _ianus -g _ianus -m 0700 /var/run/ianus
 }

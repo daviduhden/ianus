@@ -64,6 +64,8 @@ cp local.toml "$config"
 cp local.png "$avatar"
 chmod 600 "$config" "$avatar"
 chmod 700 "$site"
+# A replacement could preserve bytes and mode. Check device and inode
+# as well so an upgrade cannot silently break links to local assets.
 before=$(stat -c '%d:%i' "$config" "$avatar")
 printf 'version two\n' >fixture
 install_fixture
@@ -94,6 +96,7 @@ mv "$site/saved.toml" "$config"
 install_fixture
 check_asset fixture "$binary" 755
 
+# Removal must be repeatable even when only site-owned files remain.
 sh "$repo/scripts/uninstall.sh"
 sh "$repo/scripts/uninstall.sh"
 for path in "$binary" "$manual" "$unit" "$account"; do

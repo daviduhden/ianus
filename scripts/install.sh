@@ -37,6 +37,9 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 install -m 0755 -- "$1" "$binary"
+# Publish a site default by hard link so a concurrent creator wins.
+# A symlink to a regular file is an existing choice. A dangling one
+# must block the upgrade rather than receive a replacement default.
 install_default() {
 	site="$root/etc/ianus/$1"
 	if test ! -e "$site" && test ! -L "$site"; then
@@ -53,6 +56,8 @@ install_default() {
 install_default profile.png
 install_default ianus.toml
 
+# Replace package-owned files individually, with the executable last.
+# A failure can leave newer support files beside the previous binary.
 install_asset() {
 	staged=$(mktemp "${2%/*}/.ianus.XXXXXXXX")
 	install -m 0644 -- "$source_dir/$1" "$staged"

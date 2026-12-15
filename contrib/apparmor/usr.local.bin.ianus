@@ -30,7 +30,8 @@ profile ianus /usr/local/bin/ianus {
   network unix stream,
   network unix dgram,
   /usr/local/bin/ianus mr,
-  # Fixed embedded /source helper and GNU tar compression pipeline.
+  # The embedded /source helper and its subprocesses inherit this profile
+  # via ix. These rules also apply to curl, tar and the gzip pipeline.
   /usr/bin/python3{,.[0-9]*} mrix,
   /usr/lib/python3*/ r,
   /usr/lib/python3*/** mr,
@@ -48,5 +49,6 @@ profile ianus /usr/local/bin/ianus {
   /run/systemd/notify w,
   /dev/null rw,
   /dev/urandom r,
+  # Review local overrides for site-specific assets and PostgreSQL socket paths.
   include if exists <local/usr.local.bin.ianus>
 }

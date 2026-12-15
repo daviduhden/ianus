@@ -44,6 +44,8 @@ def private_file(path, limit):
 
 def inventory(root, registry_format):
     entries = {}
+    # This format covers a stopped SQLite deployment. A PostgreSQL state
+    # directory contains a binding and cannot stand in for its schemas.
     stores = ("ianus_chat.db", "ianus_agent.db", "links.sqlite3")
 
     def visit(path):
@@ -64,6 +66,9 @@ def inventory(root, registry_format):
                 if name == "links.sqlite3" and registry_format:
                     header = stream.read(20)
                     require(len(header) == 20)
+                    # Bytes 18 and 19 carry the SQLite write/read versions.
+                    # Reject WAL headers in plaintext. An opaque header alone
+                    # cannot establish that SQLCipher can open the registry.
                     plain = header.startswith(b"SQLite format 3\0")
                     require(plain == (registry_format == "plaintext"))
                     if plain:
@@ -115,8 +120,12 @@ def main():
     build = hashlib.sha256(args.build_record.read_bytes()).hexdigest()
     directory = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
+        # Match Ianus.Storage.withDirectoryLock for the entire scan and
+        # manifest operation. Other writers can ignore this advisory lock.
         fcntl.flock(directory, fcntl.LOCK_EX | fcntl.LOCK_NB)
         entries = inventory(root, args.registry_format)
+        # Format 1 authenticates the exact JSON encoding and build digest.
+        # Ownership is checked locally so a restore can remap the service UID.
         payload = json.dumps(
             {"format": 1, "build": build, "entries": entries},
             sort_keys=True,

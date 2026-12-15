@@ -13,7 +13,8 @@
 # You should have received a copy of the
 # GNU Affero General Public License along with this program.
 # If not, see <https://www.gnu.org/licenses/>.
-# Operator must stop the service before uninstalling.
+# Stop the service first. Configuration and avatar files belong to the site
+# after installation, even when they still match the packaged defaults.
 set -eu
 root=${DESTDIR:-}
 rm -f "$root/usr/local/bin/ianus" "$root/usr/local/share/man/man1/ianus.1" \

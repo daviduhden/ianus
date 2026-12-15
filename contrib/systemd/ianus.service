@@ -19,12 +19,18 @@ StartLimitIntervalSec=1min
 StartLimitBurst=5
 
 [Service]
+# Ianus signals readiness once the gateway and control listener exist.
+# Relay connectivity can still change independently of local readiness.
 Type=notify
 NotifyAccess=main
 User=ianus
 Group=ianus
 ExecStart=/usr/local/bin/ianus run
+# This mapping assumes encrypted SQLite stores. For PostgreSQL replace
+# it with postgres-dsn as described in docs/postgresql.md.
 LoadCredential=db-key:/etc/ianus/db-key
+# These writable paths survive ProtectSystem=strict. Keep the durable
+# identity in StateDirectory and the control socket in RuntimeDirectory.
 StateDirectory=ianus
 StateDirectoryMode=0700
 RuntimeDirectory=ianus
