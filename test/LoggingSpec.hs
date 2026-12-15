@@ -23,6 +23,8 @@ import System.Exit (ExitCode (ExitFailure))
 
 loggingTests :: IO ()
 loggingTests = withAsync (pure ()) $ \worker -> do
+    -- A linked worker can wrap private exception text in an asynchronous
+    -- exception. The wrapper must take the same redaction path as the cause.
     let upstream = toException (userError "private upstream payload")
         linked = toException (ExceptionInLinkedThread worker upstream)
         generic = Just "Operation failed. Check service state, paths, permissions and credentials."

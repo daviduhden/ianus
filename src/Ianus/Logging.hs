@@ -27,6 +27,8 @@ data Event = Ready | Stopped
 -- Only rethrow concrete process-control exceptions whose rendering is safe.
 -- In particular, async's ExceptionInLinkedThread is a SomeAsyncException;
 -- its Show instance includes the worker's original exception and payload.
+-- AdminError messages pass through verbatim. Keep their construction
+-- independent of exception text, credentials and received chat content.
 diagnosticFor :: SomeException -> Maybe String
 diagnosticFor err
     | Just (AdminError msg) <- fromException err = Just msg
@@ -48,6 +50,8 @@ withPrivateOutput action =
                         Ready -> "Ianus ready.\n"
                         Stopped -> "Ianus stopped.\n"
                     redirect fd original = bracket_ (void $ dupTo sink fd) (void $ dupTo original fd)
+                -- Flush before swapping descriptors and again while output is still
+                -- redirected. Restoring first could publish buffered controller output.
                 flush
                 redirect stdOutput origOut
                     $ redirect stdError origErr

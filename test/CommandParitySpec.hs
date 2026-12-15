@@ -29,6 +29,8 @@ import qualified Simplex.Chat.Markdown as Markdown
 commandParityTests :: IO ()
 commandParityTests = do
     let check label ok = unless ok (fail label)
+        -- Keep expectations independent of the catalog so changing a grant
+        -- or mapping an alias to another operation fails the same wire test.
         cases =
             [ ("!admin status", StatusRead, Status)
             , ("!admin invitation create", InvitationsCreate, CreateInvitation)
@@ -120,6 +122,8 @@ commandParityTests = do
         let quick = directHelp lang [] ""
             menu = directHelp lang [] "commands"
             privateAdmin = directHelp lang [ContactsRead] "admin"
+            -- A visible argument can still fall outside the clickable action.
+            -- Check the tokens recognized by SimpleX, not just the spelling.
             actions text = [cmd | Markdown.FormattedText (Just (Markdown.Command cmd)) _ <- maybe [] id (Markdown.parseMaybeMarkdownList text)]
         check "Private help lacks a next step." $ all (flip T.isInfixOf quick) ["/invite", "/address", "**", "\n\n"]
         check "SimpleX split a multi-word help action." $ all (\cmd -> elem cmd (actions quick)) ["help commands", "help language"]

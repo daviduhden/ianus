@@ -53,6 +53,8 @@ import System.Exit (exitFailure)
 import System.FilePath (isAbsolute)
 import System.IO (hIsTerminalDevice, hPutStrLn, stderr, stdout)
 
+-- Deployment checks exercise credential access under the invoking UID.
+-- Only opening the stores can establish that a key or DSN actually works.
 checkCredentials :: Config -> IO ()
 #if defined(dbPostgres)
 checkCredentials conf = void $ credential (cfgEncrypted conf)
@@ -70,6 +72,8 @@ main =
             Just message -> hPutStrLn stderr message >> exitFailure
             Nothing -> throwIO err
 
+-- Keep the configuration load lazy at the command boundary. Administrative
+-- clients only need the runtime socket, even when the daemon needs secrets.
 options :: Bool -> FilePath -> FilePath -> [String] -> IO ()
 options json _ runtime ("--config" : path : rest) = options json path runtime rest
 options json config _ ("--runtime-dir" : path : rest) = options json config path rest
@@ -92,6 +96,8 @@ options json config runtime args = do
                 (Control.parseContactId $ TE.encodeUtf8 $ T.pack $ take 20 raw)
         byId op raw = identifier raw >>= call . op
         groupQr op = rpc op >>= printQr "Group link exceeds QR capacity. Export it as text."
+        -- The CLI sends file contents for text. Avatar paths instead cross the
+        -- socket as paths and must be readable by the daemon on its host.
         textFile path = do
             bytes <- readTrustedInput path 16384
             either (const $ reject "Input file must contain UTF-8 text.") pure (TE.decodeUtf8' bytes)
@@ -200,6 +206,8 @@ options json config runtime args = do
     confirm = "This changes public identity or contacts. Repeat with --yes to confirm."
     unsupportedBlock = "SimpleX Chat has no persistent direct-contact block. Remove a contact to delete its connection."
 
+-- JSON is a client-side rendering of the daemon's text protocol. Changing
+-- row delimiters or counter names also changes what this decoder accepts.
 -- IDs stay decimal strings so JSON clients retain all 63 positive bits.
 jsonResult :: Control.Command -> T.Text -> IO Value
 jsonResult op answer = case op of

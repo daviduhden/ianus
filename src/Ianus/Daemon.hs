@@ -39,6 +39,9 @@ import System.Posix.Files (setFileCreationMask)
 import System.Posix.Signals (installHandler, sigINT, sigTERM)
 import qualified System.Posix.Signals as Signals
 
+-- The state lock spans controller startup and shutdown, including init.
+-- Revocation is durable policy, so a missing address alone cannot authorize
+-- publication of a replacement on restart.
 withInstance :: GatewayOperation -> Config -> (Gateway -> IO a) -> IO a
 withInstance operation config action = do
     -- Set once at process entry, before the upstream controller starts threads.
@@ -67,6 +70,9 @@ runDaemonWithConfig conf runtime reload = withPrivateOutput $ \emit -> do
         checkStateLocation runtime (cfgStorageDirectory conf)
         withDirectoryLock runtime $ withInstance ServeGateway conf $ \gateway ->
             withListener runtime $ \listener -> do
+                -- Chat operations can already hold the session gate when invoking the
+                -- endpoint. Publish the inner dispatcher to avoid taking it twice.
+                -- The listener acquires the gate for local mutations here.
                 let session = gatewaySession gateway
                     execute = dispatch conf reload gateway
                     local cmd = if mutating cmd then serialized session (execute cmd) else execute cmd
@@ -76,6 +82,9 @@ runDaemonWithConfig conf runtime reload = withPrivateOutput $ \emit -> do
                 serve (cfgRequestsPerMinute conf) stopping listener local
     emit Stopped
 
+-- Signal handlers only set the shared latch. The race cancels the losing
+-- branch and unwinds its brackets, so shutdown can interrupt an in-flight
+-- command even when the listener has already accepted the connection.
 withTermination :: IO () -> (IO Bool -> IO ()) -> IO ()
 withTermination onStop action = do
     stop <- newEmptyMVar
@@ -119,9 +128,13 @@ dispatch cfg reload bot command = case command of
     InvitationsAfter n -> rows <$> listInvitationPage bot n
     RevokeInvitation n -> revokeInvitation bot n >> pure "revoked"
     Revoke -> identityChange $ revokeAddressWith bot (recordRevocation dir) >> pure "revoked"
+    -- Keep revocation in force until the replacement has been recorded.
+    -- A restart between these writes must still see the conservative policy.
     Regenerate -> rotateAddressWithRecovery identityChange bot (recordRevocation dir) $ do
         markAddressPublished (databasePrefix dir)
         clearRevocation dir
+    -- An old client has no cursor. Probe past a full page so it never
+    -- mistakes a truncated listing for the complete contact set.
     LegacyContacts -> do
         page <- listContactPage bot 0
         case reverse page of
@@ -152,6 +165,8 @@ dispatch cfg reload bot command = case command of
         Image
             | T.null value -> P.RemoveImage
             | otherwise -> P.SetImage (T.unpack value)
+    -- Discard session privileges before deletion. A failed removal leaves
+    -- the contact without its old grant.
     Remove n -> atomically (clearOperator (gatewaySession bot) n) >> removeContact bot n >> pure "removed"
   where
     groupIds = T.intercalate "\n" . map (T.pack . show)
@@ -161,9 +176,9 @@ dispatch cfg reload bot command = case command of
     rows = T.intercalate "\n" . map line
     line (n, name) = T.pack (show n) <> "\t" <> printableName name
 
--- Once a revocation marker exists, any failed mutation leaves the daemon in
--- recovery mode. Stop admissions and reopen under the durable policy instead
--- of continuing to accept requests on a possibly unreconciled address.
+-- An address change can fail while recording intent or after updating Chat.
+-- Escalate either failure past the per-request handlers so the supervisor
+-- can reopen the stores and inspect whichever markers reached disk.
 data AddressRecoveryRequired = AddressRecoveryRequired deriving (Show)
 instance Exception AddressRecoveryRequired
 

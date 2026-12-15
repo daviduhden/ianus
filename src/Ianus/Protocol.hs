@@ -33,6 +33,9 @@ import Data.Text (Text)
 import qualified Data.Text.Encoding as TE
 import Text.Read (readMaybe)
 
+-- The CLI and permitted chat actions share Command values. Each caller must
+-- check permissions separately. Keep Command without a Show instance because
+-- its arguments can include private text.
 data ProfileField = Name | FullName | Description | Biography | Image deriving (Eq, Enum, Bounded, Show)
 data Command
     = Status
@@ -123,7 +126,9 @@ allowedInGroupMode cmd = case cmd of
     ProfileSet _ _ -> True
     _ -> False
 
--- A command can contain private text. Never derive Show for this type.
+-- Classify operations for the readiness handshake and local session gate.
+-- Default to requiring both. Even a read such as a link export can record
+-- a URI in the registry, so this is not a database read-only guarantee.
 mutating :: Command -> Bool
 mutating cmd = case cmd of
     Health -> False
@@ -161,6 +166,8 @@ fieldName f = case f of
     Biography -> "biography"
     Image -> "image"
 
+-- The cap includes the envelope. The decimal count in the envelope covers
+-- only the encoded body, so embedded newlines need no escaping.
 requestLimit :: Int
 requestLimit = 64 * 1024
 
@@ -215,6 +222,9 @@ encodeRequest cmd = "IANUS/1 " <> decimal (B.length body) <> "\n" <> body
 parseCommand :: B.ByteString -> Maybe Command
 parseCommand input = do
     guard (B.length input <= requestLimit)
+    -- The legacy parser also decodes some verbs inside a versioned frame.
+    -- Only its unframed entry point filters out mutations. Socket readiness
+    -- is a separate check in Ianus.Control.receiveCommand.
     case B.stripPrefix "IANUS/1 " input of
         Nothing -> do
             cmd <- legacy input
@@ -273,6 +283,8 @@ parseCommand input = do
     ident arg = B.stripPrefix " " arg >>= parseContactId
     roleChar c = (c >= 'a' && c <= 'z') || c == '.' || c == ','
     utf8 = either (const Nothing) Just . TE.decodeUtf8'
+    -- Split only at the two structural spaces. Leading spaces in the value
+    -- are significant and an empty value can clear an optional profile field.
     arguments arg = do
         raw <- B.stripPrefix " " arg
         let (key, rest) = C.break (== ' ') raw
@@ -286,6 +298,8 @@ parseCommand input = do
         "contacts" -> Just LegacyContacts
         _ -> Remove <$> (B.stripPrefix "remove-confirmed " bytes >>= parseContactId)
 
+-- Shared by entity IDs and pagination cursors. Reject noncanonical decimal
+-- spellings and check the range before narrowing to the signed store type.
 parseContactId :: B.ByteString -> Maybe Int64
 parseContactId raw = do
     guard (B.length raw <= 19)

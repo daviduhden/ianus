@@ -72,6 +72,8 @@ withListener dir action = bracket acquire release (action . fst)
             removeFile path
         )
             `catchIOError` \err -> unless (isDoesNotExistError err) $ ioError err
+    -- The pathname can be rebound while a descriptor remains open. Compare
+    -- the device and inode captured at bind time before unlinking it.
     removeBound bound =
         ( do
             st <- getSymbolicLinkStatus path
@@ -91,14 +93,16 @@ instance Exception OperationTimeout
 serve :: Int -> IO Bool -> Socket -> (Command -> IO T.Text) -> IO ()
 serve limit stopping listener handle = newLimiter limit >>= loop
   where
-    -- A shutdown request is sticky. Finish the current response when possible
-    -- and check the stop bit before accepting another client.
+    -- The latch prevents another accept once shutdown is observed. The
+    -- daemon can also cancel this loop while a response is in progress.
     loop budget = do
         done <- stopping
         unless done $ bracket (fst <$> accept listener) close (respond budget) >> loop budget
     respond budget client = do
         let send parts = void $ timeout 5000000 $ mapM_ (NS.sendAll client) parts
             perform = do
+                -- Charge accepted sockets before reading any peer-controlled bytes.
+                -- This budget is independent of the public chat admission windows.
                 permitted <- admit budget
                 unless permitted $ threadDelay 50000 >> reject "Local control rate limit reached."
                 uid <- getEffectiveUserID
@@ -217,6 +221,8 @@ request dir cmd = bracket (socket AF_UNIX Stream defaultProtocol) close $ \sock 
             | otherwise -> exchange
     either reject pure result
 
+-- A success must consume the entire connection and match the canonical
+-- byte count, even if a truncated prefix happens to be valid UTF-8.
 readReply :: Socket -> IO (Either String T.Text)
 readReply sock = do
     let frameLimit = responseLimit + length (show responseLimit) + 2
@@ -316,6 +322,8 @@ responseLimit = 8 * 1024 * 1024
 timely :: Int -> IO a -> IO a
 timely micros action = timeout micros action >>= maybe (reject "Local control request timed out.") pure
 
+-- The scratch allocation lasts only for this call. packCStringLen copies
+-- each block before reuse so the returned bytes never alias the buffer.
 receiveLimited :: Int -> Socket -> IO B.ByteString
 receiveLimited limit sock = allocaBytes capacity $ \buffer -> do
     let collect total used blocks = do

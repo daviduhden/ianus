@@ -72,6 +72,8 @@ localTests = bracket (mkdtemp "/tmp/ianus-local-") removeDirectoryRecursive $ \d
     assert "group link rejects a negative identifier" $
         parseCommand "IANUS/1 13\ngroup-link -2" == Nothing
     assert "invitation creation requires a versioned frame" $ parseCommand "create-invitation" == Nothing
+    -- A command-shaped second line is user text. Framing must preserve the
+    -- entire value without interpreting the embedded newline as a delimiter.
     let message = SendText 17 "α\nremove-confirmed 2"
         frame = encodeRequest message
         groupReads = [Health, StorageStatus, LimitsStatus, GroupStatus 4, GroupInvitations, GroupInvitationsAfter 5]
@@ -164,6 +166,8 @@ localTests = bracket (mkdtemp "/tmp/ianus-local-") removeDirectoryRecursive $ \d
         all
             ((== Nothing) . parseContactId)
             ["", "0", "01", "-1", "+1", " 1", "1 ", "1.0", "9223372036854775808", B.replicate 10000 57]
+    -- These rows model the daemon's text replies before JSON conversion.
+    -- IDs retain their decimal spelling while capacity counters are numbers.
     let healthReport = "public_queue_depth=1\npublic_queued=2\npublic_rate_limited=0\npublic_queue_full=0\npublic_expired=0\npublic_other_subscription=0\npublic_timeouts=0\ninvitation_unsent=0\ninvitation_uncertain=1\ninvitation_submitted=0"
     _ <- jsonResult Health healthReport
     expectRejected "health rejects extra data" $ jsonResult Health (healthReport <> "\nuri=0")
@@ -193,6 +197,8 @@ localTests = bracket (mkdtemp "/tmp/ianus-local-") removeDirectoryRecursive $ \d
         , T.replace "\nwrites=suspended" "" registryMetrics
         ]
     expectRejected "malformed daemon row in JSON mode" $ jsonResult Contacts "3 missing separator"
+    -- An empty gate means a change owns the mutex. A full gate containing
+    -- False means the mutex was released but admissions remain suspended.
     gate <- newMVar True
     reserved <- withAddressChange gate True $ tryReadMVar gate
     assert "address change excludes admissions" (reserved == Nothing)
@@ -211,6 +217,8 @@ localTests = bracket (mkdtemp "/tmp/ianus-local-") removeDirectoryRecursive $ \d
     assert "public budget isolates senders and expires at the window boundary" $
         firstSender && not repeatedSender && secondSender && not burst && afterExpiry
     window <- STM.newTVarIO emptyWindow
+    -- Two simultaneous attempts compete for one slot. Draining it reveals
+    -- whether the dropped attempt still consumed its conversation budget.
     pendingQueue <- STM.newTBQueueIO 1
     let enqueue key = STM.atomically $ enqueuePublic 3 2 0 key window pendingQueue key
     finished <- timeout 2000000 $ concurrently (enqueue True) (enqueue True)
