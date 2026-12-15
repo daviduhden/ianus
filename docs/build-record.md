@@ -18,7 +18,7 @@ If not, see <https://www.gnu.org/licenses/>.
 # Manual build inventory and advisory review
 
 Run these steps only after authorization, in a disposable, clean build
-checkout. Leave both workflows on manual dispatch. The inventory tool uses
+checkout. Leave all workflows on manual dispatch. The inventory tool uses
 Python 3.9+ and the standard library. It does not invoke Cabal or the binary,
 download anything, upload a plan or read service configuration.
 
@@ -28,7 +28,7 @@ Use one preparation per build. Do not prepare again during resolution,
 compilation, testing or evidence collection. Record the Ianus commit, the
 resolved Chat and MQ commits, host architecture, image digest, compiler and
 linker versions. Use the same build targets and warning flags as the manual
-matrix. Collect the plan immediately after the build of the executable and
+backend checks. Collect the plan immediately after the build of the executable and
 both test targets, before another Cabal command can replace it. Save the
 binary path printed by the build in IANUS_BINARY and the immutable builder
 image identifier in IANUS_IMAGE. Keep the original plan private as it can

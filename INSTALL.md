@@ -326,10 +326,13 @@ The service does not call pledge or unveil. First inventory database journals,
 TLS/entropy, runtime threads, resolver sockets and file descriptors in an
 authorized OpenBSD test before designing a small pre-thread OS-specific binding.
 
-## Linux distribution build matrix
+## Manual build checks
 
-The manual check builds and runs the unit suite on x86-64 in Ubuntu
-26.04, Debian 13 and Arch Linux containers. Debian 13 is the baseline;
-verify subsequent Debian releases and Arch snapshots on their own systems.
-The workflow records the exact native packages and Haskell tool versions.
-On Arch use a full system upgrade when installing build dependencies.
+Both build workflows run directly on GitHub's `ubuntu-latest` runner.
+Dispatch [check.yml](.github/workflows/check.yml) for the default SQLite3
+and SQLCipher build or [check-postgres.yml](.github/workflows/check-postgres.yml)
+for PostgreSQL with libpq. The PostgreSQL build also uses SQLCipher for
+the local link registry. Each workflow prepares fresh SimpleX sources,
+builds the executable and both test suites with warnings treated as errors,
+checks the backend reported by `ianus version` and runs the unit suite.
+Run integration tests separately with disposable state and private relays.

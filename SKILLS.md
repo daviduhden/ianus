@@ -147,21 +147,22 @@ record the maintenance decision alongside the change.
 Resolve master once per repository on every new preparation. Capture both
 Git IDs and native gitlinks before publishing the pair. Do not silently
 reuse a stale tree after a failed fetch or patch. Compare upstream Cabal
-manifests, constructors, migrations and source records across all matrix
-legs. Separate jobs can see different tips even on one Ianus revision.
-Keep the two workflows on manual dispatch only.
+manifests, constructors, migrations and source records across both backend
+checks. Separate jobs can see different tips even on one Ianus revision.
+Keep all workflows on manual dispatch only. Use check.yml for SQLite3
+with SQLCipher and check-postgres.yml for PostgreSQL. Review the shared
+.github/check.sh with both callers. Verify that every
+Cabal step uses the selected project and that the binary reports the
+expected backend before running unit tests.
 
 Use .sh for POSIX shell scripts and .ksh for Korn shell scripts. When renaming one,
 check Cabal source lists, workflow commands and installation examples. Install
 the OpenBSD service script as /etc/rc.d/ianus so rcctl uses the service name.
 
 When hsc2hs fails during dependency preprocessing, inspect the GCC link
-command for the selected linker. The GHC 9.6.3 bindist requests gold;
-Ubuntu 26.04 packages it separately. Verify the selected GHC and Cabal
+command for the selected linker. The GHC 9.6.3 bindist requests gold.
+Check for ld.gold on the Ubuntu runner and install it if missing. Verify the selected GHC and Cabal
 versions after setting the runner path, before preparing dependencies.
-
-Review each distribution job independently. Keep fail-fast disabled so a
-missing package on one image leaves the other build results observable.
 
 Keep OpenBSD rc.d checks scoped to ksh. On Linux, ShellCheck cannot
 inspect the target's rc.subr. Annotate its external configuration
@@ -188,9 +189,10 @@ When removing an unused upstream parser, check the library and upstream
 test imports separately. Keep the original version bound on any dependency
 that moves from the library to the tests.
 
-Treat GHC warnings as errors in the manual build matrix. When reviewing
-a run, collect diagnostics from all three distributions and group repeated
-warnings by package and source location.
+Treat GHC warnings as errors in both manual builds. Compare diagnostics
+by backend, package and source location. Run ShellCheck on the shared
+script, yamllint --strict and zizmor on all workflows, and actionlint on
+the callers. Keep the tool path and project selection local to the script.
 
 When reviewing a redundant constraint on a role-indexed GADT, check which
 constructors the public signature permits. Preserve that boundary when

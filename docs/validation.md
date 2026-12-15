@@ -36,8 +36,8 @@ attachments are ignored.
 
 ## Manual qualification by target
 
-Both Actions workflows start only by manual dispatch. The hosted build
-covers Linux amd64 compilation and unit tests. Use the private laboratory
+All Actions workflows start only by manual dispatch. The two hosted builds
+cover Linux amd64 compilation and unit tests on `ubuntu-latest`. Use the private laboratory
 for native and deployment checks. No target below is qualified by this
 document. For every run, record the Ianus commit, `vendor/current/sources.lock`,
 OS release and kernel, architecture, toolchain, package plan, native library
@@ -46,11 +46,11 @@ jobs selected the same upstream commits before comparing results.
 
 | Target | Manual procedure | Evidence needed |
 |---|---|---|
-| Linux amd64 | Inspect every Ubuntu, Debian and Arch build leg. Run the installer checks below and the private relay suite on a disposable deployment with the target kernel and service manager. | Successful executable and both test builds, passing unit and integration results, effective confinement and recovery observations. |
+| Linux amd64 | Inspect the SQLite3/SQLCipher and PostgreSQL builds. Run the installer checks below and the private relay suite on a disposable deployment with the target kernel and service manager. | Successful executable and both test builds, passing unit and integration results, effective confinement and recovery observations. |
 | Linux arm64 | Use a native machine, the matching GHC and Cabal tools and the same [build sequence](consolidation.md#commands-reserved-for-the-authorized-dynamic-phase). Repeat the service and relay checks. | Native assembler, SQLCipher, OpenSSL, image codec and ACL results. Compare the source record and resolved plans with amd64. |
 | OpenBSD | Record available GHC, Cabal and crypto provider versions before attempting the native build. Stage dependency sources as described in [INSTALL.md](../INSTALL.md#openbsd). Review the rc.d script with target ksh. Use a disposable service UID, private state and private relays. | Record any toolchain blocker. Verify rc.d start, status, stop and restart, environment, both locks, directory synchronization, Unix peer credentials, stale-socket cleanup and shutdown during work. |
 
-Keep failures and untested platforms visible. A hosted container build cannot
+Keep failures and untested platforms visible. A hosted Ubuntu build cannot
 establish service isolation on a deployment kernel. Never transfer live
 identities, private URIs, chat content, credentials or packet captures to CI.
 
@@ -62,10 +62,11 @@ checks. Retain the [build record](build-record.md) with the results.
 
 For the next authorized round use the same reviewed commit for all stages:
 
-1. Dispatch `agent-knowledge.yml` with the reviewed base, then `check.yml`.
+1. Dispatch `agent-knowledge.yml` with the reviewed base, then `check.yml`
+   and `check-postgres.yml`.
    Require successful compilation of both test components with warnings
-   treated as errors and an explicit passing unit-suite summary on every
-   matrix leg. Record commit, tool versions, container image digests, native
+   treated as errors and an explicit passing unit-suite summary for each
+   backend. Record commit, tool versions, runner image version, native
    package versions and the resolved Cabal plan. Images and package mirrors
    move independently of the two upstream branches.
 2. Run `ianus-integration` in the isolated private relay lab described below.
@@ -79,7 +80,7 @@ For the next authorized round use the same reviewed commit for all stages:
    journal and backup files. Logs and test artifacts must exclude URIs.
 4. In the operator's lab, measure bounded queue depth, retained memory,
    descriptor counts and refusal behavior during sustained mixed traffic.
-   Check the three distributions' service confinement and test Tor outage
+   Check the target system's service confinement and test Tor outage
    with a controlled resolver and packet capture. Require zero unauthorized
    egress, clean termination and continued access to local administration
    during chat saturation. Repeat the native dependency build and these
