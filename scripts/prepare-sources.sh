@@ -39,8 +39,9 @@ unpack() {
 publish() {
 	prepared="$stage/$1"
 	destination="vendor/$1"
-	# Concurrent invocations and interrupted preparations may leave some
-	# packages in place. Reuse an existing byte-identical source tree only.
+	# GNU mv -n can succeed without moving anything. A remaining source
+	# means we must compare the existing tree, including symlink targets.
+	# This comparison ignores metadata such as permissions.
 	if mv -nT -- "$prepared" "$destination" && ! test -d "$prepared"; then
 		return
 	fi
@@ -117,8 +118,9 @@ unpack "$github/simplex-chat/direct-sqlcipher/tar.gz/2330df3dc8c4b660674d3c02d76
 git apply --directory="$stage/direct-sqlcipher" patches/direct-sqlcipher-shadow-table-const.patch
 publish direct-sqlcipher
 
-# Publish a whole pair only after every archive and patch was checked.
-# Keep prior snapshots intact for offline reproduction and local inspection.
+# The lock names inputs, including patches in a stable order. Its digest
+# names the snapshot directory. Only the final rename switches both Cabal
+# paths together. Keep vendor/current fixed throughout a build.
 export LC_ALL=C
 sha256sum patches/*.patch >>"$stage/snapshot/sources.lock"
 fingerprint=$(sha256sum "$stage/snapshot/sources.lock")

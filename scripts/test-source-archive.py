@@ -34,6 +34,8 @@ spec.loader.exec_module(archive)
 class SourceTests(unittest.TestCase):
     def setUp(self):
         scratch = tempfile.TemporaryDirectory()
+        # Cleanup runs in reverse order. Leave the per-request directory
+        # before removing it, including when a packaging assertion fails.
         self.addCleanup(scratch.cleanup)
         self.addCleanup(os.chdir, Path.cwd())
         os.chdir(scratch.name)
@@ -59,6 +61,8 @@ class SourceTests(unittest.TestCase):
                 snapshot.writestr("ianus-main/" + path, b"fixture")
 
     def test_package(self):
+        # Replace only the network step. Real extraction and GNU tar must
+        # keep test/ while excluding tests/ and nested repository metadata.
         with patch.object(archive, "download", self.fixture):
             archive.build("", False)
         with tarfile.open("ianus.tar.gz", "r:gz") as result:

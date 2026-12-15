@@ -39,6 +39,7 @@ esac
 echo "::group::Install native dependencies"
 sudo apt-get update
 sudo apt-get install -y --no-install-recommends "$@"
+# The pinned GHC bindist requests gold when hsc2hs links its probes.
 if ! command -v ld.gold >/dev/null; then
 	sudo apt-get install -y --no-install-recommends binutils-gold
 fi
@@ -65,6 +66,8 @@ cat vendor/current/sources.lock
 cabal update --project-file="$project"
 echo "::endgroup::"
 
+# Check the solver plan before compiling and the resulting plan afterwards.
+# The executable banner alone cannot identify both upstream store drivers.
 set -- --project-file="$project" --ghc-options=-Werror --builddir=dist-newstyle
 cabal build "$@" --dry-run ianus:exe:ianus ianus:test:ianus-unit ianus:test:ianus-integration
 python3 -B scripts/build-record.py check-backend "$backend"
@@ -79,4 +82,6 @@ case "$version" in
 	echo "Unexpected compiled backend" >&2; exit 1
 	;;
 esac
+# The integration suite needs private relays and disposable stores. Compile
+# it above to catch API drift, then run only the unit suite on this runner.
 cabal test "$@" --test-show-details=direct ianus-unit

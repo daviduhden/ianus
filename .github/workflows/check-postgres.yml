@@ -30,5 +30,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
           persist-credentials: false
+      # The shared job checks the PostgreSQL build without a live cluster.
       - name: Build and test postgresql
         run: sh .github/check.sh postgresql

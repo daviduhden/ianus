@@ -32,11 +32,15 @@ extra-source-files:
   contrib/openbsd/ianus.ksh
   contrib/README.md contrib/config/dual-via-tor.toml
 
+-- cabal.project.postgres sets client_postgres on all three libraries so
+-- the controller and both stores agree on driver types. The separate MQ
+-- server_postgres flag selects storage for standalone relay servers.
 flag client_postgres
   description: Store Ianus links, SimpleX Chat and SimpleXMQ client data in PostgreSQL.
   default: False
   manual: True
 
+-- The test fixtures use the same CPP branches and driver types as Ianus.
 common settings
   default-language: Haskell2010
   ghc-options: -Wall

@@ -49,6 +49,8 @@ def properties(values):
 
 
 def read_lock():
+    # The lock records Git IDs and hashes of downloaded archives and patches.
+    # It cannot establish that extracted files remained unchanged afterwards.
     records = {}
     require(
         CURRENT.resolve().name == "snapshot-" + digest(CURRENT / "sources.lock"),
@@ -160,6 +162,8 @@ def check_backend(plan, expected=None):
 
 
 def inventory(args):
+    # Reusing a snapshot can leave its directory older than the plan.
+    # Check the symlink timestamp to catch a more recent selection.
     require(
         args.plan.stat().st_mtime_ns >= CURRENT.lstat().st_mtime_ns,
         "Cabal plan predates source selection",
@@ -186,6 +190,8 @@ def inventory(args):
             ),
         }
     )
+    # The Hackage index timestamp and repository pins live in the project
+    # files. Record the independently resolved SimpleX commits alongside them.
     meta.update({"source:" + name: sha for name, sha in lock.items()})
     components, edges = {}, []
     local = SIMPLEX | {"ianus", "aeson", "text-iso8601"}
@@ -241,6 +247,8 @@ def inventory(args):
         all(dep in components for edge in edges for dep in edge["dependsOn"]),
         "Incomplete Cabal dependency graph",
     )
+    # Cabal does not describe the native gitlinks or host package inventory.
+    # Include them separately without inferring linkage from their presence.
     for name in NATIVE:
         components["git:" + name] = {
             "type": "library",
