@@ -35,10 +35,11 @@ import Data.List.NonEmpty (NonEmpty ((:|)))
 import Data.Text (Text)
 import Data.Text.Encoding (encodeUtf8)
 import Ianus.Config
-import Ianus.Contact (gatewaySession, requirePrivateLink)
+import Ianus.Contact (gatewayRegistry, gatewaySession, requirePrivateLink)
 import Ianus.Control (authorizedRequest)
 import Ianus.Database (Only (..), postgres)
 import Ianus.GroupQueues (QueuePolicy (..), knownGroupQueues)
+import Ianus.LinkRegistry (LinkKind (..), recordLink, recordNewLink, registryStatus, requireRegistryWritable)
 import Ianus.Protocol (Command (OperatorAdd, OperatorRemove))
 import Ianus.Public.Bot (operatorCommand)
 import Ianus.Public.Catalog (directHelp)
@@ -62,15 +63,18 @@ import qualified Simplex.Messaging.Agent.Store.DB as DB
 import Simplex.Messaging.Crypto (KeyHash (..))
 import Simplex.Messaging.Encoding.String (strDecode, strEncode)
 import Simplex.Messaging.Protocol (ProtoServerWithAuth (..), ProtocolServer (keyHash))
-import System.Directory (doesPathExist)
+import System.Directory (doesPathExist, removeFile)
 import System.FilePath ((</>))
 #if defined(dbPostgres)
+import Control.Exception (bracket)
+import qualified Database.PostgreSQL.Simple as PG
 import qualified Data.ByteString.Char8 as BC
+import qualified Data.Text as T
 import Data.List (isPrefixOf, stripPrefix)
 import System.Environment (getEnvironment, lookupEnv)
 #else
 import qualified Database.SQLite.Simple as SQL
-import System.Directory (copyFile, removeFile)
+import System.Directory (copyFile)
 import System.IO (IOMode (ReadMode), withBinaryFile)
 #endif
 import System.Timeout (timeout)
@@ -318,6 +322,13 @@ runGatewayTests example root = do
                 Left (AdminError why) -> why == "PostgreSQL identity already in use."
                 Right () -> False
         address <- requiredAddress gw
+        let registry = gatewayRegistry gw
+        before <- registryStatus registry
+        recordLink registry ContactLink address
+        check "contact replay does not consume quota" . (== before) =<< registryStatus registry
+        expectRegistryFailure "cross-kind reuse" $ recordLink registry GeneratedLink address
+        recordNewLink registry "disposable-once"
+        requireRegistryWritable registry
         let connect name peerPrefix chatTTL = peer name peerPrefix $ \user@User{userId = uid} cc -> do
                 request address user cc
                 eventuallyWithin 150000000 "both clients accepted across the rolling rate window" $ (== ["IanusPeerA", "IanusPeerB"]) . sort . map snd <$> listContacts gw
@@ -468,6 +479,8 @@ runGatewayTests example root = do
     checkStoreLayout config prefix
     -- A pending request from an unrelated third account survives a full stop.
     server (config{cfgAutoAccept = False}) $ \gw -> do
+        expectRegistryFailure "duplicate after restart" $ recordNewLink (gatewayRegistry gw) "disposable-once"
+        requireRegistryWritable (gatewayRegistry gw)
         check "address survived restart" . (== original) =<< requiredAddress gw
         check "contact identities survived restart" . (== enrolled) . sort =<< listContacts gw
         peer "IanusPeerC" "peer-c" $ \user cc -> do
@@ -612,16 +625,7 @@ runGatewayTests example root = do
         check "missing published address was not silently replaced" . (== Nothing) =<< getAddress gw
         addressRevoked root >>= check "missing published address switched to revoked policy"
         check "recovery preserved existing contacts" . (== enrolled) . sort =<< listContacts gw
-    -- A surviving archive is independently sufficient evidence against
-    -- first-run identity creation, even when both store markers are absent.
-    let missingPrefix = root </> "unmarked-missing-identity"
-    remembered <- try (withGateway config missingPrefix key True (const $ pure ())) :: IO (Either AdminError ())
-    check "orphaned link history prevents creating an unrelated identity" $ case remembered of
-        Left (AdminError why) -> why == "Link history exists for a missing identity. Restore the matching offline backup."
-        Right () -> False
-    newFiles <- mapM (doesPathExist . (missingPrefix <>)) ["_chat.db", "_agent.db"]
-    check "orphaned link history creates no replacement files" (not $ or newFiles)
-    check "orphaned link history creates no binding" . not =<< doesPathExist (missingPrefix <> ".postgres")
+    checkArchiveRecovery config root key original
     verifyDamage <- damageFixture prefix
     reopened <- try (server config (const $ pure ())) :: IO (Either AdminError ())
     case reopened of
@@ -642,6 +646,44 @@ fixtureCredential _ = do
 #else
 fixtureCredential config = pure $ if cfgEncrypted config then "disposable-local-test-credential" else B.empty
 #endif
+
+checkArchiveRecovery :: Config -> FilePath -> B.ByteString -> Text -> IO ()
+#if defined(dbPostgres)
+checkArchiveRecovery config root key original = do
+    let server cfg = withGateway cfg (databasePrefix root) key False
+    server (config{cfgLinkRegistryMaxBytes = 65536}) $ \gw -> do
+        let registry = gatewayRegistry gw
+        before <- registryStatus registry
+        expectRegistryFailure "quota overflow" $ recordNewLink registry (T.replicate 32769 "é")
+        expectRegistryFailure "suspended registry" $ requireRegistryWritable registry
+        recordLink registry ContactLink original
+        check "failed writes preserve usage" . (== T.replace "writes=enabled" "writes=suspended" before) =<< registryStatus registry
+    let legacy = linkRegistryPath config
+    B.writeFile legacy "legacy archive"
+    refused <- try (server config (const $ pure ())) :: IO (Either AdminError ())
+    check "hybrid upgrade refuses to ignore link history" $ case refused of
+        Left (AdminError why) -> "Local SQLite link archive detected." `isPrefixOf` why
+        Right () -> False
+    check "legacy archive untouched" . (== "legacy archive") =<< B.readFile legacy
+    removeFile legacy
+#else
+checkArchiveRecovery config root key _ = do
+    -- A surviving archive is independently sufficient evidence against
+    -- first-run identity creation, even when both store markers are absent.
+    let missingPrefix = root </> "unmarked-missing-identity"
+    remembered <- try (withGateway config missingPrefix key True (const $ pure ())) :: IO (Either AdminError ())
+    check "orphaned link history prevents creating an unrelated identity" $ case remembered of
+        Left (AdminError why) -> why == "Link history exists for a missing identity. Restore the matching offline backup."
+        Right () -> False
+    newFiles <- mapM (doesPathExist . (missingPrefix <>)) ["_chat.db", "_agent.db"]
+    check "orphaned link history creates no replacement files" (not $ or newFiles)
+    check "orphaned link history creates no binding" . not =<< doesPathExist (missingPrefix <> ".postgres")
+#endif
+
+expectRegistryFailure :: String -> IO () -> IO ()
+expectRegistryFailure label action = do
+    result <- try action :: IO (Either AdminError ())
+    check label $ either (const True) (const False) result
 
 damageFixture :: FilePath -> IO (IO ())
 #if defined(dbPostgres)
@@ -675,10 +717,21 @@ expectOk _ = fail "Could not set the fixture retention policy."
 
 checkStoreLayout :: Config -> FilePath -> IO ()
 #if defined(dbPostgres)
-checkStoreLayout _ prefix = do
+checkStoreLayout config prefix = do
+    local <- mapM (doesPathExist . (linkRegistryPath config <>)) ["", ".established", "-wal", "-shm", "-journal"]
+    check "PostgreSQL keeps the link registry off the filesystem" (not $ or local)
     check "PostgreSQL binding exists" =<< doesPathExist (prefix <> ".postgres")
     pair <- mapM (doesPathExist . (prefix <>)) ["_chat.db", "_agent.db"]
     check "PostgreSQL did not create local identity databases" (not $ or pair)
+    token <- BC.readFile (prefix <> ".postgres")
+    let name = "ianus_" <> BC.unpack token
+    dsn <- fixtureCredential config
+    bracket (PG.connectPostgreSQL dsn) PG.close $ \db -> do
+        forM_ [("_chat_schema", "users"), ("_agent_schema", "connections"), ("_links_schema", "links")] $ \(suffix, table) -> do
+            rows <- PG.query db
+                "SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_tables WHERE schemaname=? AND tablename=? AND tableowner=current_user)"
+                (name <> suffix, table :: String)
+            check ("missing PostgreSQL table in " <> suffix) (rows == [Only True])
 #else
 checkStoreLayout config prefix = when (cfgEncrypted config) $ checkEncryptedPair prefix
 
