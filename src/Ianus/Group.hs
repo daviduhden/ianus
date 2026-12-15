@@ -52,9 +52,9 @@ import qualified Data.ByteString as B
 import Data.Int (Int64)
 import Data.Text (Text)
 import Data.Text.Encoding (decodeUtf8')
-import Database.SQLite.Simple (Only (..), Query)
 import Ianus.Config
 import Ianus.Contact (Gateway, gatewayGroupLimiter, gatewayPrefix, gatewayRegistry, replyDirectLocked, sendGroupLinkReply, withGatewayController)
+import Ianus.Database (Only (..), Query, invitationBytes)
 import Ianus.GroupQueues (QueuePolicy (..), knownGroupQueues, knownLinkQueues)
 import Ianus.LinkRegistry (LinkKind (GeneratedLink), LinkRegistry, recordLink, requireRegistryWritable)
 import Ianus.RateLimit (admit)
@@ -454,8 +454,11 @@ invitationPermitted cc uid gid = do
     rows <- withTransaction (chatStore cc) $ \db ->
         DB.query
             db
-            "SELECT CAST(inv_queue_info AS BLOB) FROM groups WHERE user_id=? AND group_id=? \
-            \ AND use_relays=0 AND business_chat IS NULL AND length(inv_queue_info) BETWEEN 1 AND 65536"
+            ( "SELECT "
+                <> invitationBytes
+                <> " FROM groups WHERE user_id=? AND group_id=? \
+                   \ AND use_relays=0 AND business_chat IS NULL AND length(inv_queue_info) BETWEEN 1 AND 65536"
+            )
             (uid, gid) ::
             IO [Only B.ByteString]
     pure $ case rows of

@@ -12,6 +12,7 @@
 -- You should have received a copy of the
 -- GNU Affero General Public License along with this program.
 -- If not, see <https://www.gnu.org/licenses/>.
+{-# LANGUAGE CPP #-}
 {-# LANGUAGE OverloadedStrings #-}
 
 module StoreSpec (storeTests) where
@@ -21,8 +22,10 @@ import Control.Monad (unless)
 import qualified Data.ByteString as B
 import Ianus.Security (AdminError)
 import Ianus.Storage
+#ifndef dbPostgres
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import Simplex.Messaging.Agent.Store.SQLite.DB (TrackQueries (TQOff))
+#endif
 import System.Directory (removeDirectoryRecursive, removeFile)
 import System.Posix.Files (createLink, createSymbolicLink, setFileMode)
 import System.Posix.Temp (mkdtemp)
@@ -31,7 +34,6 @@ import System.Posix.Temp (mkdtemp)
 storeTests :: IO ()
 storeTests = bracket (mkdtemp "/tmp/ianus-store-XXXXXX") removeDirectoryRecursive $ \dir -> do
     requireEncryptionBackend
-    importedTransfers
     let prefix = databasePrefix dir
         chat = prefix <> "_chat.db"
         agent = prefix <> "_agent.db"
@@ -44,6 +46,24 @@ storeTests = bracket (mkdtemp "/tmp/ianus-store-XXXXXX") removeDirectoryRecursiv
             case result of
                 Left _ -> pure ()
                 Right _ -> fail "Unsafe database state was admitted."
+    let pg = prefix <> "-pg"
+        deniedPG path = do
+            result <- try (inspectPostgresDirectory path) :: IO (Either AdminError Bool)
+            case result of
+                Left _ -> pure ()
+                Right _ -> fail "Unsafe PostgreSQL state was admitted."
+    initial <- inspectPostgresDirectory pg
+    unless (not initial) $ fail "Expected a new PostgreSQL directory."
+    writePrivate (pg <> ".postgres") (B.replicate 32 97)
+    deniedPG pg
+    markEstablished pg
+    bound <- inspectPostgresDirectory pg
+    unless bound $ fail "Missing PostgreSQL binding."
+    writePrivate (pg <> "_chat.db-wal") B.empty
+    deniedPG pg
+    writePrivate (prefix <> ".postgres") (B.replicate 32 97)
+    refused
+    removeFile (prefix <> ".postgres")
     state FreshStores
     issued <- addressWasPublished prefix
     unless (not issued) $ fail "Fresh state carried an issued-address marker."
@@ -93,6 +113,7 @@ storeTests = bracket (mkdtemp "/tmp/ianus-store-XXXXXX") removeDirectoryRecursiv
     refused
     writePrivate agent (B.singleton 1)
     state ExistingStores
+    importedTransfers prefix
     setFileMode chat 0o640
     refused
     setFileMode chat 0o600
@@ -133,13 +154,22 @@ storeTests = bracket (mkdtemp "/tmp/ianus-store-XXXXXX") removeDirectoryRecursiv
         Right _ -> fail "An orphaned group link history was treated as a fresh identity."
     markEstablished prefix
     state EstablishedStores
+    deniedPG prefix
     removeFile chat
     removeFile agent
     refused
 
+importedTransfers :: FilePath -> IO ()
+#if defined(dbPostgres)
+-- Unmarked external store imports are only supported by SQLite.
+importedTransfers prefix = do
+    result <- try (inspectPostgresDirectory prefix) :: IO (Either AdminError Bool)
+    case result of
+        Left _ -> pure ()
+        Right _ -> fail "PostgreSQL accepted an unmarked SQLite import."
+#else
 -- Isolate the preflight predicates from on-disk identities and credentials.
-importedTransfers :: IO ()
-importedTransfers = memory $ \chat -> memory $ \agent -> do
+importedTransfers _ = memory $ \chat -> memory $ \agent -> do
     DB.execute_ chat "CREATE TABLE files (file_id INTEGER PRIMARY KEY, cancelled INTEGER)"
     DB.execute_ chat "CREATE TABLE rcv_files (file_id INTEGER, file_status TEXT NOT NULL, to_receive INTEGER)"
     DB.execute_ chat "CREATE TABLE snd_files (file_id INTEGER, file_status TEXT NOT NULL)"
@@ -173,3 +203,4 @@ importedTransfers = memory $ \chat -> memory $ \agent -> do
     deny
   where
     memory = bracket (DB.open ":memory:" TQOff) DB.close
+#endif

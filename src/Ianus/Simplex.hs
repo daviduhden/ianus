@@ -66,12 +66,11 @@ import Control.Exception (bracket, finally)
 import Control.Monad (unless, void, when)
 import Control.Monad.Except (runExceptT)
 import Control.Monad.Reader (runReaderT)
-import qualified Data.ByteArray as BA
 import qualified Data.ByteString as B
 import Data.Int (Int64)
-import Database.SQLite.Simple (Only (..), Query)
 import Ianus.Config
 import Ianus.Contact
+import Ianus.Database (Only (..), Query)
 import Ianus.Group (acceptGroup, groupInvitationLink, groupInvitationLinkFor, groupStatus, joinInvitedGroups, leaveGroup, listInvitationGroups, managedGroup, pendingGroups, reconcileGroup, recordRestoredLinks, rejectGroup, revokeGroupLink, validGroupURI, withGroupLinksOn)
 import Ianus.GroupQueues (QueuePolicy (..), knownGroupQueues)
 import Ianus.LinkRegistry (LinkRegistry, hasRegisteredLinks, linkCredential, withLinkRegistryKey)
@@ -81,26 +80,26 @@ import Ianus.Public.Bot (runBot)
 import Ianus.RateLimit (admit, newLimiter)
 import Ianus.Security (reject)
 import Ianus.Simplex.Command (sendChatCmd)
-import Ianus.Storage (StoreState (..), addressWasPublished, databasePrefix, inspectStores, markAddressPublished, markEstablished, recordRevocation, requireEncryptionBackend, requireQuiescentTransfers)
+import Ianus.Storage (StoreState (..), addressWasPublished, databasePrefix, markAddressPublished, markEstablished, recordRevocation, requireQuiescentTransfers)
+import Ianus.StoreOptions (withStoreOptions)
 import Options.Applicative (defaultPrefs, execParserPure, getParseResult, info)
 import Simplex.Chat (defaultChatConfig, newChatController)
 import Simplex.Chat.Controller (ChatCommand (APISetChatItemTTL, ShowActiveUser), ChatConfig (chatHooks, confirmMigrations), ChatController (currentUser, smpAgent), ChatDatabase (ChatDatabase), ChatHooks (acceptMember, dropRejectedGroupRequests), ChatResponse (CRActiveUser, CRCmdOk))
 import Simplex.Chat.Library.Commands (startChatController, stopChatController)
 import Simplex.Chat.Options (ChatOpts (coreOptions), CoreChatOpts (dbOptions, headless), chatOptsP)
-import Simplex.Chat.Options.SQLite (ChatDbOpts (..), agentSuffix, chatDBFunctions, chatSuffix, toDBOpts)
+import Simplex.Chat.Options.DB (ChatDbOpts, agentSuffix, chatDBFunctions, chatSuffix, toDBOpts)
 import Simplex.Chat.Store (AddressSettings (AddressSettings), GroupLinkInfo (GroupLinkInfo, groupId, memberRole), StoreError (SEUserContactLinkNotFound), UserContactLink (UserContactLink, addressSettings), createChatStore, withTransaction)
 import Simplex.Chat.Store.Direct (setDirectChatTTL)
 import Simplex.Chat.Store.Groups (setGroupChatTTL)
 import Simplex.Chat.Store.Messages (getChatItemTTL)
 import Simplex.Chat.Store.Profiles (UserMsgReceiptSettings (UserMsgReceiptSettings), getUser, getUserAddress, getUsers, updateUserAutoAcceptGroupInvitations, updateUserAutoAcceptMemberContacts, updateUserContactReceipts, updateUserGroupReceipts)
-import Simplex.Chat.Types (BoolDef (BoolDef), GroupInfo (GroupInfo, groupId), GroupRejectionReason (GRRUnknown), User (User, activeUser, clientService, userChatRelay, userId))
+import Simplex.Chat.Types (BoolDef (BoolDef), GroupInfo (GroupInfo, groupId), GroupRejectionReason (GRRUnknown), Profile, User (User, activeUser, clientService, userChatRelay, userId))
 import Simplex.Chat.Types.Shared (GroupAcceptance (GAAccepted), GroupMemberRole (GRMember, GRObserver))
 import Simplex.Messaging.Agent (disposeAgentClient)
 import Simplex.Messaging.Agent.Env.SQLite (createAgentStore)
 import Simplex.Messaging.Agent.Store.Common (DBStore (dbClosed))
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import Simplex.Messaging.Agent.Store.Interface (closeDBStore)
-import Simplex.Messaging.Agent.Store.SQLite.DB (TrackQueries (TQOff))
 import Simplex.Messaging.Agent.Store.Shared (MigrationConfig (MigrationConfig), MigrationConfirmation (MCYesUp))
 import System.FilePath (takeDirectory, takeFileName)
 
@@ -159,18 +158,19 @@ withClient cfg prefix key use = withController Nothing ServeGateway cfg prefix k
 
 withController :: Maybe LinkRegistry -> GatewayOperation -> Config -> FilePath -> B.ByteString -> (StoreState -> User -> ChatController -> WorkerSignals -> IO () -> IO a) -> IO a
 withController registry operation cfg prefix key use = do
-    unless (cfgEncrypted cfg == not (B.null key)) $ fail "Database credential and encryption setting disagree."
-    when (cfgEncrypted cfg) requireEncryptionBackend
-    storeState <- inspectStores prefix
-    when (storeState == FreshStores) $ do
-        remembered <- maybe (pure False) hasRegisteredLinks registry
-        when remembered $ reject "Link history exists for a missing identity. Restore the matching offline backup."
     profile <- desiredProfile cfg
+    let checkFresh = do
+            remembered <- maybe (pure False) hasRegisteredLinks registry
+            when remembered $ reject "Link history exists for a missing identity. Restore the matching offline backup."
     defaults <-
         maybe (fail "Cannot initialize upstream options.") pure $
             getParseResult (execParserPure defaultPrefs (info (chatOptsP (takeDirectory prefix) (takeFileName prefix)) mempty) [])
+    withStoreOptions prefix (cfgEncrypted cfg) key (dbOptions $ coreOptions defaults) checkFresh $ \state db ->
+        startController registry operation cfg prefix profile defaults state db use
+
+startController :: Maybe LinkRegistry -> GatewayOperation -> Config -> FilePath -> Profile -> ChatOpts -> StoreState -> ChatDbOpts -> (StoreState -> User -> ChatController -> WorkerSignals -> IO () -> IO a) -> IO a
+startController registry operation cfg prefix profile defaults storeState db use = do
     let core = coreOptions defaults
-        db = (dbOptions core){dbFilePrefix = prefix, dbKey = BA.convert key, trackQueries = TQOff}
         -- Pass the credential only to database opening, never via argv, logging
         -- or the options retained by the controller.
         opts = networkOptions cfg (defaults{coreOptions = core{headless = True}})
@@ -269,7 +269,7 @@ groupHooks cfg store liveController hooks = do
                                     DB.query
                                         db
                                         "SELECT COUNT(*) FROM (SELECT 1 FROM group_members m JOIN users u ON u.user_id=m.user_id \
-                                        \ WHERE u.active_user=1 AND m.member_category<>'user' LIMIT ?)"
+                                        \ WHERE u.active_user=1 AND m.member_category<>'user' LIMIT ?) members"
                                         (Only $ cfgMaxContacts cfg) ::
                                         IO [Only Int]
                                 pure $ case count of

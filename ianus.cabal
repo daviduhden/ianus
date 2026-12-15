@@ -25,16 +25,24 @@ extra-source-files:
   config/ianus.toml
   config/profile.png
   README.md CODE_OF_CONDUCT.md INSTALL.md SECURITY.md CONTRIBUTING.md AGENTS.md SKILLS.md CHANGELOG.md
-  cabal.project docs/*.md man/ianus.1 patches/*.patch
+  cabal.project cabal.project.postgres docs/*.md man/ianus.1 patches/*.patch
   scripts/*.sh scripts/*.py
   contrib/systemd/ianus.service contrib/systemd/tor-only.conf contrib/sysusers.d/ianus.conf
   contrib/apparmor/usr.local.bin.ianus contrib/nftables/ianus-tor.nft
   contrib/openbsd/ianus.ksh
   contrib/README.md contrib/config/dual-via-tor.toml
 
+flag client_postgres
+  description: Store the SimpleX Chat and agent identity in PostgreSQL.
+  default: False
+  manual: True
+
 common settings
   default-language: Haskell2010
   ghc-options: -Wall
+  if flag(client_postgres)
+    cpp-options: -DdbPostgres
+    build-depends: postgresql-simple ==0.7.*
 
 library
   import: settings
@@ -45,6 +53,7 @@ library
     Ianus.Contact
     Ianus.Control
     Ianus.CredentialFile
+    Ianus.Database
     Ianus.Daemon
     Ianus.Group
     Ianus.GroupQueues
@@ -62,7 +71,7 @@ library
     Ianus.Security
     Ianus.Simplex
     Ianus.Storage
-  other-modules: Paths_ianus, Ianus.Simplex.Command
+  other-modules: Paths_ianus, Ianus.Simplex.Command, Ianus.StoreOptions
   autogen-modules: Paths_ianus
   build-depends:
     base >=4.18 && <4.19, aeson ==2.2.*, async, bytestring, containers, directory,

@@ -18,7 +18,7 @@
 module ConfigSpec (run) where
 
 import Control.Exception (IOException, bracket, bracket_, try)
-import Control.Monad (forM_, unless)
+import Control.Monad (forM_, unless, when)
 import qualified Data.ByteString as B
 import qualified Data.List.NonEmpty as NE
 import Data.Maybe (isJust, isNothing)
@@ -27,8 +27,10 @@ import qualified Data.Text.Encoding as TEncoding
 import qualified Data.Text.IO as T
 import Ianus.Config
 import Ianus.CredentialFile (matchesServiceReadACL)
+import Ianus.Database (backendTemplate, postgres)
 import Ianus.GroupQueues (QueuePolicy (..), classifyQueues)
 import Ianus.Network
+import Ianus.Security (AdminError, credential)
 import qualified Network.Socket as Socket
 import Simplex.Chat (defaultChatConfig)
 import qualified Simplex.Chat.Controller as C
@@ -67,7 +69,7 @@ run = do
     check "plain group mode without ACL" $ not $ matchesServiceReadACL 1000 B.empty
     check "extra ACL entry" $ not $ matchesServiceReadACL 1000 (acl 0 0 <> B.replicate 8 0)
 
-    template <- T.readFile "config/ianus.toml"
+    template <- backendTemplate <$> T.readFile "config/ianus.toml"
     check "template rejects placeholder fingerprints" (invalid template)
     let valid = T.replace "FINGERPRINT" (T.replicate 43 "A" <> "=") template
         parse = either (fail . ("test configuration: " ++)) pure . parseConfig
@@ -256,7 +258,13 @@ run = do
     let secureLinks = T.replace "encrypt_links = false" "encrypt_links = true" valid
     check "link encryption opt-in" . cfgEncryptLinks =<< parse secureLinks
     check "legacy link storage" . not . cfgEncryptLinks =<< parse (T.replace "encrypt_links = false" "" valid)
-    check "link encryption requires encrypted identity" $ invalid $ T.replace "encrypted = true" "encrypted = false" secureLinks
+    if postgres
+        then do
+            check "PostgreSQL requires explicit backend" $ invalid $ T.replace "backend = \"postgresql\"" "" valid
+            check "PostgreSQL refuses an identity key" $ invalid $ T.replace "encrypted = false" "encrypted = true" valid
+        else do
+            check "SQLite refuses PostgreSQL configuration" $ invalid $ T.replace "[storage]" "[storage]\nbackend = \"postgresql\"" valid
+            check "link encryption requires encrypted identity" $ invalid $ T.replace "encrypted = true" "encrypted = false" secureLinks
     check "invalid link encryption setting" $ invalid $ T.replace "encrypt_links = false" "encrypt_links = 1" valid
     let registrySetting = "link_registry_max_bytes = 1000000000"
         registrySettingWith value = T.replace registrySetting ("link_registry_max_bytes = " <> value) valid
@@ -300,7 +308,17 @@ run = do
         previous <- lookupEnv "CREDENTIALS_DIRECTORY"
         let restore = maybe (unsetEnv "CREDENTIALS_DIRECTORY") (setEnv "CREDENTIALS_DIRECTORY") previous
         bracket_ (setEnv "CREDENTIALS_DIRECTORY" credentialsDir) restore $ do
-            loadConfig path >>= check "read credential from protected directory" . either (const False) (const True)
+            when postgres $ do
+                let dsnFile = credentialsDir </> "postgres-dsn"
+                    sample = "host=/tmp/ianus-pg-fixture dbname=ianus_test"
+                B.writeFile dsnFile (sample <> "\n")
+                setFileMode dsnFile 0o600
+                check "private PostgreSQL credential" . (== sample) =<< credential False
+                forM_ [" ", "host=a\nhost=b", "host=a\NUL", B.replicate 4097 97] $ \bad -> do
+                    B.writeFile dsnFile bad
+                    result <- try (credential False) :: IO (Either AdminError B.ByteString)
+                    check "reject invalid PostgreSQL credential" $ either (const True) (const False) result
+            loadConfig path >>= check "relay password requires encrypted identity" . (== not postgres) . either (const False) (const True)
             T.writeFile path (T.replace "credential:server-local" ("credential:server-local\", \"" <> T.replace "smp.example.org" "alias.invalid" uri) reference)
             loadConfig path >>= check "aliases cannot drop the server creation password" . either (const True) (const False)
             T.writeFile path (T.replace "encrypted = true" "encrypted = false" reference)
@@ -311,6 +329,8 @@ run = do
             T.writeFile path (T.replace "credential:server-local" "credential:db-key" reference)
             loadConfig path >>= check "database credential cannot be a relay reference" . either (const True) (const False)
             T.writeFile path reference
+            T.writeFile cred uri
+            loadConfig path >>= check "read credential from protected directory" . either (const False) (const True)
             createSymbolicLink credentialsDir (shared </> "source")
             setEnv "CREDENTIALS_DIRECTORY" (shared </> "source")
             loadConfig path >>= check "reject replaceable ancestor of private credential" . either (const True) (const False)
@@ -372,7 +392,7 @@ run = do
         , ("public_per_member_per_minute = 2", "public_per_member_per_minute = 10001")
         , ("max_concurrent_operations = 1", "max_concurrent_operations = 2")
         , ("log_messages = false", "log_messages = true")
-        , ("encrypted = true", "encrypted = 1")
+        , (if postgres then "encrypted = false" else "encrypted = true", "encrypted = 1")
         , ("retention_seconds = 3600", "retention_seconds = 0")
         , ("retention_seconds = 3600", "retention_seconds = 3601")
         , ("chat_relays = []", "chat_relays = [\"https://relay.invalid\"]")

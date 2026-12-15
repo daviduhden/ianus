@@ -17,6 +17,23 @@ If not, see <https://www.gnu.org/licenses/>.
 
 # Verification record and next gates
 
+Qualify the default SQLite build and the optional [PostgreSQL
+build](postgresql.md) separately. Use the private relay fixture for both.
+Record the backend flags, data store versions and exact source lock.
+
+## Source archive qualification
+
+After authorization, run `python3 -B scripts/test-source-archive.py` with
+GNU tar and gzip. It builds a synthetic snapshot offline. Check exclusions,
+PAX headers, unsafe members and SOCKS failure. The gateway integration
+fixture disables GitHub requests. For end-to-end file tests use a disposable
+build with the download replaced by the synthetic fixture and private
+relays only. Verify direct and group destinations, denied group files,
+membership changes during preparation, global and per-chat cooldowns,
+an interrupted upload and cleanup after restart on both store backends.
+Confirm a failed send cannot trigger another submission and incoming
+attachments are ignored.
+
 ## Manual qualification by target
 
 Both Actions workflows start only by manual dispatch. The hosted build

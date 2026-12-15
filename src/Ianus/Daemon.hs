@@ -20,11 +20,12 @@ import Control.Concurrent.Async (race_)
 import Control.Concurrent.MVar
 import Control.Concurrent.STM (atomically, writeTVar)
 import Control.Exception (Exception, Handler (..), IOException, bracket, catches, throwIO)
-import Control.Monad (void)
+import Control.Monad (void, when)
 import qualified Data.Text as T
-import Ianus.Config (Config, cfgEncrypted, cfgGroupEnabled, cfgPublicPerConversation, cfgRequestsPerMinute, cfgStorageDirectory)
+import Ianus.Config (Config, cfgEncrypted, cfgGroupEnabled, cfgPublicPerConversation, cfgRequestsPerMinute, cfgStorageDirectory, linkRegistryPath)
 import Ianus.Contact (gatewayHealth, gatewayRegistry, gatewaySession, gatewayStatus)
 import Ianus.Control
+import Ianus.Database (postgres)
 import Ianus.LinkRegistry (registryStatus)
 import Ianus.Logging
 import qualified Ianus.Profile as P
@@ -45,6 +46,12 @@ withInstance operation config action = do
     let dir = cfgStorageDirectory config
     withDirectoryLock dir $ do
         revoked <- addressRevoked dir
+        when postgres $ do
+            bound <- inspectPostgresDirectory (databasePrefix dir)
+            registry <- wasEstablished (linkRegistryPath config)
+            when (bound && not registry) $ reject "Missing PostgreSQL link archive marker. Restore the complete backup."
+            when (operation == ServeGateway && not bound) $
+                reject "PostgreSQL requires an initialized identity. Run init only for a new deployment."
         key <- credential $ cfgEncrypted config
         withGatewayOperation operation config (databasePrefix dir) key (not revoked) action
 

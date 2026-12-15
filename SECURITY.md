@@ -73,6 +73,13 @@ arrival time, profile reuse and other behavior.
 
 ## State, messages and abuse
 
+The [PostgreSQL build](docs/postgresql.md) trusts the database server,
+its administrators and its backups with both identity schemas. SQLCipher
+does not protect these schemas. Keep the connection credential private.
+Database traffic uses libpq independently of the SimpleX proxy. Prefer a
+local Unix socket. Never enable SQL or parameter logging for these stores.
+Keep the local binding, registry and markers with the schema backup.
+
 The link registry defaults to plaintext SQLite even with encrypted identity
 stores. Anyone able to read that file can recover active bearer links.
 For new installations, `storage.encrypt_links = true` selects SQLCipher

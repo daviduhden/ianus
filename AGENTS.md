@@ -25,7 +25,7 @@ Do not commit, push, publish or send project source outside this checkout.
 
 Resolve both SimpleX Chat and SimpleXMQ master branches independently on
 each source preparation. Review the exact pair in vendor/current/sources.lock
-and use that snapshot throughout the build. Keep both workflows manual. Treat the two database files as one identity.
+and use that snapshot throughout the build. Keep both workflows manual. Treat both stores as one identity. For PostgreSQL preserve both schemas, the private local binding and the link archive together.
 Do not substitute the terminal executable, WebSocket server or a parser for
 the typed controller. Keep upstream diagnostics and stored contact text out
 of logs. Keep destructive operations explicit and serialized. Test examples

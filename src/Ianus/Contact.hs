@@ -102,9 +102,9 @@ import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Text.Encoding (decodeUtf8', encodeUtf8)
 import Data.Time.Clock (UTCTime, getCurrentTime)
-import Database.SQLite.Simple (Only (..), Query)
 import GHC.Clock (getMonotonicTimeNSec)
 import Ianus.Config
+import Ianus.Database (Only (..), Query, invitationIdentity)
 import Ianus.LinkRegistry (LinkKind (ContactLink, GeneratedLink), LinkRegistry, recordLink, recordNewLink, requireRegistryWritable)
 import Ianus.Public.Catalog (Permission (ContactsRead, GroupsRead))
 import Ianus.Public.Command
@@ -667,7 +667,7 @@ membershipIdentity (Gateway _ ChatController{chatStore} _ uid _ _ _) gid =
 
 pendingIdentity :: Gateway -> Int64 -> IO Text
 pendingIdentity (Gateway _ ChatController{chatStore} _ uid _ _ _) rid =
-    withTransaction chatStore (\db -> DB.query db ("SELECT hex(r.agent_invitation_id)" <> pendingFrom <> " AND r.contact_request_id=?") (uid, rid))
+    withTransaction chatStore (\db -> DB.query db ("SELECT " <> invitationIdentity <> pendingFrom <> " AND r.contact_request_id=?") (uid, rid))
         >>= \case
             [Only identity] | not (T.null identity) -> pure identity
             _ -> Security.reject "Pending request not found."

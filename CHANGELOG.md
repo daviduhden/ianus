@@ -19,6 +19,10 @@ If not, see <https://www.gnu.org/licenses/>.
 
 ## 0.1.0.0 (unreleased)
 
+Added an optional PostgreSQL build for both SimpleX identity stores.
+SQLite remains the default. The link archive stays local in both builds.
+The version command identifies the compiled backend.
+
 Source preparation now resolves the current master commits of SimpleX
 Chat and SimpleXMQ independently. It records both revisions, the native
 MQ gitlinks, fixed archive digests and patch hashes in

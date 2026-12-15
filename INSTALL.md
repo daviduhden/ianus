@@ -20,6 +20,11 @@ If not, see <https://www.gnu.org/licenses/>.
 These instructions describe a future, explicitly authorized build and
 deployment. The initial local delivery does not install any service.
 
+The steps below target SQLite and SQLCipher. For the PostgreSQL build,
+use the same source preparation and follow [the separate installation,
+credentials and recovery steps](docs/postgresql.md). Choose the backend
+before initialization. Rebuilding does not migrate an identity.
+
 ## Build prerequisites
 
 Use GHC 9.6.3 and cabal-install 3.10.3.0 as the initial toolchain on Linux

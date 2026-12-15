@@ -28,6 +28,7 @@ module Ianus.Storage (
     fileStatus,
     privateRegularFile,
     inspectStores,
+    inspectPostgresDirectory,
     markEstablished,
     wasEstablished,
     addressWasPublished,
@@ -45,8 +46,8 @@ import qualified Data.Text as T
 import qualified Database.SQLite.Simple as SQL
 import Foreign.C.Error (throwErrnoIfMinus1Retry_)
 import Foreign.C.Types (CInt (..))
+import Ianus.Database (Only)
 import Ianus.Security (ensurePrivateDirectory, reject)
-import Simplex.Chat.Options.SQLite (agentSuffix, chatSuffix)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import System.FilePath (takeDirectory, (</>))
 import System.IO (SeekMode (AbsoluteSeek))
@@ -70,14 +71,14 @@ requireQuiescentTransfers chat agent = do
             \ OR (COALESCE(f.cancelled,0)<>1 AND r.file_status NOT IN ('new','complete','cancelled')) \
             \ UNION ALL SELECT 1 FROM snd_files s JOIN files f ON f.file_id=s.file_id \
             \ WHERE COALESCE(f.cancelled,0)<>1 AND s.file_status NOT IN ('complete','cancelled') LIMIT 1" ::
-            IO [SQL.Only Int]
+            IO [Only Int]
     agentWork <-
         DB.query_
             agent
             "SELECT 1 FROM rcv_files WHERE deleted<>1 AND status NOT IN ('complete','error') \
             \ UNION ALL SELECT 1 FROM snd_files WHERE deleted<>1 AND status NOT IN ('complete','error') \
             \ UNION ALL SELECT 1 FROM deleted_snd_chunk_replicas LIMIT 1" ::
-            IO [SQL.Only Int]
+            IO [Only Int]
     unless (null chatWork && null agentWork) $
         reject "Imported stores contain unfinished file transfers. Resolve them in the original client before migration."
 
@@ -211,11 +212,36 @@ data StoreState = FreshStores | ExistingStores | EstablishedStores
 
 inspectStores :: FilePath -> IO StoreState
 inspectStores prefix = do
+    binding <- fileStatus (prefix <> ".postgres")
+    unless (null binding) $ reject "PostgreSQL identity found. Check the installed Ianus backend."
+    inspectLocalPair prefix
+
+-- Never switch an existing identity to another backend in place.
+inspectPostgresDirectory :: FilePath -> IO Bool
+inspectPostgresDirectory prefix = do
+    bound <- regularMarker (prefix <> ".postgres")
+    if bound
+        then do
+            established <- wasEstablished prefix
+            unless established $ reject "Incomplete PostgreSQL initialization. Inspect both schemas and local state."
+            void $ addressWasPublished prefix
+            void $ groupHistory prefix
+            let paths = map (prefix <>) ["_chat.db", "_agent.db"]
+            local <- catMaybes <$> mapM fileStatus [path <> suffix | path <- paths, suffix <- ["", "-journal", "-wal", "-shm", ".bak"]]
+            unless (null local) $ reject "Unexpected SQLite files alongside PostgreSQL state."
+            pure True
+        else do
+            state <- inspectLocalPair prefix
+            unless (state == FreshStores) $ reject "Cannot use a SQLite identity with PostgreSQL."
+            pure False
+
+inspectLocalPair :: FilePath -> IO StoreState
+inspectLocalPair prefix = do
     established <- wasEstablished prefix
     published <- addressWasPublished prefix
     groups <- groupHistory prefix
     let dir = takeDirectory prefix
-        paths = map (prefix <>) [chatSuffix, agentSuffix]
+        paths = map (prefix <>) ["_chat.db", "_agent.db"]
         sidecars = [path <> suffix | path <- paths, suffix <- ["-journal", "-wal", "-shm", ".bak"]]
     revoked <- if prefix == databasePrefix dir then addressRevoked dir else pure False
     stores <- catMaybes <$> mapM fileStatus paths

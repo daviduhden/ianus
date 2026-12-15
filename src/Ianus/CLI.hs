@@ -31,6 +31,7 @@ import Data.Version (showVersion)
 import Ianus.Config (Config, cfgEncryptLinks, cfgEncrypted, cfgStorageDirectory, loadConfig)
 import qualified Ianus.Control as Control
 import Ianus.Daemon
+import Ianus.Database (backendTemplate, identityBackend)
 import Ianus.LinkRegistry (linkCredential)
 import Ianus.Logging (diagnosticFor)
 import Ianus.Profile (desiredProfile)
@@ -85,7 +86,7 @@ options json config runtime args = do
         ["help"] -> putStr help
         ["help", "chat"] -> mapM_ T.putStrLn [helpText English False [minBound .. maxBound] topic | topic <- ["", "admin"]]
         ["--help"] -> putStr help
-        ["version"] -> putStrLn $ "ianus " ++ showVersion version
+        ["version"] -> putStrLn $ "ianus " ++ showVersion version ++ " (" ++ T.unpack identityBackend ++ ")"
         "config" : "check" : flags | null flags || flags == ["--deployment"] -> withConfig $ \conf -> do
             checkStateLocation runtime (cfgStorageDirectory conf)
             void $ desiredProfile conf
@@ -96,9 +97,9 @@ options json config runtime args = do
                     checkPrivateDirectory (cfgStorageDirectory conf)
                     key <- credential (cfgEncrypted conf)
                     void $ linkCredential (cfgEncryptLinks conf) key
-                    when (cfgEncrypted conf) requireEncryptionBackend
+                    when (cfgEncrypted conf || cfgEncryptLinks conf) requireEncryptionBackend
                     putStrLn "Configuration, directories and credential prerequisites valid."
-        ["config", "generate"] -> B.putStr $(embedFile "config/ianus.toml")
+        ["config", "generate"] -> B.putStr $ TE.encodeUtf8 $ backendTemplate $ TE.decodeUtf8 $(embedFile "config/ianus.toml")
         ["init"] -> withConfig $ \conf -> initialize conf runtime
         ["run"] -> withConfig $ \conf -> runDaemonWithConfig conf runtime (readConfig config)
         ["health"] -> call Control.Health

@@ -24,6 +24,9 @@
 *.sqlite*
 *.credential
 /db-key
+postgres-dsn
+ianus.postgres
+/cabal.project.postgres.local
 /result
 /vendor/
 /artifacts/

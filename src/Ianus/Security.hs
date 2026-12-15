@@ -34,6 +34,7 @@ import Data.Char (GeneralCategory (..), generalCategory, isAsciiLower, isAsciiUp
 import Data.List (isPrefixOf)
 import qualified Data.Text as T
 import Ianus.CredentialFile (credentialAccessOK)
+import Ianus.Database (postgres)
 import Numeric (showHex)
 import System.Directory (canonicalizePath, getCurrentDirectory)
 import System.Environment (lookupEnv)
@@ -183,6 +184,12 @@ checkControlSocket dir = do
         reject "Unsafe control socket."
 
 credential :: Bool -> IO B.ByteString
+credential False | postgres = do
+    raw <- readPrivateCredential "postgres-dsn" 4097
+    let dsn = maybe raw id (B.stripSuffix (B.singleton 10) raw)
+    when (B.null dsn || B.length dsn > 4096 || B.all (== 32) dsn || B.any (\c -> c < 32 || c > 126) dsn) $
+        reject "Expected a single ASCII libpq connection string in postgres-dsn."
+    pure dsn
 credential False = pure B.empty
 credential True = do
     raw <- readPrivateCredential "db-key" 257

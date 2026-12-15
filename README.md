@@ -28,6 +28,10 @@ or production verification. Each source preparation resolves the latest
 `vendor/current/sources.lock` with the build. A later preparation can
 select incompatible changes even when Ianus itself is unchanged.
 
+SQLite with SQLCipher is the default identity backend. An optional
+[PostgreSQL build](docs/postgresql.md) stores the chat and agent in two
+schemas. Both builds keep the link registry in a private local file.
+
 ## Operate
 
 See [INSTALL.md](INSTALL.md) for private relay configuration, credentials and

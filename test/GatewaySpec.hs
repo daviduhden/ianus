@@ -12,6 +12,7 @@
 -- You should have received a copy of the
 -- GNU Affero General Public License along with this program.
 -- If not, see <https://www.gnu.org/licenses/>.
+{-# LANGUAGE CPP #-}
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE GADTs #-}
@@ -24,7 +25,7 @@ module GatewaySpec (runGatewayTests) where
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (concurrently_)
 import Control.Exception (throwIO, try)
-import Control.Monad (unless, void, when)
+import Control.Monad (forM_, unless, void, when)
 import Control.Monad.Reader (runReaderT)
 import qualified Data.ByteString as B
 import Data.IORef (newIORef, readIORef, writeIORef)
@@ -33,11 +34,10 @@ import Data.List (find, sort)
 import Data.List.NonEmpty (NonEmpty ((:|)))
 import Data.Text (Text)
 import Data.Text.Encoding (encodeUtf8)
-import Database.SQLite.Simple (Only (..))
-import qualified Database.SQLite.Simple as SQL
 import Ianus.Config
 import Ianus.Contact (gatewaySession)
 import Ianus.Control (authorizedRequest)
+import Ianus.Database (Only (..), postgres)
 import Ianus.GroupQueues (QueuePolicy (..), knownGroupQueues)
 import Ianus.Protocol (Command (OperatorAdd, OperatorRemove))
 import Ianus.Public.Bot (operatorCommand)
@@ -60,15 +60,24 @@ import qualified Simplex.Messaging.Agent.Store.DB as DB
 import Simplex.Messaging.Crypto (KeyHash (..))
 import Simplex.Messaging.Encoding.String (strDecode, strEncode)
 import Simplex.Messaging.Protocol (ProtoServerWithAuth (..), ProtocolServer (keyHash))
-import System.Directory (copyFile, doesPathExist, removeFile)
+import System.Directory (doesPathExist)
 import System.FilePath ((</>))
+#if defined(dbPostgres)
+import qualified Data.ByteString.Char8 as BC
+import Data.List (isPrefixOf, stripPrefix)
+import System.Environment (getEnvironment, lookupEnv)
+#else
+import qualified Database.SQLite.Simple as SQL
+import System.Directory (copyFile, removeFile)
 import System.IO (IOMode (ReadMode), withBinaryFile)
+#endif
 import System.Timeout (timeout)
 
 -- The test driver requires numeric loopback relays and creates a fresh private
 -- directory. Never point these clients at the deployment's database prefix.
 runGatewayTests :: Config -> FilePath -> IO ()
 runGatewayTests example root = do
+    key <- fixtureCredential example
     let welcome = "Ianus fixture welcome."
         -- Keep the operator's relay and encryption settings. The scenarios
         -- own admission policy and must also work with a direct-only TOML.
@@ -95,8 +104,6 @@ runGatewayTests example root = do
                 , cfgPublicPerConversation = 3
                 , cfgLinkRegistryMaxBytes = 16777216
                 }
-        -- Public fixture string used solely in the disposable test stores.
-        key = if cfgEncrypted config then "disposable-local-test-credential" else B.empty
         prefix = databasePrefix root
         server :: Config -> (Gateway -> IO a) -> IO a
         server cfg use = do
@@ -293,6 +300,11 @@ runGatewayTests example root = do
     withGatewayOperation InitializeGateway (automatic{cfgStorageDirectory = root </> "init-registry"}) (root </> "init-only") key True $ \gw ->
         check "initialization preserved the unissued group link" . (== "link-missing") =<< groupStatus gw initGroup
     (original, enrolled) <- server config $ \gw -> do
+        when postgres $ do
+            concurrent <- try (withClient config prefix key (\_ _ -> pure ())) :: IO (Either AdminError ())
+            check "PostgreSQL session lock excludes another controller" $ case concurrent of
+                Left (AdminError why) -> why == "PostgreSQL identity already in use."
+                Right () -> False
         address <- requiredAddress gw
         let connect name peerPrefix chatTTL = peer name peerPrefix $ \user@User{userId = uid} cc -> do
                 request address user cc
@@ -425,7 +437,7 @@ runGatewayTests example root = do
     withClient shorter (root </> "peer-a") key $ \user cc -> do
         account <- withTransaction (chatStore cc) $ \db -> getChatItemTTL db user
         check "configured retention ceiling applied on restart" (account == 600)
-    when (cfgEncrypted config) $ checkEncryptedPair prefix
+    checkStoreLayout config prefix
     -- A pending request from an unrelated third account survives a full stop.
     server (config{cfgAutoAccept = False}) $ \gw -> do
         check "address survived restart" . (== original) =<< requiredAddress gw
@@ -581,16 +593,42 @@ runGatewayTests example root = do
         Right () -> False
     newFiles <- mapM (doesPathExist . (missingPrefix <>)) ["_chat.db", "_agent.db"]
     check "orphaned link history creates no replacement files" (not $ or newFiles)
-    -- Simulate accidental loss of both stores in this disposable fixture.
-    -- Reopening an established instance must fail before SQLite creates a pair.
-    let pair = map (prefix <>) ["_chat.db", "_agent.db"]
-    mapM_ removeFile pair
+    check "orphaned link history creates no binding" . not =<< doesPathExist (missingPrefix <> ".postgres")
+    verifyDamage <- damageFixture prefix
     reopened <- try (server config (const $ pure ())) :: IO (Either AdminError ())
     case reopened of
         Left _ -> pure ()
         Right () -> fail "The gateway silently replaced its established identity."
-    present <- mapM doesPathExist pair
-    check "failed reopen created no replacement stores" (not $ or present)
+    verifyDamage
+
+fixtureCredential :: Config -> IO B.ByteString
+#if defined(dbPostgres)
+fixtureCredential _ = do
+    env <- getEnvironment
+    unless (all (not . isPrefixOf "PG" . fst) env) $ fail "Clear inherited PG* variables before the disposable cluster test."
+    socket <- lookupEnv "IANUS_TEST_PG_SOCKET" >>= maybe (fail "Set IANUS_TEST_PG_SOCKET to a disposable cluster directory.") pure
+    case stripPrefix "/tmp/ianus-pg-" socket of
+        Just suffix | not (null suffix) && all (\c -> elem c ("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-" :: String)) suffix -> pure ()
+        _ -> fail "Expected a private /tmp/ianus-pg-* Unix socket directory."
+    pure $ BC.pack ("host=" <> socket <> " port=5432 dbname=ianus_test connect_timeout=5")
+#else
+fixtureCredential config = pure $ if cfgEncrypted config then "disposable-local-test-credential" else B.empty
+#endif
+
+damageFixture :: FilePath -> IO (IO ())
+#if defined(dbPostgres)
+damageFixture prefix = do
+    let binding = prefix <> ".postgres"
+    B.writeFile binding "invalid"
+    pure $ check "failed reopen preserved the damaged binding" . (== "invalid") =<< B.readFile binding
+#else
+damageFixture prefix = do
+    let pair = map (prefix <>) ["_chat.db", "_agent.db"]
+    mapM_ removeFile pair
+    pure $ do
+        present <- mapM doesPathExist pair
+        check "failed reopen created no replacement stores" (not $ or present)
+#endif
 
 checkInvitationRelay :: Config -> ConnectionRequestUri 'CMInvitation -> IO ()
 checkInvitationRelay config (CRInvitationUri info _) =
@@ -606,6 +644,15 @@ onlyContactId cc =
 expectOk :: Either e ChatResponse -> IO ()
 expectOk (Right CRCmdOk{}) = pure ()
 expectOk _ = fail "Could not set the fixture retention policy."
+
+checkStoreLayout :: Config -> FilePath -> IO ()
+#if defined(dbPostgres)
+checkStoreLayout _ prefix = do
+    check "PostgreSQL binding exists" =<< doesPathExist (prefix <> ".postgres")
+    pair <- mapM (doesPathExist . (prefix <>)) ["_chat.db", "_agent.db"]
+    check "PostgreSQL did not create local identity databases" (not $ or pair)
+#else
+checkStoreLayout config prefix = when (cfgEncrypted config) $ checkEncryptedPair prefix
 
 -- Copy the pair together while the gateway is closed. No live credential
 -- enters these literal queries. Only the schema read may fail with NOTADB.
@@ -649,6 +696,7 @@ checkEncryptedHeader path = withBinaryFile path ReadMode $ \h -> do
     header <- B.hGet h 16
     check "database uses an encrypted header" (B.length header == 16 && header /= "SQLite format 3\NUL")
 
+#endif
 -- The member ID is local to the inviter; link export takes the bot's group ID.
 changeRole :: ChatController -> Int64 -> Int64 -> GroupMemberRole -> IO ()
 changeRole cc gid member role =

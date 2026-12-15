@@ -195,7 +195,18 @@ in a managed group to request its current link in the same group.
 .Ev CREDENTIALS_DIRECTORY
 names a restricted directory containing the
 .Pa db-key
-credential when storage encryption is enabled.
+credential when SQLite identity encryption is enabled.
+PostgreSQL builds require a private
+.Pa postgres-dsn
+file containing one libpq connection string.
+Set
+.Va storage.backend
+to "postgresql" and
+.Va storage.encrypted
+to false in that build.
+Run
+.Cm init
+before first startup.
 With
 .Va storage.encrypt_links
 also provide an independent
@@ -206,13 +217,16 @@ containing 64 lowercase hexadecimal digits and an optional final newline.
 .It Pa /etc/ianus/ianus.toml
 Site configuration.
 .It Pa /var/lib/ianus
-Default encrypted chat and agent stores and address revocation state.
+Default SQLite chat and agent stores and address revocation state.
+.It Pa /var/lib/ianus/ianus.postgres
+Private PostgreSQL schema binding.
+Back up both schemas and the complete local state together.
 .It Pa /var/lib/ianus/links.sqlite3
 Private SQLite registry containing unique link URIs.
 The default is plaintext.
 Choose SQLCipher before first initialization with
 .Va storage.encrypt_links
-and keep identity encryption enabled.
+and keep identity encryption enabled for SQLite builds.
 Changing the setting does not convert an existing registry.
 The default maximum file size is 1,000,000,000 bytes, configurable with
 .Va storage.link_registry_max_bytes .

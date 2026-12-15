@@ -25,6 +25,14 @@ Inspect Simplex.Chat, Library.Commands, Library.Subscriber and Store.Profiles.
 Trace new and restored profiles separately. Check exception paths between opening
 each store, starting workers and entering the administration loop.
 
+Review both branches of Ianus.Database and Ianus.StoreOptions against
+Simplex.Chat.Options.DB and the agent store selected by client_postgres.
+Check the Cabal plan for matching flags in all three packages. Compare
+SQLite and PostgreSQL column types, byte encodings and query limits.
+Verify a missing schema or local binding stops startup before migration.
+Keep the link archive local and use only a disposable PostgreSQL cluster
+for integration. Follow [the PostgreSQL recovery guide](docs/postgresql.md).
+
 ## Transport review
 
 Trace getProtocolClient, getXFTPClient and getSMPProxyClient to their socket or
