@@ -49,6 +49,7 @@ data Session = Session
     , cursors :: TVar (M.Map Peer Cursor)
     , owned :: TVar (M.Map Int64 (Peer, Text, AgentConnId))
     , recentGroups :: TVar (M.Map (Peer, Text) Word64)
+    , sourceAttempts :: TVar (M.Map (Either Int64 Int64) Word64)
     , notices :: TVar (S.Set Permission)
     , audit :: TVar (M.Map (Permission, Bool) Int64)
     }
@@ -56,7 +57,7 @@ data Session = Session
 newSession :: IO Session
 newSession = do
     lock <- newMVar ()
-    atomically $ Session lock <$> newTVar Nothing <*> newTVar M.empty <*> newTVar M.empty <*> newTVar M.empty <*> newTVar M.empty <*> newTVar M.empty <*> newTVar M.empty <*> newTVar S.empty <*> newTVar M.empty
+    atomically $ Session lock <$> newTVar Nothing <*> newTVar M.empty <*> newTVar M.empty <*> newTVar M.empty <*> newTVar M.empty <*> newTVar M.empty <*> newTVar M.empty <*> newTVar M.empty <*> newTVar S.empty <*> newTVar M.empty
 
 serialized :: Session -> IO a -> IO a
 serialized s action = withMVar (serial s) $ const action
@@ -113,3 +114,18 @@ quietGroup s peer kind send = do
         send
         finished <- getMonotonicTimeNSec
         atomically $ modifyTVar' (recentGroups s) $ boundedInsert 1024 key finished
+
+-- Charge failures too. A group shares its budget across members, and a
+-- contact keeps its cooldown through connection changes. At most six
+-- conversations can enter this thirty-minute window.
+reserveSource :: Session -> Word64 -> Peer -> STM Bool
+reserveSource s now peer = do
+    previous <- readTVar (sourceAttempts s)
+    let minute = 60000000000
+        active = M.filter (\t -> now - t < 30 * minute) previous
+        key = case peer of
+            Direct cid _ -> Left cid
+            Member gid _ _ -> Right gid
+        allowed = M.notMember key active && all (\t -> now - t >= 5 * minute) active
+    writeTVar (sourceAttempts s) $! if allowed then M.insert key now active else active
+    pure allowed

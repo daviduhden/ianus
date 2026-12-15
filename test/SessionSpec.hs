@@ -40,6 +40,14 @@ sessionTests = do
         changed = Direct 7 (AgentConnId "disposable-new-connection")
         group = Member 7 3 (AgentConnId "disposable-owner")
     s <- newSession
+    let minute = 60000000000
+        attempt t who = atomically $ reserveSource s t who
+    check "First source request denied." =<< attempt 0 owner
+    check "Global source cooldown bypassed." . not =<< attempt (5 * minute - 1) group
+    check "Global source limit failed to reopen." =<< attempt (5 * minute) group
+    check "Changing group member bypassed the source limit." . not =<< attempt (10 * minute) (Member 7 4 (AgentConnId "another"))
+    check "Changing direct connection bypassed the source limit." . not =<< attempt (30 * minute - 1) changed
+    check "Private source cooldown failed to expire." =<< attempt (30 * minute) owner
     let arm = atomically $ modifyTVar' (tickets s) $ M.insert owner (Ticket 100 "test" (\validate -> validate >> pure (Acknowledgement "done")))
         takeCode peer stamp code = atomically $ consume s peer stamp code
     arm
