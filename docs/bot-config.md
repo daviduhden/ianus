@@ -81,9 +81,22 @@ budget does not raise the others. Leave room for confirmations in the private ch
 
 ## Start in a direct chat
 
-Send a new plain text message with one command. Start with `!help` or
-`!language es`. Use `!language en` to switch back. The default language
-applies again after restart. Send `!help invite` for an example. The bot
+Send one command per new plain text message. Try `/help` for a short
+guide, `/help commands` for the menu or `/info` for the project and
+license links. Select `/help language` to see the language choices.
+Send `/language es` for Spanish and `/language en` to switch back.
+The default language applies again after restart.
+
+Private commands accept either `/` or `!`. For example, `/help invite`
+and `!help invite` open the same invitation guide. Use the `!` form
+if the app handles a slash command locally. Multi-word actions in the
+menu use SimpleX command formatting. Type the displayed command without
+the formatting quotes. Replace placeholders such as REF with the value
+from your own list.
+
+Short replies such as Pong quote the original command. Help, invitations,
+addresses, QR codes and confirmations are standalone messages. Ianus
+never quotes free-form command arguments or confirmation codes. The bot
 ignores ordinary conversation, quotes, forwards, edits, attachments, live
 messages and group threads. Command names are case-sensitive. Leading or
 trailing whitespace, control characters and input above 4096 UTF-8 bytes

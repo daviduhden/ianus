@@ -58,8 +58,12 @@ files and refuses to overwrite an existing regular file.
     ianus group status 42
     (umask 077; set -C; ianus group link 42 --qr > group-invitation.pbm)
 
-Send `!help` to Ianus for contextual commands. Use `!language es` for
-Spanish replies, `!address` for the permanent address and `!invite list`
+In a private chat, send `/help` to get started, `/help commands` for
+the command list or `/info` to learn about Ianus. The `!` prefix still
+works. Replies default to US English. In a direct
+chat, use `!language es` for Spanish (Spain), `!language ru` for Russian,
+`!language zh` for Simplified Chinese or `!language en` for US English.
+Use `!address` for the permanent address and `!invite list`
 for your pending invitations. Run `ianus help chat` for the operator catalog.
 See [chat commands and permissions](docs/bot-config.md).
 

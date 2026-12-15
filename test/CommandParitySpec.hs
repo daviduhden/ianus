@@ -24,6 +24,7 @@ import qualified Data.Text.Encoding as TE
 import Ianus.Protocol
 import Ianus.Public.Catalog
 import qualified Ianus.Public.Language as L
+import qualified Simplex.Chat.Markdown as Markdown
 
 commandParityTests :: IO ()
 commandParityTests = do
@@ -116,6 +117,20 @@ commandParityTests = do
         check "Language selection failed." $ L.languageCommand ("!language " <> tag) == Just lang && L.languageName lang == label
         check "Language not advertised." $ label `T.isInfixOf` helpText lang False [] "language"
         check "Invitation command translated." $ "!invite" `T.isInfixOf` helpText lang False [] "invite"
+        let quick = directHelp lang [] ""
+            menu = directHelp lang [] "commands"
+            privateAdmin = directHelp lang [ContactsRead] "admin"
+            actions text = [cmd | Markdown.FormattedText (Just (Markdown.Command cmd)) _ <- maybe [] id (Markdown.parseMaybeMarkdownList text)]
+        check "Private help lacks a next step." $ all (flip T.isInfixOf quick) ["/invite", "/address", "**", "\n\n"]
+        check "SimpleX split a multi-word help action." $ all (\cmd -> elem cmd (actions quick)) ["help commands", "help language"]
+        check "SimpleX lost the language command argument." $ elem ("language " <> tag) (actions $ directHelp lang [] "language")
+        check "SimpleX split the private invitation list action." $ elem "invite list" (actions menu)
+        check "Private command menu has no descriptions." $ all (flip T.isInfixOf menu) ["/info - ", "/invite - ", "/privacy - "]
+        check "Private help leaked operator capabilities." $ not (T.isInfixOf "/admin" menu) && T.isInfixOf "/contacts show ID" privateAdmin && not (T.isInfixOf "/contacts remove" privateAdmin)
+        check "Missing direct information." $ maybe False (T.isInfixOf "**Ianus**") (directInformation lang "!about")
+        forM_ ["", "commands", "language", "invite", "info", "address", "admin", "notifications", "privacy"] $ \topic -> do
+            let text = directHelp lang [minBound .. maxBound] topic
+            check "Private help exceeds chat limit." $ not (T.null text) && B.length (TE.encodeUtf8 text) <= 4096
         check "Unknown controller value changed." $ L.statusText lang "unknown-value" == "unknown-value"
         forM_ [minBound .. maxBound] $ \phrase -> do
             let reply = L.render lang phrase

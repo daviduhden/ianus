@@ -19,6 +19,10 @@ If not, see <https://www.gnu.org/licenses/>.
 
 ## 0.1.0.0 (unreleased)
 
+Private chat now accepts slash commands alongside the existing exclamation
+mark syntax. The new guide, command menu and project information use
+SimpleX formatting. Short replies can quote the original command.
+
 Added an optional PostgreSQL build for both SimpleX identity stores.
 SQLite remains the default. The link archive stays local in both builds.
 The version command identifies the compiled backend.

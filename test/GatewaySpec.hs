@@ -41,7 +41,8 @@ import Ianus.Database (Only (..), postgres)
 import Ianus.GroupQueues (QueuePolicy (..), knownGroupQueues)
 import Ianus.Protocol (Command (OperatorAdd, OperatorRemove))
 import Ianus.Public.Bot (operatorCommand)
-import Ianus.Public.Language (Language (English))
+import Ianus.Public.Catalog (directHelp)
+import Ianus.Public.Language (Language (English, SimplifiedChinese))
 import Ianus.Public.Session (serialized)
 import Ianus.Security (AdminError (..))
 import Ianus.Simplex
@@ -400,6 +401,18 @@ runGatewayTests example root = do
             eventually "Pong quotes this peer's command" $ withTransaction (chatStore cc) $ \db -> do
                 hits <- DB.query db "SELECT 1 FROM chat_items reply JOIN chat_items request ON request.user_id=reply.user_id AND request.contact_id=reply.contact_id AND request.shared_msg_id=reply.quoted_shared_msg_id WHERE reply.user_id=? AND reply.contact_id=? AND reply.item_sent=0 AND reply.item_text='Pong' AND request.chat_item_id=? AND request.item_sent=1 LIMIT 1" (peerUid, target, pingId) :: IO [Only Int]
                 pure (hits == [Only 1])
+            void $ post Nothing "/help"
+            eventually "private getting started guide" (receivedReply $ directHelp English [] "")
+            forM_
+                [ ("!language es", "Español (España)")
+                , ("!language ru", "Русский")
+                , ("!language zh", "简体中文")
+                , ("/info", directHelp SimplifiedChinese [] "info")
+                , ("!language en", "English (US)")
+                ]
+                $ \(requestText, expectedReply) -> do
+                    void $ post Nothing requestText
+                    eventually "direct chat language selection" (receivedReply expectedReply)
             cid <-
                 listContacts gw >>= \rows -> case [n | (n, name) <- rows, name == "IanusPeerA"] of
                     [n] -> pure n

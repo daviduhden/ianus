@@ -27,7 +27,7 @@ permanent_address = true
 auto_accept = true
 allow_incognito = true
 # Sent only in direct-contact mode. Group bootstrap contacts receive no auto-reply.
-welcome_message = "Welcome. Send !help for available commands or !invite for a single-use invitation."
+welcome_message = "Welcome to Ianus!\n\n/invite - get a single-use invitation.\n/address - get my permanent address.\n/help - get started.\n\n_If your app handles slash commands locally, send !help._"
 
 [bot]
 # Reply language: en (US English), es (Spain), ru (Russian), zh (Simplified Chinese).

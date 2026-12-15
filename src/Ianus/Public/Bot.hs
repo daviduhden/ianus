@@ -167,10 +167,9 @@ handle cfg gw op quote origin stamp validate = do
             Direct cid _ -> replyToCommand gw cid quote (directCheck cid >> check) text
             Member{} -> pure ()
         answer = reply (pure ())
-        help permissions isGroupChat = helpText lang isGroupChat permissions (fromMaybe "" $ T.stripPrefix "!help " body)
-        general permissions isGroupChat = case information lang body of
+        general permissions = case directInformation lang body of
             Just info -> answer info
-            Nothing -> answer (help permissions isGroupChat)
+            Nothing -> answer $ directHelp lang permissions (fromMaybe "" $ T.stripPrefix "!help " body)
         confirm code = serialized s $ do
             now <- getMonotonicTimeNSec
             action <- atomically $ consume s peer now code
@@ -220,7 +219,7 @@ handle cfg gw op quote origin stamp validate = do
                             ++ [tr L.GroupManagement | cfgGroupEnabled cfg]
                 "!language" -> answer (languageName lang)
                 _ | Just selected <- languageCommand body -> preference selected
-                "!admin" -> answer $ helpText lang False visible "admin"
+                "!admin" -> answer $ directHelp lang visible "admin"
                 "!admin permissions" | not (null permissions) -> do
                     let sameGrant = rights cfg gw peer stamp >>= require . (== permissions)
                     reply sameGrant $ T.intercalate "\n" $ map permissionName permissions
@@ -232,7 +231,7 @@ handle cfg gw op quote origin stamp validate = do
                     | body `elem` ["!next", "!previous"] -> do
                         target <- (Just <$> navigate s peer body) `catch` \(AdminError _) -> pure Nothing
                         maybe (answer $ tr L.NoPage) operator target
-                    | "!help" `T.isPrefixOf` body || information lang body /= Nothing -> general visible False
+                    | "!help" `T.isPrefixOf` body || directInformation lang body /= Nothing -> general visible
                     | otherwise -> operator body
         group gid = case groupRequest body of
             Just (GroupLinkRequest qr)
@@ -382,7 +381,7 @@ ownInvitations gw peer lang body validate answer = do
                 result <- runAuthorized gw InvitationsManage (RevokeInvitation n) check
                 atomically $ modifyTVar' (owned s) (M.delete n)
                 pure (Acknowledgement (L.statusText lang result))
-        _ -> answer $ helpText lang False [] "invite"
+        _ -> answer $ directHelp lang [] "invite"
   where
     tr = L.render lang
     s = gatewaySession gw

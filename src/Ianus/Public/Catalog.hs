@@ -22,6 +22,8 @@ module Ianus.Public.Catalog (
     parseOperator,
     needsConfirmation,
     helpText,
+    directHelp,
+    directInformation,
     information,
 ) where
 
@@ -223,3 +225,97 @@ helpText language group grants topic
     suffix (Value _) = " TEXT"
     suffix Message = " ID TEXT"
     matching = filter ((== "!" <> topic) . T.takeWhile (/= ' ')) adminCommands
+
+-- Only format trusted catalog entries. Never rewrite a link or user text.
+directInformation :: Language -> Text -> Maybe Text
+directInformation lang input = case input of
+    "!about" ->
+        Just $
+            T.intercalate
+                "\n\n"
+                [ tr
+                    "**Ianus** is a self-hosted invitation bot for SimpleX Chat."
+                    "**Ianus** es un bot de invitaciones autoalojado para SimpleX Chat."
+                    "**Ianus** — бот для приглашений в SimpleX Chat на собственном сервере."
+                    "**Ianus** 是一个自托管的 SimpleX Chat 邀请机器人。"
+                , tr
+                    "Send /invite for a single-use invitation or /address for my reusable contact address."
+                    "Envía /invite para obtener una invitación de un solo uso o /address para ver mi dirección de contacto reutilizable."
+                    "Отправьте /invite для одноразового приглашения или /address для получения моего постоянного адреса."
+                    "发送 /invite 获取一次性邀请，或发送 /address 获取我的长期联系地址。"
+                , tr
+                    "/help - get started.\n/privacy - how I handle your data."
+                    "/help - primeros pasos.\n/privacy - cómo trato tus datos."
+                    "/help - с чего начать.\n/privacy - как обрабатываются ваши данные."
+                    "/help - 使用入门。\n/privacy - 了解数据处理方式。"
+                , source <> " · " <> license
+                ]
+    "!source" -> Just source
+    "!license" -> Just license
+    _ -> information lang input
+  where
+    tr = L.translate lang
+    source = "[GitHub](https://github.com/daviduhden/ianus)"
+    license = "[GNU AGPLv3](https://www.gnu.org/licenses/agpl-3.0.html)"
+
+directHelp :: Language -> [Permission] -> Text -> Text
+directHelp lang grants topic = case topic of
+    "" ->
+        paragraphs $
+            [ tr
+                "**To invite someone**, send /invite and share the single-use link privately."
+                "**Para invitar a alguien**, envía /invite y comparte el enlace de un solo uso en privado."
+                "**Чтобы пригласить человека**, отправьте /invite и передайте одноразовую ссылку лично."
+                "**邀请他人**，请发送 /invite，然后私下分享一次性链接。"
+            , tr
+                "**To share my permanent address**, send /address. For a QR code, try `/address --qr`."
+                "**Para compartir mi dirección permanente**, envía /address. Para obtener un código QR, prueba `/address --qr`."
+                "**Чтобы поделиться моим постоянным адресом**, отправьте /address. Для QR-кода используйте `/address --qr`."
+                "**分享我的长期地址**，请发送 /address。如需二维码，请发送 `/address --qr`。"
+            , linesOf $ [commands, languages, info] ++ operator
+            , tr
+                "_Send each command as a new text message._"
+                "_Envía cada comando en un mensaje de texto nuevo._"
+                "_Отправляйте каждую команду отдельным текстовым сообщением._"
+                "_请将每条命令作为一条新的文本消息发送。_"
+            ]
+    "commands" -> paragraphs [linesOf [commands, start, info], linesOf [invite, pending, manage, address, qr "/address"], linesOf $ [languages, privacy, status, ping, license] ++ operator]
+    "invite" ->
+        paragraphs
+            [ linesOf [invite, qr "/invite", pending, checkRef, revoke]
+            , tr
+                "Use the _REF_ from `/invite list`. Only share the link privately."
+                "Usa la referencia _REF_ de `/invite list`. Comparte el enlace solo en privado."
+                "Возьмите _REF_ из `/invite list`. Передавайте ссылку только лично."
+                "请使用 `/invite list` 中的 _REF_。请仅私下分享链接。"
+            ]
+    "address" -> linesOf [address, qr "/address"]
+    "language" -> linesOf $ entry "/language" "show the current language." "ver el idioma actual." "текущий язык." "查看当前语言。" : ["/'language " <> tag <> "' - " <> L.languageName l | (tag, l) <- [("en", English), ("es", Spanish), ("ru", Russian), ("zh", SimplifiedChinese)]]
+    "info" -> directHelp lang grants "about"
+    _
+        | Just text <- directInformation lang ("!" <> topic) -> text
+        | otherwise -> linesOf $ map syntax $ concatMap (T.splitOn " · ") $ T.lines $ helpText lang False grants topic
+  where
+    tr = L.translate lang
+    syntax line
+        | T.isPrefixOf "!" line = "`" <> T.replace "!" "/" line <> "`"
+        | otherwise = T.replace "!help" "/help" line
+    linesOf = T.intercalate "\n"
+    paragraphs = T.intercalate "\n\n"
+    entry cmd en es ru zh = cmd <> " - " <> tr en es ru zh
+    start = entry "/help" "get started." "primeros pasos." "с чего начать." "使用入门。"
+    manage = entry "/'help invite'" "check or revoke an invitation." "consultar o revocar una invitación." "проверить или отозвать приглашение." "查看或撤销邀请。"
+    commands = entry "/'help commands'" "list commands." "ver los comandos." "список команд." "查看命令列表。"
+    languages = entry "/'help language'" "change the reply language." "cambiar el idioma de las respuestas." "изменить язык ответов." "更改回复语言。"
+    info = entry "/info" "about Ianus." "información sobre Ianus." "об Ianus." "了解 Ianus。"
+    invite = entry "/invite" "create a single-use invitation." "crear una invitación de un solo uso." "создать одноразовое приглашение." "创建一次性邀请。"
+    address = entry "/address" "get my permanent address." "obtener mi dirección permanente." "получить мой постоянный адрес." "获取我的长期地址。"
+    qr cmd = entry ("`" <> cmd <> " --qr`") "request a QR code." "solicitar un código QR." "получить QR-код." "获取二维码。"
+    pending = entry "/'invite list'" "see your pending invitations." "ver tus invitaciones pendientes." "ваши ожидающие приглашения." "查看待接受的邀请。"
+    checkRef = entry "`/invite status <REF>`" "check an invitation." "consultar una invitación." "проверить приглашение." "查看邀请状态。"
+    revoke = entry "`/invite revoke <REF>`" "request revocation." "solicitar la revocación." "запросить отзыв приглашения." "请求撤销邀请。"
+    privacy = entry "/privacy" "how I handle your data." "cómo trato tus datos." "обработка данных." "数据处理方式。"
+    status = entry "/status" "check availability." "consultar la disponibilidad." "проверить доступность." "查看可用状态。"
+    ping = entry "/ping" "check the connection." "comprobar la conexión." "проверить соединение." "检查连接。"
+    license = entry "/license" "read the license." "leer la licencia." "лицензия." "查看许可证。"
+    operator = [entry "/admin" "see your operator commands." "ver tus comandos de administración." "ваши команды управления." "查看你的管理命令。" | not (null grants)]

@@ -456,6 +456,10 @@ a temporary disposable operator for the grant and revocation scenario.
    socket pair. Refuse missing peer identity and every truncated frame.
 2. With remote access disabled, exercise ordinary commands, then try
    operator commands privately and in a group. Confirm no mutation.
+   Compare `/help`, `/help commands` and `/info` with their private `!`
+   equivalents in each language. Select a multi-word action and verify
+   the complete command reaches Ianus. Check the original message ID on
+   the Pong quote. Confirm that arguments and codes are never quoted.
    Enable remote administration without granting a contact. Repeat.
 3. Grant an observer and then an individual management permission. Remove
    the grant while a request is queued. Repeat after reconnect, contact
