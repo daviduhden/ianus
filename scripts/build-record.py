@@ -25,6 +25,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 CURRENT = ROOT / "vendor/current"
 SIMPLEX = {"simplex-chat", "simplexmq"}
+SNAPSHOT_ARCHIVES = {"aeson", "direct-sqlcipher", "postgresql-simple", "yaml"}
 NATIVE = {"blst", "libbbs", "libsecp256k1"}
 
 
@@ -65,7 +66,7 @@ def read_lock():
         records[name] = sha
     for name in SIMPLEX | NATIVE:
         require(len(records[name]) == 40, "Expected a git commit for " + name)
-    for name in ("aeson", "text-iso8601", "direct-sqlcipher", "postgresql-simple"):
+    for name in SNAPSHOT_ARCHIVES | {"text-iso8601"}:
         require(len(records[name]) == 64, "Expected an archive digest for " + name)
     patches = {
         str(p.relative_to(ROOT)): digest(p) for p in (ROOT / "patches").glob("*.patch")
@@ -81,11 +82,12 @@ def read_lock():
 def validate_local(unit):
     name = unit["pkg-name"]
     source = unit["pkg-src"]
-    parent = (
-        CURRENT
-        if name in SIMPLEX | {"postgresql-simple", "aeson", "direct-sqlcipher"}
-        else ROOT / "vendor"
-    )
+    if name == "attoparsec-aeson":
+        parent = CURRENT / "aeson"
+    elif name in SIMPLEX | SNAPSHOT_ARCHIVES:
+        parent = CURRENT
+    else:
+        parent = ROOT / "vendor"
     directory = ROOT if name == "ianus" else parent / name
     require(
         source["type"] == "local"
@@ -194,7 +196,7 @@ def inventory(args):
     # files. Record the independently resolved SimpleX commits alongside them.
     meta.update({"source:" + name: sha for name, sha in lock.items()})
     components, edges = {}, []
-    local = SIMPLEX | {"ianus", "aeson", "text-iso8601"}
+    local = SIMPLEX | {"ianus", "aeson", "attoparsec-aeson", "text-iso8601", "yaml"}
     if any(u["pkg-name"] == "direct-sqlcipher" for u in plan["install-plan"]):
         local.add("direct-sqlcipher")
     meta["identity-backend"] = check_backend(plan)

@@ -190,9 +190,14 @@ Keep GHC2024 in the common Ianus settings. Check local helper types under
 MonoLocalBinds when migrating modules and keep extensions outside the
 edition, such as DataKinds and LambdaCase, explicit where needed. Build
 both test suites with each backend to cover conditional modules.
-When refreshing the three Typeable patches, preserve decoder constraints
+When refreshing the Typeable patches, preserve decoder constraints
 and runtime casts. Verify the patched SQLCipher path against the source
 inventory and the Cabal plan.
+
+Check both client plans for attoparsec-aeson under the Aeson archive
+and yaml under vendor/current. Compare parser sources before changing
+either origin. Keep the server-only Warp fork out of the client project
+unless a selected target actually depends on it.
 
 Verify GHC 9.14.2 and cabal-install 3.16.1.0 in the runner and the
 inventory. Check the Chat bridge against both the pre-transition master

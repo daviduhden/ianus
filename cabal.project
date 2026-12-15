@@ -14,7 +14,7 @@
 -- If not, see <https://www.gnu.org/licenses/>.
 with-compiler: ghc-9.14.2
 packages: . vendor/current/simplex-chat vendor/current/simplexmq vendor/current/aeson vendor/text-iso8601
-          vendor/current/direct-sqlcipher
+          vendor/current/direct-sqlcipher vendor/current/aeson/attoparsec-aeson vendor/current/yaml
 
 -- Local master snapshots are mandatory. See vendor/current/sources.lock.
 index-state: 2026-11-28T00:00:00Z
@@ -47,12 +47,6 @@ source-repository-package
     type: git
     location: https://github.com/simplex-chat/haskell-terminal.git
     tag: f708b00009b54890172068f168bf98508ffcd495
-
-source-repository-package
-    type: git
-    location: https://github.com/simplex-chat/wai.git
-    tag: 5642f69c9ac59b48af8828c5c48ebf800cb07f72
-    subdir: warp
 
 source-repository-package
     type: git

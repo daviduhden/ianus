@@ -113,6 +113,10 @@ git apply --directory="$stage/snapshot/aeson" patches/aeson-solo.patch
 git apply --directory="$stage/snapshot/aeson" patches/aeson-typeable.patch
 git apply --directory="$stage/snapshot/aeson" patches/aeson-tagged-object.patch
 
+# Keep YAML under the same warning policy as the other local libraries.
+unpack "https://hackage-content.haskell.org/package/yaml-0.11.11.2/yaml-0.11.11.2.tar.gz" ee74923ee5b0fef74413c58aaa20ea59baf5d29d256a62fb47cc279570d9dc2f "$stage/snapshot/yaml"
+git apply --directory="$stage/snapshot/yaml" patches/yaml-typeable.patch
+
 unpack "https://hackage-content.haskell.org/package/text-iso8601-0.1.1.2/text-iso8601-0.1.1.2.tar.gz" ddbb13aec70a2fd54c7a25bf85e38a467d0d5599980d21f4925b3c706f8f7398 "$stage/text-iso8601"
 publish text-iso8601
 

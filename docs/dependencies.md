@@ -32,7 +32,7 @@ native gitlinks, patches, controller constructors, lock ownership, migrations,
 SQL columns, relay selection and subscriber behavior. Git object IDs identify
 content. They cannot establish upstream trust, patch semantics or ABI
 compatibility. SHA-256 digests check the fixed Aeson, text-iso8601,
-direct-sqlcipher and postgresql-simple archives. The record includes local patch hashes.
+direct-sqlcipher, yaml and postgresql-simple archives. The record includes local patch hashes.
 
 [SimpleXMQ ab2e289](https://github.com/simplex-chat/simplexmq/commit/ab2e289de9d02ca229c26c05df2660c3075819e6)
 requires the GHC 9.14 boot libraries. The project follows its Hackage
@@ -132,7 +132,7 @@ prepared trees can coexist with the GHC 9.14 build. The Typeable patch
 removes redundant derivations for SQLData and SQLError. GHC provides
 both instances automatically and diagnoses explicit derivation under
 `-Wderiving-typeable`. The same adjustment applies to the local Aeson
-and postgresql-simple libraries. Keep Typeable constraints used by
+and postgresql-simple libraries, and to yaml 0.11.11.2. Keep Typeable constraints used by
 field decoders and runtime casts.
 The local shadow-table patch looks up the base name without writing into
 the caller's read-only string. It preserves the pinned schema search order.
@@ -185,6 +185,10 @@ and [SQLite vulnerability assessments](https://www.sqlite.org/cves.html).
 
 Check the plan for [Aeson 2.2.5.1](https://github.com/simplex-chat/aeson/tree/ffd6c0d89ab02b06991d8157724ba95885a72b34)
 from `vendor/current/aeson` and text-iso8601 0.1.1.2 from its own directory.
+The same archive supplies `attoparsec-aeson` 2.2.2.1. Its parser sources
+match 2.2.2.0 and the manifest uses HTTPS for the upstream repository.
+The client builds omit the server-only Warp fork. Cabal would otherwise
+fetch and parse its manifest even when the library is absent from the plan.
 The earlier `vendor/aeson` tree can remain on disk. Keep the Solo patch
 scoped to the constructor used for encoding and decoding. The tagged-object
 patch matches TaggedObject before adding the tag to the known fields,

@@ -1,0 +1,39 @@
+--- a/src/Data/Yaml/Internal.hs
++++ b/src/Data/Yaml/Internal.hs
+@@ -1,4 +1,3 @@
+ {-# LANGUAGE CPP #-}
+-{-# LANGUAGE DeriveDataTypeable #-}
+ {-# LANGUAGE PatternGuards #-}
+ {-# LANGUAGE OverloadedStrings #-}
+@@ -73,5 +72,4 @@
+ import Data.Text.Encoding (decodeUtf8With, encodeUtf8)
+ import Data.Text.Encoding.Error (lenientDecode)
+-import Data.Typeable
+ import qualified Data.Vector as V
+ import Data.Void (Void)
+@@ -110,5 +108,5 @@
+                     | CyclicIncludes
+                     | LoadSettingsException FilePath ParseException
+-    deriving (Show, Typeable)
++    deriving (Show)
+
+ instance Exception ParseException where
+--- a/src/Data/Yaml/Parser.hs
++++ b/src/Data/Yaml/Parser.hs
+@@ -1,4 +1,3 @@
+ {-# LANGUAGE CPP #-}
+-{-# LANGUAGE DeriveDataTypeable #-}
+ {-# LANGUAGE OverloadedStrings #-}
+ -- | NOTE: This module is a highly experimental preview release. It may change
+@@ -25,5 +24,4 @@
+ import Data.Text.Encoding (decodeUtf8)
+ import Data.Text.Read (signed, decimal)
+-import Data.Typeable (Typeable)
+
+ import Text.Libyaml
+@@ -148,4 +146,4 @@
+     | UnexpectedEvent Event
+     | FromYamlException Text
+-    deriving (Show, Typeable)
++    deriving (Show)
+ instance Exception YamlParseException
