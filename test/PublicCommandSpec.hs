@@ -55,6 +55,10 @@ publicCommandTests = do
             [closed, moderated]
     check "open groups respect the sender's own role" $
         privateLinkAllowed GRMember (policy FEOn Nothing) && not (privateLinkAllowed GRObserver (policy FEOn (Just GRMember)))
+    check "language settings are private" $
+        all (\cmd -> direct cmd && not (group cmd)) ["!language", "!language en", "!language en-US", "!language es", "!language es-ES", "!language ru", "!language ru-RU", "!language zh", "!language zh-CN", "!language zh-Hans"]
+    check "language selection requires an exact supported tag" $
+        all (not . direct) ["!language fr", "!language zh-Hant", "!language RU", "!language  es", "!language zh extra"]
     check "no group admin IDs" $ all (not . group) ["!contacts list", "!group link 42", "!message recent 42", "!admin", "!address"]
     check "oversized commands rejected" $ not $ direct ("!message send 1 " <> T.replicate 2048 "界")
     check "group public command and legacy spelling" $ all group ["/link", "!link", "!group link", "/link --qr", "!link --qr", "!group link --qr"]

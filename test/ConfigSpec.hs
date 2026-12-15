@@ -30,6 +30,7 @@ import Ianus.CredentialFile (matchesServiceReadACL)
 import Ianus.Database (backendTemplate, postgres)
 import Ianus.GroupQueues (QueuePolicy (..), classifyQueues)
 import Ianus.Network
+import Ianus.Public.Language (Language (..))
 import Ianus.Security (AdminError, credential)
 import qualified Network.Socket as Socket
 import Simplex.Chat (defaultChatConfig)
@@ -109,13 +110,16 @@ run = do
     check "remote access and group delegation default off" $ not (cfgRemoteEnabled cfg || groupCommandEnabled cfg 42 "admin_requests")
     check "default group policy permits ordinary operations only" $
         all (groupCommandEnabled cfg 42) ["source", "link"] && all (not . groupCommandEnabled cfg 42) ["help", "info", "unknown"]
-    check "initial language and member limit" $ not (cfgBotSpanish cfg) && cfgMemberLimit cfg == 2
+    check "initial language and member limit" $ cfgBotLanguage cfg == English && cfgMemberLimit cfg == 2
+    forM_ [("en-US", English), ("es-ES", Spanish), ("ru", Russian), ("ru-RU", Russian), ("zh", SimplifiedChinese), ("zh-Hans", SimplifiedChinese), ("zh-CN", SimplifiedChinese)] $ \(tag, expected) -> do
+        localized <- parse $ T.replace "language = \"en\"" ("language = \"" <> tag <> "\"") valid
+        check "bot language tag" $ cfgBotLanguage localized == expected
     let remoteConfig = T.replace "remote_enabled = false" "remote_enabled = true"
         override gid body = "\n[group.commands.overrides." <> gid <> "]\n" <> body <> "\n"
         restrictedGroup = valid <> override "42" "link = false\nadmin_requests = true"
     check "group overrides require opt-in for administration" $ invalid restrictedGroup
     custom <- parse $ remoteConfig $ T.replace "language = \"en\"" "language = \"es\"" restrictedGroup
-    check "language and remote opt-in parsed" $ cfgBotSpanish custom && cfgRemoteEnabled custom
+    check "language and remote opt-in parsed" $ cfgBotLanguage custom == Spanish && cfgRemoteEnabled custom
     check "overrides inherit defaults without crossing groups" $
         groupCommandEnabled custom 42 "source"
             && not (groupCommandEnabled custom 42 "admin_requests")
@@ -139,7 +143,8 @@ run = do
     let (beforeBot, _) = T.breakOn "[bot]" beforeGroup
     legacyBot <- parse $ T.replace "public_per_member_per_minute = 2" "" (beforeBot <> fromNetwork)
     check "legacy configuration defaults to local administration and public links" $
-        not (cfgRemoteEnabled legacyBot || cfgBotSpanish legacyBot)
+        not (cfgRemoteEnabled legacyBot)
+            && cfgBotLanguage legacyBot == English
             && groupCommandEnabled legacyBot 42 "link"
             && cfgMemberLimit legacyBot == 2
     groupCfg <- parse $ withGroup "42" dual
@@ -390,6 +395,7 @@ run = do
         , ("ipv4 = true", "ipv4 = false")
         , ("max_pending_requests = 100", "max_pending_requests = 0")
         , ("language = \"en\"", "language = \"fr\"")
+        , ("language = \"en\"", "language = \"zh-Hant\"")
         , ("remote_enabled = false", "remote_enabled = 1")
         , ("source = true", "source = 0")
         , ("public_per_member_per_minute = 2", "public_per_member_per_minute = 0")

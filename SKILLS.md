@@ -86,6 +86,10 @@ mutation and the response. Review partial success before permitting retries.
 ## Reviewing chat operations
 
 Compare Public.Catalog with Protocol, CLI and the command parity fixtures.
+Keep TOML decoding and direct chat language selection on the same parser.
+Check every Public.Language phrase against the UTF-8 reply limit. Translate
+only known status fields in chat, preserving identifiers, personal data,
+command spelling, the local wire protocol and group language isolation.
 A direct operator needs a session grant bound to the original agent
 connection. Keep group admission and dispatch on `groupRequest`. Only a
 verified current-group link (including QR) or the source attachment may

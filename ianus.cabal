@@ -62,6 +62,7 @@ library
     Ianus.Network
     Ianus.Profile
     Ianus.Protocol
+    Ianus.Public.Language
     Ianus.Public.Command
     Ianus.Public.Catalog
     Ianus.Public.QR

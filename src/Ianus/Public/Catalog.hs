@@ -23,7 +23,6 @@ module Ianus.Public.Catalog (
     needsConfirmation,
     helpText,
     information,
-    translate,
 ) where
 
 import Control.Monad (guard)
@@ -36,12 +35,8 @@ import Data.Text (Text)
 import qualified Data.Text as T
 import qualified Data.Text.Encoding as TE
 import Ianus.Protocol (Command (..), ProfileField (..), mutating, parseContactId)
-
-data Language = English | Spanish deriving (Eq, Show)
-
-translate :: Language -> Text -> Text -> Text
-translate English en _ = en
-translate Spanish _ es = es
+import Ianus.Public.Language (Language (..))
+import qualified Ianus.Public.Language as L
 
 data Permission
     = StatusRead
@@ -173,53 +168,43 @@ needsConfirmation command = mutating command
 
 information :: Language -> Text -> Maybe Text
 information language input = case input of
-    "!about" -> Just $ tr "Ianus is a self-hosted SimpleX invitation gateway. Send !help for commands." "Ianus es un servicio autoalojado de invitaciones de SimpleX. Envía !help para ver los comandos."
+    "!about" -> Just $ tr L.About
     "!source" -> Just "https://github.com/daviduhden/ianus"
     "!license" -> Just "GNU AGPLv3 · https://www.gnu.org/licenses/agpl-3.0.html"
     "!ping" -> Just "Pong"
-    "!status" -> Just $ tr "Ianus received your request. Link availability depends on current permissions and service limits." "Ianus recibió tu solicitud. Los enlaces dependen de los permisos y límites vigentes."
-    "!privacy" ->
-        Just $
-            tr
-                "SimpleX may store messages before Ianus processes them. The expiry setting is at most one hour. Cleanup is asynchronous and excludes some items. Issued links stay in a separate archive even after revocation. Deletion cannot erase copies held by peers or backups. Keep invitations private."
-                "SimpleX puede guardar mensajes antes de que Ianus los procese. El plazo configurado es de una hora como máximo. La limpieza es asíncrona y excluye algunos elementos. Los enlaces emitidos quedan en un registro separado incluso tras revocarlos. El borrado no elimina copias de terceros o de respaldo. Mantén las invitaciones en privado."
+    "!status" -> Just $ tr L.PublicStatus
+    "!privacy" -> Just $ tr L.Privacy
     _ -> Nothing
   where
-    tr = translate language
+    tr = L.render language
 
 -- The group catalog is for local reference only. Help replies are private.
 helpText :: Language -> Bool -> [Permission] -> Text -> Text
 helpText language group grants topic
     | group = if topic `elem` ["", "group", "link"] then "/link [--qr] · !link [--qr] · !group link [--qr]" else ""
     | T.null topic = T.intercalate "\n" (intro : common ++ contextual ++ operators)
-    | null details = tr "No such topic here. Send !help." "Tema no disponible aquí. Envía !help."
+    | null details = tr L.NoTopic
     | otherwise = T.intercalate "\n" details
   where
-    tr = translate language
-    intro = tr "Ianus · Send one new plain text command per message." "Ianus · Envía un comando por mensaje nuevo de texto."
+    tr = L.render language
+    intro = tr L.Intro
     common =
         [ "!help [topic] · !about · !privacy · !license · !source"
         , "!ping · !status"
         ]
-    contextual
-        | group = ["!link [--qr] · !group info · !group status", "!group commands · !group link"] ++ delegated
-        | otherwise = ["!address [--qr] · !invite [--qr]", "!invite list · !invite status REF · !invite revoke REF", "!language [en|es]"]
-    delegated = ["!group revoke-link · !group reconcile" | group && GroupsManage `elem` grants]
-    isOperator = not group && not (null grants)
+    contextual = ["!address [--qr] · !invite [--qr]", "!invite list · !invite status REF · !invite revoke REF", "!language [en|es|ru|zh]"]
+    isOperator = not (null grants)
     operators
         | isOperator = ["!admin · !admin permissions · !help admin", "!next · !previous · !cancel · !confirm CODE"]
         | otherwise = []
     details =
         case topic of
-            "invite"
-                | not group ->
-                    [ tr "Send !invite or !invitation create for a new single-use invitation. Share it privately." "Envía !invite o !invitation create para obtener una invitación de un solo uso. Compártela en privado."
-                    , "!invite [--qr] · !invite list · !invite status REF · !invite revoke REF"
-                    ]
-            "address" | not group -> "!address [--qr]" : matching
-            "group" | group -> contextual
-            "link" | group -> [tr "Send !link or /link for the current group's reusable invitation." "Envía !link o /link para obtener la invitación reutilizable de este grupo.", "!link [--qr]"]
-            "language" | not group -> ["!language · !language en · !language es"]
+            "invite" ->
+                [ tr L.InviteHelp
+                , "!invite [--qr] · !invite list · !invite status REF · !invite revoke REF"
+                ]
+            "address" -> "!address [--qr]" : matching
+            "language" -> ["!language", "!language en · English (US)", "!language es · Español (España)", "!language ru · Русский", "!language zh · 简体中文"]
             "admin" | isOperator -> operators ++ adminCommands ++ notifications
             "notifications" | isOperator -> notifications
             _ -> maybe matching pure (information language $ "!" <> topic)

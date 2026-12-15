@@ -39,6 +39,8 @@ import Ianus.Group
 import Ianus.Protocol
 import Ianus.Public.Catalog
 import Ianus.Public.Command (GroupRequest (..), PublicOperation (..), groupRequest)
+import Ianus.Public.Language (languageCommand, languageName)
+import qualified Ianus.Public.Language as L
 import Ianus.Public.QR (chatQR)
 import Ianus.Public.Session
 import Ianus.Security (AdminError (..), reject)
@@ -92,7 +94,7 @@ record s perm ok =
         $ M.insertWith (\_ n -> if n == maxBound then n else n + 1) (perm, ok) 1
 
 languageFor :: Config -> Session -> Peer -> IO Language
-languageFor cfg s peer = M.findWithDefault (if cfgBotSpanish cfg then Spanish else English) peer <$> readTVarIO (languages s)
+languageFor cfg s peer = M.findWithDefault (cfgBotLanguage cfg) peer <$> readTVarIO (languages s)
 
 rights :: Config -> Gateway -> Peer -> UTCTime -> IO [Permission]
 rights cfg gw peer stamp
@@ -136,7 +138,7 @@ notifyLoop cfg gw = forever $ do
                             validate
                             lang <- languageFor cfg s (Direct cid origin)
                             let commands = ["!contacts pending" | Set.member ContactsRead kinds] ++ ["!group invitations" | Set.member GroupsRead kinds]
-                            replyDirect gw cid validate $ translate lang "New activity. Check pending requests." "Hay actividad. Revisa las solicitudes pendientes." <> "\n" <> T.intercalate "\n" commands
+                            replyDirect gw cid validate $ L.render lang L.Activity <> "\n" <> T.intercalate "\n" commands
                         )
                         `catch` \(AdminError _) -> pure ()
   where
@@ -158,8 +160,8 @@ handle cfg gw op origin stamp validate = do
             DirectCommand cid input -> (Direct cid origin, input)
             GroupCommand gid mid input -> (Member gid mid origin, input)
     lang <- languageFor cfg s peer
-    let tr = translate lang
-        unavailable = tr "Unavailable. Check state before retrying." "No disponible. Comprueba el estado antes de reintentar."
+    let tr = L.render lang
+        unavailable = tr L.Unavailable
         directCheck cid = validate >> directOrigin gw cid >>= require . (== origin)
         reply check text = case peer of
             Direct cid _ -> replyDirect gw cid (directCheck cid >> check) text
@@ -173,7 +175,7 @@ handle cfg gw op origin stamp validate = do
             now <- getMonotonicTimeNSec
             action <- atomically $ consume s peer now code
             case action of
-                Nothing -> answer $ tr "Confirmation expired or invalid." "Confirmación caducada o no válida."
+                Nothing -> answer $ tr L.InvalidConfirmation
                 Just confirmedAction -> do
                     let check =
                             validate >> case peer of
@@ -184,13 +186,13 @@ handle cfg gw op origin stamp validate = do
                         (Acknowledgement response, _) -> reply check response
                         (NewAddress, Direct cid _) -> replyAddress gw cid (check >> rights cfg gw peer stamp >>= require . elem AddressManage) id
                         _ -> require False
-        cancelHere = atomically (cancel s peer) >> answer (tr "Cancelled." "Cancelado.")
+        cancelHere = atomically (cancel s peer) >> answer (tr L.Canceled)
         direct cid = do
             directCheck cid
             permissions <- rights cfg gw peer stamp
             let visible = filter (\p -> not (cfgGroupEnabled cfg) || p `notElem` [MessagesRead, MessagesSend, InvitationsCreate]) permissions
             let check p = rights cfg gw peer stamp >>= require . elem p
-                preference l = atomically (modifyTVar' (languages s) $ boundedInsert 1024 peer l) >> answer (translate l "English" "Español")
+                preference l = atomically (modifyTVar' (languages s) $ boundedInsert 1024 peer l) >> answer (languageName l)
                 own = ownInvitations gw peer lang body (directCheck cid) answer
                 invite = replyInvitation gw cid origin (directCheck cid) (renderLink body) unavailable
                 operator input = case parseOperator input of
@@ -200,7 +202,7 @@ handle cfg gw op origin stamp validate = do
                                 check p
                                 when (command == Regenerate) $ requirePrivateLink gw cid
                         serialized s $ executeChat gw peer lang input p command guardOp (reply guardOp)
-                    _ -> answer $ tr "Command unavailable. Send !help." "Comando no disponible. Envía !help."
+                    _ -> answer $ tr L.CommandUnavailable
             case body of
                 "!cancel" -> cancelHere
                 _
@@ -212,13 +214,12 @@ handle cfg gw op origin stamp validate = do
                     enabled <- addressEnabled gw
                     answer
                         $ T.intercalate "\n"
-                        $ [ tr "Ianus is responding." "Ianus responde."
-                          , if enabled then tr "Address and invitation requests enabled." "Dirección y solicitudes de invitación habilitadas." else tr "Address and invitation requests suspended." "Dirección y solicitudes de invitación suspendidas."
+                        $ [ tr L.Responding
+                          , if enabled then tr L.AddressEnabled else tr L.AddressSuspended
                           ]
-                            ++ [tr "Group management enabled." "Gestión de grupos habilitada." | cfgGroupEnabled cfg]
-                "!language en" -> preference English
-                "!language es" -> preference Spanish
-                "!language" -> answer (tr "English" "Español")
+                            ++ [tr L.GroupManagement | cfgGroupEnabled cfg]
+                "!language" -> answer (languageName lang)
+                _ | Just selected <- languageCommand body -> preference selected
                 "!admin" -> answer $ helpText lang False visible "admin"
                 "!admin permissions" | not (null permissions) -> do
                     let sameGrant = rights cfg gw peer stamp >>= require . (== permissions)
@@ -230,7 +231,7 @@ handle cfg gw op origin stamp validate = do
                         preferences s cid body active >>= answer
                     | body `elem` ["!next", "!previous"] -> do
                         target <- (Just <$> navigate s peer body) `catch` \(AdminError _) -> pure Nothing
-                        maybe (answer $ tr "No further page." "No hay más páginas.") operator target
+                        maybe (answer $ tr L.NoPage) operator target
                     | "!help" `T.isPrefixOf` body || information lang body /= Nothing -> general visible False
                     | otherwise -> operator body
         group gid = case groupRequest body of
@@ -243,8 +244,8 @@ handle cfg gw op origin stamp validate = do
             Member gid _ _ -> group gid
     -- Do not retry failed sends. Never expose upstream exceptions in chat.
     let failed (AdminError why)
-            | why == "Outstanding invitation not found." = answer $ tr "Invitation not found in this session." "Invitación no encontrada en esta sesión."
-            | why == "Address is revoked or unavailable." = answer $ tr "Address unavailable." "Dirección no disponible."
+            | why == "Outstanding invitation not found." = answer $ tr L.MissingInvitation
+            | why == "Address is revoked or unavailable." = answer $ tr L.AddressUnavailable
             | why `elem` ["Pending request not found.", "Active direct contact not found.", "Direct contact administration is disabled in group invitation mode."] = answer unavailable
             | otherwise = pure ()
     (run `catch` failed) `catch` ignoreIO
@@ -301,10 +302,19 @@ pageRows text = (visible, continuation)
 renderResult :: Session -> Peer -> Language -> Command -> Text -> IO Text
 renderResult s peer lang command result = case page of
     Nothing -> pure $ case command of
+        Status -> L.statusText lang result
+        GroupStatus _ -> L.statusText lang result
         Recent _ -> if T.null result then empty else fit $ T.unlines $ map ("· " <>) (T.lines result)
         _ -> if T.null result then empty else fit result
     Just (name, start) -> do
         let (rows, next) = pageRows result
+            display row = case command of
+                Invitations -> invitationRow row
+                InvitationsAfter _ -> invitationRow row
+                _ -> row
+            invitationRow row = case T.splitOn "\t" row of
+                [ident, state] -> ident <> "\t" <> L.statusText lang state
+                _ -> row
         old <- M.lookup peer <$> readTVarIO (cursors s)
         let history = case old of
                 Just (Cursor previous (current : prior) _) | previous == name ->
@@ -315,9 +325,10 @@ renderResult s peer lang command result = case page of
                 _ -> [start]
         atomically $ modifyTVar' (cursors s) $ boundedInsert 128 peer (Cursor name history next)
         let navigation = ["!previous" | length history > 1] ++ ["!next" | Just _ <- [next]]
-        pure $ T.intercalate "\n" ((if null rows then [empty] else rows) ++ navigation)
+            entries = if null rows then empty else T.intercalate "\n" (map display rows)
+        pure $ T.intercalate "\n\n" $ entries : [T.intercalate " · " navigation | not (null navigation)]
   where
-    empty = translate lang "No entries." "Sin resultados."
+    empty = L.render lang L.NoEntries
     fit t
         | B.length (TE.encodeUtf8 t) <= 4096 = t
         | otherwise = T.take 1000 t <> "…"
@@ -347,8 +358,8 @@ ownInvitations gw peer lang body validate answer = do
         listPage candidates = do
             rows <- collect 33 candidates
             let visible = take 32 rows
-                more = ["!invite list --after " <> ref | length rows > 32, ref <- take 1 (reverse visible)]
-            answer $ if null rows then tr "No pending invitations in this session." "Sin invitaciones pendientes en esta sesión." else T.intercalate "\n" (visible ++ more)
+                more = ["\n!invite list --after " <> ref | length rows > 32, ref <- take 1 (reverse visible)]
+            answer $ if null rows then tr L.NoInvitations else T.intercalate "\n" (visible ++ more)
     case T.splitOn " " body of
         ["!invite", "list"] -> listPage mine
         ["!invite", "list", "--after", ref] -> do
@@ -357,7 +368,7 @@ ownInvitations gw peer lang body validate answer = do
         ["!invite", "status", ref] -> do
             (n, _, agent) <- findRef ref
             current n agent
-            answer $ ref <> tr " pending" " pendiente"
+            answer $ ref <> tr L.PendingSuffix
         ["!invite", "revoke", ref] -> do
             (n, _, agent) <- findRef ref
             let guardOwner = do
@@ -370,10 +381,10 @@ ownInvitations gw peer lang body validate answer = do
                 let check = guardOwner >> again
                 result <- runAuthorized gw InvitationsManage (RevokeInvitation n) check
                 atomically $ modifyTVar' (owned s) (M.delete n)
-                pure (Acknowledgement result)
+                pure (Acknowledgement (L.statusText lang result))
         _ -> answer $ helpText lang False [] "invite"
   where
-    tr = translate lang
+    tr = L.render lang
     s = gatewaySession gw
     collect :: Int -> [(Int64, Text, AgentConnId)] -> IO [Text]
     collect 0 _ = pure []
@@ -387,8 +398,8 @@ ownInvitations gw peer lang body validate answer = do
 prompt :: Session -> Peer -> Language -> Text -> (Text -> IO ()) -> (IO () -> IO Outcome) -> IO ()
 prompt s peer lang label answer action = do
     code <- challenge s peer action
-    let tr = translate lang
-    answer (tr "Confirm within 60 seconds" "Confirma en 60 segundos" <> "\n" <> label <> "\n!confirm " <> code <> "\n!cancel")
+    let tr = L.render lang
+    answer (tr L.ConfirmPrompt <> "\n" <> label <> "\n!confirm " <> code <> "\n!cancel")
         `onException` atomically (cancel s peer)
 
 -- Compare the selected entity again at confirmation. Issuance/revocation
@@ -465,13 +476,13 @@ executeChat gw peer lang body permission command validate answer = do
                 checkTarget
                 let recheck = validate >> again
                 result <- runAuthorized gw permission command recheck
-                pure $ if command == Regenerate then NewAddress else Acknowledgement result
+                pure $ if command == Regenerate then NewAddress else Acknowledgement (L.statusText lang result)
         else case (command, peer) of
             (CreateInvitation, Direct cid origin) -> do
                 let send _ = do
                         groupMode <- withGatewayController gw $ \cfg _ -> pure (cfgGroupEnabled cfg)
                         when groupMode $ reject "Direct contact administration is disabled in group invitation mode."
-                        replyInvitation gw cid origin validate id (translate lang "Invitation unavailable." "Invitación no disponible.")
+                        replyInvitation gw cid origin validate id (L.render lang L.InvitationUnavailable)
                         pure "submitted"
                 void (authorizedRequest command validate send) `onException` record s permission False
                 record s permission True

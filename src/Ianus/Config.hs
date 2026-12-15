@@ -25,7 +25,7 @@ module Ianus.Config (
     cfgBiography,
     cfgImage,
     cfgWelcomeMessage,
-    cfgBotSpanish,
+    cfgBotLanguage,
     cfgRemoteEnabled,
     cfgAutoAccept,
     cfgEncrypted,
@@ -82,6 +82,7 @@ import Data.Text (Text)
 import qualified Data.Text as T
 import qualified Data.Text.Encoding as TE
 import Ianus.Database (identityBackend, postgres)
+import Ianus.Public.Language (Language (English), parseLanguage)
 import Ianus.Security (AdminError (..), readPrivateCredential, readTrustedInput)
 import Simplex.Chat.Library.Commands (mkValidName)
 import Simplex.Chat.Operators (presetServerAddress)
@@ -107,7 +108,8 @@ import qualified Toml
 data Config = Config
     { cfgDisplayName, cfgFullName, cfgDescription, cfgBiography, cfgImage, cfgWelcomeMessage :: Text
     , cfgAutoAccept, cfgEncrypted, cfgEncryptLinks, cfgStrictServers, cfgGroupEnabled, cfgGroupAutoAccept :: Bool
-    , cfgBotSpanish, cfgRemoteEnabled :: Bool
+    , cfgBotLanguage :: Language
+    , cfgRemoteEnabled :: Bool
     , cfgMemberLimit :: Int
     , cfgGroupCommands :: GroupCommands
     , cfgStorageDirectory :: FilePath
@@ -480,9 +482,12 @@ decodeConfig creds t = do
     require (T.length cfgWelcomeMessage <= 1024 && cleanMultiline cfgWelcomeMessage) "Invalid contact.welcome_message."
 
     bot <- optionalSection t "bot" ["language"]
-    language <- if M.member "language" (snd bot) then string bot "language" else pure "en"
-    require (language `elem` ["en", "es"]) "Expected bot.language to be en or es."
-    let cfgBotSpanish = language == "es"
+    cfgBotLanguage <-
+        if M.member "language" (snd bot)
+            then do
+                code <- string bot "language"
+                maybe (Left "Expected bot.language to be en, es, ru or zh, or a supported locale tag.") pure (parseLanguage code)
+            else pure English
     administration <- optionalSection t "administration" ["remote_enabled"]
     cfgRemoteEnabled <- if M.member "remote_enabled" (snd administration) then bool administration "remote_enabled" else pure False
 

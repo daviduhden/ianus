@@ -50,7 +50,8 @@ New registries support opt-in SQLCipher with a separate links-key.
 Existing registries keep their original format. A standalone admission
 probe reports synthetic query plans and latency percentiles.
 
-The bot adds contextual help, Spanish and English replies, personal
+The bot adds contextual help, replies in US English (default), Spanish
+from Spain, Russian and Simplified Chinese, personal
 invitation references, text QR output, scoped group commands, optional
 session operators, confirmation codes, private activity digests and
 aggregate auditing. Remote administration and group delegation default

@@ -41,6 +41,7 @@ import Ianus.Database (Only (..), postgres)
 import Ianus.GroupQueues (QueuePolicy (..), knownGroupQueues)
 import Ianus.Protocol (Command (OperatorAdd, OperatorRemove))
 import Ianus.Public.Bot (operatorCommand)
+import Ianus.Public.Language (Language (English))
 import Ianus.Public.Session (serialized)
 import Ianus.Security (AdminError (..))
 import Ianus.Simplex
@@ -87,7 +88,7 @@ runGatewayTests example root = do
                 , -- Never resolve deployment links-key in a disposable fixture.
                   cfgEncryptLinks = False
                 , cfgRemoteEnabled = False
-                , cfgBotSpanish = False
+                , cfgBotLanguage = English
                 , cfgMemberLimit = 2
                 , cfgRetentionSeconds = 3600
                 , cfgWelcomeMessage = welcome
@@ -407,7 +408,7 @@ runGatewayTests example root = do
             eventually "the grant is scoped to the current connection" (receivedReply "status.read")
             void $ changeGrant (OperatorRemove cid)
             void $ post Nothing "!admin permissions"
-            eventually "revocation removes private commands" (receivedReply "Command unavailable. Send !help.")
+            eventually "revocation removes private commands" (receivedReply "Command unavailable. Send /'help commands'.")
             draft <- post Nothing "edit this fixture"
             void $ post (Just draft) "!invite"
             sendChatCmd cc (APIUpdateChatItem (ChatRef CTDirect target Nothing) draft False False (UpdatedMessage (MCText "!invite") mempty MPNormal)) >>= \case

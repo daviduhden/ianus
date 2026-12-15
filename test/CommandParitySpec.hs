@@ -20,8 +20,10 @@ import Control.Monad (forM_, unless)
 import qualified Data.ByteString as B
 import Data.Maybe (isNothing)
 import qualified Data.Text as T
+import qualified Data.Text.Encoding as TE
 import Ianus.Protocol
 import Ianus.Public.Catalog
+import qualified Ianus.Public.Language as L
 
 commandParityTests :: IO ()
 commandParityTests = do
@@ -110,4 +112,12 @@ commandParityTests = do
     check "Unauthorized management in read-only help." $ "!contacts show ID" `T.isInfixOf` admin && not ("!contacts remove" `T.isInfixOf` admin)
     check "Wrong commands exposed in group help." $ "!link" `T.isInfixOf` member && not (any (`T.isInfixOf` member) ["!address", "!help", "!status", "!group info", "!invite", "!admin", "!group revoke-link"])
     check "Operator details exposed to groups." $ not $ "!contacts list" `T.isInfixOf` helpText English True [ContactsRead] "admin"
-    check "Missing translation." $ information English "!privacy" /= information Spanish "!privacy"
+    forM_ [(English, "en", "English (US)"), (Spanish, "es", "Español (España)"), (Russian, "ru", "Русский"), (SimplifiedChinese, "zh", "简体中文")] $ \(lang, tag, label) -> do
+        check "Language selection failed." $ L.languageCommand ("!language " <> tag) == Just lang && L.languageName lang == label
+        check "Language not advertised." $ label `T.isInfixOf` helpText lang False [] "language"
+        check "Invitation command translated." $ "!invite" `T.isInfixOf` helpText lang False [] "invite"
+        check "Unknown controller value changed." $ L.statusText lang "unknown-value" == "unknown-value"
+        forM_ [minBound .. maxBound] $ \phrase -> do
+            let reply = L.render lang phrase
+            check "Missing or oversized localized reply." $ not (T.null reply) && B.length (TE.encodeUtf8 reply) <= 4096
+            check "Unexpected English fallback." $ lang == English || reply /= L.render English phrase

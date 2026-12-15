@@ -30,7 +30,8 @@ allow_incognito = true
 welcome_message = "Welcome. Send !help for available commands or !invite for a single-use invitation."
 
 [bot]
-# Default reply language, en or es. The welcome message is site-provided text.
+# Reply language: en (US English), es (Spain), ru (Russian), zh (Simplified Chinese).
+# The welcome message is site-provided text.
 language = "en"
 
 [administration]

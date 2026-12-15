@@ -22,9 +22,23 @@ restart Ianus for policy changes. Profile updates leave command policy alone.
 
 ## Language and welcome text
 
-The optional `[bot]` table accepts `language = "en"` (default) or
-`language = "es"`. Command names remain the same. Set the site's direct
-address greeting separately in `[contact]`, for example
+If the optional `[bot]` table or its `language` key is absent, Ianus uses
+US English. Set the default for groups and new private sessions with
+`language = "en"` or another code below. Codes are case-sensitive.
+
+| Reply language | Code | Other accepted tags | Private command |
+|---|---|---|---|
+| English (US) | `en` | `en-US` | `!language en` |
+| Español (España) | `es` | `es-ES` | `!language es` |
+| Русский | `ru` | `ru-RU` | `!language ru` |
+| 简体中文 | `zh` | `zh-Hans`, `zh-CN` | `!language zh` |
+
+Send `!language` to see your selection or `!help language` to list the
+options. Personal choices apply to that direct connection until restart
+or eviction. They never change group replies. Command names, permission
+keys, profile data, messages and the local CLI keep their original text.
+
+Set the site's direct address greeting separately in `[contact]`, for example
 `welcome_message = "Bienvenido. Envía !help para ver los comandos."`
 Use an empty string to disable it. The greeting is an address setting.
 Reconnecting to an existing contact does not trigger a new greeting.
