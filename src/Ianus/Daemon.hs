@@ -22,7 +22,7 @@ import Control.Concurrent.STM (atomically, writeTVar)
 import Control.Exception (Exception, Handler (..), IOException, bracket, catches, throwIO)
 import Control.Monad (void, when)
 import qualified Data.Text as T
-import Ianus.Config (Config, cfgEncrypted, cfgGroupEnabled, cfgPublicPerConversation, cfgRequestsPerMinute, cfgStorageDirectory, linkRegistryPath)
+import Ianus.Config (Config, cfgEncrypted, cfgGroupEnabled, cfgPublicPerConversation, cfgRequestsPerMinute, cfgStorageDirectory)
 import Ianus.Contact (gatewayHealth, gatewayRegistry, gatewaySession, gatewayStatus)
 import Ianus.Control
 import Ianus.Database (postgres)
@@ -48,8 +48,6 @@ withInstance operation config action = do
         revoked <- addressRevoked dir
         when postgres $ do
             bound <- inspectPostgresDirectory (databasePrefix dir)
-            registry <- wasEstablished (linkRegistryPath config)
-            when (bound && not registry) $ reject "Missing PostgreSQL link archive marker. Restore the complete backup."
             when (operation == ServeGateway && not bound) $
                 reject "PostgreSQL requires an initialized identity. Run init only for a new deployment."
         key <- credential $ cfgEncrypted config

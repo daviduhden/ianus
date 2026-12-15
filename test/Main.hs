@@ -29,7 +29,6 @@ import Data.Time (UTCTime)
 import Data.Word (Word64)
 import Ianus.Protocol (Command (SendText), encodeRequest, parseCommand)
 import Ianus.RateLimit (admitSource, advance, emptyWindow)
-import LinkRegistrySpec (linkRegistryTests)
 import LocalSpec (localTests)
 import LoggingSpec (loggingTests)
 import ProfileSpec (profileTests)
@@ -107,7 +106,6 @@ main :: IO ()
 main = do
     checkJSONBounds
     ConfigSpec.run
-    linkRegistryTests
     localTests
     loggingTests
     profileTests

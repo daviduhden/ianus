@@ -12,13 +12,14 @@
 -- You should have received a copy of the
 -- GNU Affero General Public License along with this program.
 -- If not, see <https://www.gnu.org/licenses/>.
+{-# LANGUAGE CPP #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE TemplateHaskell #-}
 
 module Ianus.CLI (main, jsonResult, qrRows) where
 
 import Control.Exception (catch, throwIO)
-import Control.Monad (unless, void, when)
+import Control.Monad (unless, void)
 import Data.Aeson (Value, encode, object, toJSON, (.=))
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Lazy.Char8 as L
@@ -28,23 +29,39 @@ import qualified Data.Text as T
 import qualified Data.Text.Encoding as TE
 import qualified Data.Text.IO as T
 import Data.Version (showVersion)
-import Ianus.Config (Config, cfgEncryptLinks, cfgEncrypted, cfgStorageDirectory, loadConfig)
+import Ianus.Config (Config, cfgEncrypted, cfgStorageDirectory, loadConfig)
 import qualified Ianus.Control as Control
 import Ianus.Daemon
 import Ianus.Database (backendTemplate, identityBackend)
+#ifndef dbPostgres
+import Control.Monad (when)
+import Ianus.Config (cfgEncryptLinks)
 import Ianus.LinkRegistry (linkCredential)
+#endif
 import Ianus.Logging (diagnosticFor)
 import Ianus.Profile (desiredProfile)
 import Ianus.Protocol (ProfileField (..))
 import Ianus.Public.Catalog (Language (English), helpText, parsePermissions, permissionName)
 import Ianus.Public.QR (qrRows)
 import Ianus.Security (checkPrivateDirectory, checkStateLocation, credential, readTrustedInput, reject)
+#ifndef dbPostgres
 import Ianus.Storage (requireEncryptionBackend)
+#endif
 import Paths_ianus (version)
 import System.Environment (getArgs)
 import System.Exit (exitFailure)
 import System.FilePath (isAbsolute)
 import System.IO (hIsTerminalDevice, hPutStrLn, stderr, stdout)
+
+checkCredentials :: Config -> IO ()
+#if defined(dbPostgres)
+checkCredentials conf = void $ credential (cfgEncrypted conf)
+#else
+checkCredentials conf = do
+    key <- credential (cfgEncrypted conf)
+    void $ linkCredential (cfgEncryptLinks conf) key
+    when (cfgEncrypted conf || cfgEncryptLinks conf) requireEncryptionBackend
+#endif
 
 main :: IO ()
 main =
@@ -95,9 +112,7 @@ options json config runtime args = do
                 else do
                     checkPrivateDirectory runtime
                     checkPrivateDirectory (cfgStorageDirectory conf)
-                    key <- credential (cfgEncrypted conf)
-                    void $ linkCredential (cfgEncryptLinks conf) key
-                    when (cfgEncrypted conf || cfgEncryptLinks conf) requireEncryptionBackend
+                    checkCredentials conf
                     putStrLn "Configuration, directories and credential prerequisites valid."
         ["config", "generate"] -> B.putStr $ TE.encodeUtf8 $ backendTemplate $ TE.decodeUtf8 $(embedFile "config/ianus.toml")
         ["init"] -> withConfig $ \conf -> initialize conf runtime

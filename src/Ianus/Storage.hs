@@ -13,6 +13,7 @@
 -- GNU Affero General Public License along with this program.
 -- If not, see <https://www.gnu.org/licenses/>.
 {-# LANGUAGE CApiFFI #-}
+{-# LANGUAGE CPP #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedStrings #-}
 
@@ -42,8 +43,12 @@ import Control.Monad (unless, void)
 import Data.Bits ((.&.), (.|.))
 import Data.Int (Int64)
 import Data.Maybe (catMaybes)
+#ifndef dbPostgres
 import qualified Data.Text as T
+#endif
+#ifndef dbPostgres
 import qualified Database.SQLite.Simple as SQL
+#endif
 import Foreign.C.Error (throwErrnoIfMinus1Retry_)
 import Foreign.C.Types (CInt (..))
 import Ianus.Database (Only)
@@ -82,15 +87,19 @@ requireQuiescentTransfers chat agent = do
     unless (null chatWork && null agentWork) $
         reject "Imported stores contain unfinished file transfers. Resolve them in the original client before migration."
 
+requireEncryptionBackend :: IO ()
+#if defined(dbPostgres)
+requireEncryptionBackend = reject "SQLCipher is unavailable in PostgreSQL builds."
+#else
 -- SQLite ignores unknown pragmas. Detect accidental linkage to ordinary
 -- SQLite before the agent could create a plaintext store with PRAGMA key.
-requireEncryptionBackend :: IO ()
 requireEncryptionBackend = SQL.withConnection ":memory:" $ \db -> do
     versions <- SQL.query_ db "PRAGMA cipher_version" :: IO [SQL.Only T.Text]
     case versions of
         [SQL.Only version] | not (T.null version) -> pure ()
         _ -> reject "Encrypted storage requires a SQLCipher-enabled database library."
 
+#endif
 -- flock is tied to the open directory description. Closing an unrelated
 -- input handle cannot release it. Keep the historical record lock on its
 -- separate file so earlier Ianus versions still see an occupied instance.
@@ -223,7 +232,7 @@ inspectPostgresDirectory prefix = do
     if bound
         then do
             established <- wasEstablished prefix
-            unless established $ reject "Incomplete PostgreSQL initialization. Inspect both schemas and local state."
+            unless established $ reject "Incomplete PostgreSQL initialization. Inspect all three schemas and local state."
             void $ addressWasPublished prefix
             void $ groupHistory prefix
             let paths = map (prefix <>) ["_chat.db", "_agent.db"]

@@ -268,13 +268,14 @@ run = do
     check "per-conversation rate can be configured" . (== 7) . cfgPublicPerConversation =<< parse (T.replace perChat "public_per_conversation_per_minute = 7" valid)
     check "invalid per-conversation budgets rejected" $ all (invalid . (\v -> T.replace perChat ("public_per_conversation_per_minute = " <> v) valid)) ["0", "-1", "10001", "true"]
     let secureLinks = T.replace "encrypt_links = false" "encrypt_links = true" valid
-    check "link encryption opt-in" . cfgEncryptLinks =<< parse secureLinks
     check "legacy link storage" . not . cfgEncryptLinks =<< parse (T.replace "encrypt_links = false" "" valid)
     if postgres
         then do
+            check "PostgreSQL refuses SQLCipher link encryption" $ invalid secureLinks
             check "PostgreSQL requires explicit backend" $ invalid $ T.replace "backend = \"postgresql\"" "" valid
             check "PostgreSQL refuses an identity key" $ invalid $ T.replace "encrypted = false" "encrypted = true" valid
         else do
+            check "link encryption opt-in" . cfgEncryptLinks =<< parse secureLinks
             check "SQLite refuses PostgreSQL configuration" $ invalid $ T.replace "[storage]" "[storage]\nbackend = \"postgresql\"" valid
             check "link encryption requires encrypted identity" $ invalid $ T.replace "encrypted = true" "encrypted = false" secureLinks
     check "invalid link encryption setting" $ invalid $ T.replace "encrypt_links = false" "encrypt_links = 1" valid

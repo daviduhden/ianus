@@ -29,11 +29,23 @@ import Simplex.Messaging.Agent.Store.SQLite.DB (TrackQueries (TQOff))
 import System.Directory (removeDirectoryRecursive, removeFile)
 import System.Posix.Files (createLink, createSymbolicLink, setFileMode)
 import System.Posix.Temp (mkdtemp)
+#ifndef dbPostgres
+import LinkRegistrySpec (linkRegistryTests)
+#endif
+
+checkProvider :: IO ()
+#if defined(dbPostgres)
+checkProvider = do
+    result <- try requireEncryptionBackend :: IO (Either AdminError ())
+    unless (either (const True) (const False) result) $ fail "Unexpected SQLCipher provider."
+#else
+checkProvider = requireEncryptionBackend >> linkRegistryTests
+#endif
 
 -- The provider check is memory-only. The path fixtures below are never opened as databases.
 storeTests :: IO ()
 storeTests = bracket (mkdtemp "/tmp/ianus-store-XXXXXX") removeDirectoryRecursive $ \dir -> do
-    requireEncryptionBackend
+    checkProvider
     let prefix = databasePrefix dir
         chat = prefix <> "_chat.db"
         agent = prefix <> "_agent.db"

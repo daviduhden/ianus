@@ -583,7 +583,7 @@ decodeConfig creds t = do
     cfgEncrypted <- bool store "encrypted"
     require (not (postgres && cfgEncrypted)) "PostgreSQL requires storage.encrypted = false. Configure database encryption separately."
     cfgEncryptLinks <- if M.member "encrypt_links" (snd store) then bool store "encrypt_links" else pure False
-    require (not cfgEncryptLinks || cfgEncrypted || postgres) "Link encryption requires encrypted identity stores."
+    require (not cfgEncryptLinks || cfgEncrypted) "Link encryption requires encrypted identity stores."
     cfgRetentionSeconds <- if M.member "retention_seconds" (snd store) then bounded store "retention_seconds" 1 3600 else pure 3600
     let authenticated = isJust . serverBasicAuth
     require

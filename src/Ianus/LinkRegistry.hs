@@ -12,9 +12,14 @@
 -- You should have received a copy of the
 -- GNU Affero General Public License along with this program.
 -- If not, see <https://www.gnu.org/licenses/>.
+{-# LANGUAGE CPP #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE ScopedTypeVariables #-}
 
+#if defined(dbPostgres)
+module Ianus.LinkRegistry (LinkRegistry, LinkKind (..), recordLink, recordNewLink, requireRegistryWritable, registryStatus) where
+import Ianus.LinkRegistry.Postgres
+#else
 module Ianus.LinkRegistry (
     LinkRegistry,
     LinkKind (..),
@@ -248,3 +253,4 @@ hasRegisteredLinks (LinkRegistry conn _) = withMVar conn $ \db -> registrySQL $ 
         [SQL.Only 0] -> pure False
         [SQL.Only 1] -> pure True
         _ -> reject "Cannot inspect link registry state."
+#endif

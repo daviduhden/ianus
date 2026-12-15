@@ -19,6 +19,8 @@ module Ianus.StoreOptions (withStoreOptions) where
 
 import Control.Monad (unless, when)
 import qualified Data.ByteString as B
+import Ianus.Config (Config, cfgEncrypted, cfgLinkRegistryMaxBytes, linkRegistryPath)
+import Ianus.LinkRegistry (LinkRegistry)
 import Ianus.Security (reject)
 import Ianus.Storage
 import Simplex.Chat.Options.DB (ChatDbOpts (..))
@@ -29,6 +31,7 @@ import Control.Exception (bracket)
 import Control.Monad (forever, forM_)
 import qualified Data.ByteString.Char8 as BC
 import qualified Database.PostgreSQL.Simple as PG
+import Ianus.LinkRegistry.Postgres (openRegistry, probeRegistry)
 import Ianus.Security (readTrustedInput)
 import Simplex.Chat.Options.DB (agentSuffix, chatSuffix)
 import System.FilePath (takeDirectory)
@@ -37,16 +40,20 @@ import System.Posix.IO (OpenFileFlags (..), OpenMode (ReadOnly, WriteOnly), clos
 import System.Posix.Unistd (fileSynchronise)
 #else
 import qualified Data.ByteArray as BA
+import Ianus.Config (cfgEncryptLinks)
+import Ianus.LinkRegistry (hasRegisteredLinks, linkCredential, withLinkRegistryKey)
 import Simplex.Messaging.Agent.Store.SQLite.DB (TrackQueries (TQOff))
 #endif
 
 -- Run the archive check before creating any part of a fresh identity.
-withStoreOptions :: FilePath -> Bool -> B.ByteString -> ChatDbOpts -> IO () -> (StoreState -> ChatDbOpts -> IO a) -> IO a
+withStoreOptions :: Config -> FilePath -> Bool -> B.ByteString -> ChatDbOpts -> (StoreState -> ChatDbOpts -> Maybe LinkRegistry -> IO a) -> IO a
 #if defined(dbPostgres)
-withStoreOptions prefix encrypted dsn defaults checkFresh use = do
-    when (encrypted || B.null dsn) $ reject "PostgreSQL requires a connection credential and no SQLCipher identity key."
+withStoreOptions cfg prefix gateway dsn defaults use = do
+    when (cfgEncrypted cfg || B.null dsn) $ reject "PostgreSQL requires a connection credential and no SQLCipher identity key."
     bound <- inspectPostgresDirectory prefix
-    unless bound checkFresh
+    when gateway $ forM_ ["", ".established", "-journal", "-wal", "-shm", ".bak"] $ \suffix -> do
+        legacy <- fileStatus (linkRegistryPath cfg <> suffix)
+        unless (null legacy) $ reject "Local SQLite link archive detected. Restore the matching build and migrate the full archive before upgrading."
     let path = prefix <> ".postgres"
     bracket (PG.connectPostgreSQL dsn) PG.close $ \guardDB -> do
         token <- if bound then readTrustedInput path 32 else newToken guardDB
@@ -68,14 +75,12 @@ withStoreOptions prefix encrypted dsn defaults checkFresh use = do
             unless (if bound then rows == [(True, True)] else null rows) $
                 reject "Missing, incomplete or unexpected PostgreSQL identity schemas. Restore the matching state."
         unless bound $ saveToken path token
+        registry <- openRegistry guardDB (name <> "_links_schema") (not bound) (cfgLinkRegistryMaxBytes cfg)
         -- A lost session also releases its advisory lock. Stop the controller.
-        let monitor = forever $ do
-                threadDelay 5000000
-                alive <- PG.query_ guardDB "SELECT 1" :: IO [PG.Only Int]
-                unless (alive == [PG.Only 1]) $ reject "PostgreSQL lock session unavailable."
+        let monitor = forever $ threadDelay 5000000 >> probeRegistry registry
         withAsync monitor $ \worker -> do
             link worker
-            use (if bound then EstablishedStores else FreshStores) db
+            use (if bound then EstablishedStores else FreshStores) db (if gateway then Just registry else Nothing)
 
 newToken :: PG.Connection -> IO B.ByteString
 newToken db = do
@@ -85,7 +90,7 @@ newToken db = do
         _ -> reject "Cannot allocate PostgreSQL schema names."
 
 -- Persist the binding before either upstream migrator runs. On interruption
--- an incomplete pair requires inspection, never automatic reinitialization.
+-- an incomplete set requires inspection, never automatic reinitialization.
 saveToken :: FilePath -> B.ByteString -> IO ()
 saveToken path token = do
     let flags = defaultFileFlags{creat = Just 0o600, exclusive = True, nofollow = True, cloexec = True}
@@ -94,10 +99,18 @@ saveToken path token = do
         fileSynchronise fd
     bracket (openFd (takeDirectory path) ReadOnly defaultFileFlags{directory = True, cloexec = True}) closeFd fileSynchronise
 #else
-withStoreOptions prefix encrypted key defaults checkFresh use = do
-    unless (encrypted == not (B.null key)) $ reject "Database credential and encryption setting disagree."
-    when encrypted requireEncryptionBackend
-    state <- inspectStores prefix
-    when (state == FreshStores) checkFresh
-    use state defaults{dbFilePrefix = prefix, dbKey = BA.convert key, trackQueries = TQOff}
+withStoreOptions cfg prefix gateway key defaults use = do
+    unless (cfgEncrypted cfg == not (B.null key)) $ reject "Database credential and encryption setting disagree."
+    when (cfgEncrypted cfg) requireEncryptionBackend
+    let open registry = do
+            state <- inspectStores prefix
+            when (state == FreshStores) $ do
+                remembered <- maybe (pure False) hasRegisteredLinks registry
+                when remembered $ reject "Link history exists for a missing identity. Restore the matching offline backup."
+            use state defaults{dbFilePrefix = prefix, dbKey = BA.convert key, trackQueries = TQOff} registry
+    if gateway
+        then do
+            registryKey <- linkCredential (cfgEncryptLinks cfg) key
+            withLinkRegistryKey registryKey (linkRegistryPath cfg) (cfgLinkRegistryMaxBytes cfg) (open . Just)
+        else open Nothing
 #endif
