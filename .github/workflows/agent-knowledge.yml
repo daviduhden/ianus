@@ -12,21 +12,26 @@
 # You should have received a copy of the
 # GNU Affero General Public License along with this program.
 # If not, see <https://www.gnu.org/licenses/>.
+---
 name: Check agent knowledge
-on:
+'on':
   workflow_dispatch:
     inputs:
       base:
-        description: Commit before the first change under review (empty checks only the last commit)
+        description: >-
+          Commit before the first change under review
+          (empty checks only the last commit)
         type: string
         required: false
 permissions:
   contents: read
 jobs:
   knowledge:
+    name: Validate agent guidance
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out Ianus
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
           fetch-depth: 0
           persist-credentials: false
