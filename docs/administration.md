@@ -369,12 +369,17 @@ limit and page size in bytes as JSON numbers, plus a `writes` state of
 operator can list and explicitly revoke outstanding private invitations in
 either mode, including an invitation whose reply was lost.
 
-The registry path is `links.sqlite3` under `storage.directory`, normally
+The [PostgreSQL build](postgresql.md) records links in the third schema.
+Its quota counts the total UTF-8 bytes of distinct URIs. The socket reports
+that sum as `allocated_bytes`, a one-byte accounting unit as `page_size_bytes`
+and zero `reusable_bytes`. Monitor physical database usage separately.
+
+For SQLite the registry path is `links.sqlite3` under `storage.directory`, normally
 `/var/lib/ianus`. The two tables, `contact_links` and `generated_links`, each
 contain one column, `uri`. A URI can occur only once across both tables.
 Entries survive consumption and revocation.
 
-The registry defaults to plaintext independently of identity encryption.
+The SQLite registry defaults to plaintext independently of identity encryption.
 For a fresh deployment choose `storage.encrypt_links = true` with
 `storage.encrypted = true` and provision [both keys](../INSTALL.md).
 The separate links-key must contain exactly 64 lowercase hexadecimal
@@ -403,11 +408,11 @@ distribution while previously distributed invitations remain usable.
 
 Set `storage.link_registry_max_bytes` to change the default of 1,000,000,000
 bytes. SQLite rounds down to whole pages. New links must be recorded before
-delivery. A SQLite write failure such as a full disk suspends new issuance
+delivery. A storage write failure such as a full disk suspends new issuance
 for the lifetime of the process. Inspect `ianus storage status`, correct the
 underlying storage issue, and restart to clear the suspension. For an
 exhausted registry file, increase the configured limit first. Previously
 recorded URIs can still be checked during suspension. Keep the existing
 archive so consumed or revoked URIs remain protected against reuse.
-The limit covers the main registry file. Budget separately for SQLite's
+On SQLite the limit covers the main registry file. Budget separately for SQLite's
 temporary rollback journal, the two SimpleX identity databases and backups.

@@ -147,7 +147,8 @@ without a sign or leading zeros.
 .It Cm group revoke-link Ar id Fl Fl yes
 Revoke the current link managed by this identity for the selected group.
 .It Cm storage status
-Report registry capacity and page usage through the protected control socket.
+Report registry capacity through the protected control socket.
+PostgreSQL counts UTF-8 link bytes and SQLite counts database pages.
 .It Cm limits status
 Report the configured global and per-conversation request budgets.
 .It Cm config check Op Fl Fl deployment
@@ -241,9 +242,9 @@ Site configuration.
 Default SQLite chat and agent stores and address revocation state.
 .It Pa /var/lib/ianus/ianus.postgres
 Private PostgreSQL schema binding.
-Back up both schemas and the complete local state together.
+Back up all three schemas (Chat, MQ and links) and the complete local state together.
 .It Pa /var/lib/ianus/links.sqlite3
-Private SQLite registry containing unique link URIs.
+Private registry containing unique link URIs in SQLite builds only.
 The default is plaintext.
 Choose SQLCipher before first initialization with
 .Va storage.encrypt_links

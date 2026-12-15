@@ -36,7 +36,11 @@ one FromField instance each for Word16 and Word32 in the class module.
 Preserve Int64 range checks and recheck all libpq result constructors
 without weakening -Werror. For a live test use zero, the maximum, negative
 one and one above the maximum for each unsigned type.
-Keep the link archive local and use only a disposable PostgreSQL cluster
+Check the driver dependencies of all three libraries with
+`scripts/build-record.py check-backend postgresql` or the sqlite variant.
+Review Ianus.LinkRegistry.Postgres with the session lock, quota and replay
+checks in GatewaySpec. Reject legacy local archives before creating a binding.
+Keep the three schemas together and use only a disposable PostgreSQL cluster
 for integration. Follow [the PostgreSQL recovery guide](docs/postgresql.md).
 
 For `/source` review both the embedded helper and the agent's send
@@ -222,7 +226,7 @@ In controller startup and admission hooks, distinguish database options
 from transaction handles and group records from CLI parser combinators.
 GHC checks for shadowing of imported names as well as local bindings.
 
-Check link issuance against the configured SMP identity. Review the registry schema and private directory permissions together. The registry stores URI text only and must detect duplicates across both tables.
+Check link issuance against the configured SMP identity. Review the registry schema and private directory permissions together. Check duplicate rejection across both URI kinds, including after restart. SQLite uses two tables. PostgreSQL uses a shared digest index and verifies exact URI bytes.
 
 Check the registry mode before opening a backup. Plaintext exposes the WAL
 flag directly. With SQLCipher reject WAL sidecars before opening and check

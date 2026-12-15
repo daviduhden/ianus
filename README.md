@@ -29,8 +29,8 @@ or production verification. Each source preparation resolves the latest
 select incompatible changes even when Ianus itself is unchanged.
 
 SQLite with SQLCipher is the default identity backend. An optional
-[PostgreSQL build](docs/postgresql.md) stores the chat and agent in two
-schemas. Both builds keep the link registry in a private local file.
+[PostgreSQL build](docs/postgresql.md) stores the Ianus link registry, SimpleX Chat
+and the SimpleXMQ client in three schemas in one database.
 
 ## Operate
 

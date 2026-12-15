@@ -331,8 +331,8 @@ authorized OpenBSD test before designing a small pre-thread OS-specific binding.
 Both build workflows run directly on GitHub's `ubuntu-latest` runner.
 Dispatch [check.yml](.github/workflows/check.yml) for the default SQLite3
 and SQLCipher build or [check-postgres.yml](.github/workflows/check-postgres.yml)
-for PostgreSQL with libpq. The PostgreSQL build also uses SQLCipher for
-the local link registry. Each workflow prepares fresh SimpleX sources,
+for PostgreSQL with libpq. Each workflow verifies the storage driver for Ianus,
+SimpleX Chat and SimpleXMQ, prepares fresh SimpleX sources,
 builds the executable and both test suites with warnings treated as errors,
 checks the backend reported by `ianus version` and runs the unit suite.
 Run integration tests separately with disposable state and private relays.

@@ -94,10 +94,11 @@ fail_closed = true
 [storage]
 directory = "/var/lib/ianus"
 encrypted = true
-# Choose before first initialization. Requires a separate links-key credential.
+# SQLite only. Choose before initialization and supply a separate links-key.
+# PostgreSQL requires encrypted and encrypt_links to be false.
 encrypt_links = false
 retention_seconds = 3600
-# Maximum bytes in the separate links.sqlite3 file, rounded down to whole pages.
+# SQLite limits links.sqlite3 to whole pages. PostgreSQL counts UTF-8 URI bytes.
 link_registry_max_bytes = 1000000000
 
 [limits]
