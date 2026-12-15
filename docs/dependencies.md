@@ -31,10 +31,19 @@ last qualified build and review changes to both upstream manifests, the MQ
 native gitlinks, patches, controller constructors, lock ownership, migrations,
 SQL columns, relay selection and subscriber behavior. Git object IDs identify
 content. They cannot establish upstream trust, patch semantics or ABI
-compatibility. SHA-256 digests check the fixed Aeson, text-iso8601 and
-direct-sqlcipher archives. The record includes local patch hashes.
+compatibility. SHA-256 digests check the fixed Aeson, text-iso8601,
+direct-sqlcipher and postgresql-simple archives. The record includes local patch hashes.
 
 Cabal reads `vendor/current/simplex-chat` and `vendor/current/simplexmq`.
+The PostgreSQL project also selects `vendor/current/postgresql-simple`
+from the same snapshot. Preparation downloads the checksum-pinned
+[0.7.0.0 archive](https://hackage-content.haskell.org/package/postgresql-simple-0.7.0.0/postgresql-simple-0.7.0.0.tar.gz)
+for both builds. Only the PostgreSQL build compiles it. The paired patches
+move the bounded Word16 and Word32 decoders from SimpleXMQ to the module
+defining FromField. They remove redundant imports and handle libpq's
+CopyBoth and SingleTuple statuses explicitly. Keep the two patches together
+when refreshing either dependency.
+
 The helper switches `vendor/current` to a completed snapshot directory named
 from the SHA-256 digest of its source record. Earlier snapshots remain
 available. Use separate checkouts for concurrent builds. Preserve local

@@ -95,6 +95,13 @@ git apply --directory="$mq" patches/simplexmq-unused-parsers.patch
 git apply --directory="$mq" patches/simplexmq-entity-service-role.patch
 git apply --directory="$mq" patches/simplexmq-build-warnings.patch
 
+# Keep the unsigned FromField instances with the class and publish both
+# halves together. Only cabal.project.postgres selects this local library.
+pg="$stage/snapshot/postgresql-simple"
+unpack "https://hackage-content.haskell.org/package/postgresql-simple-0.7.0.0/postgresql-simple-0.7.0.0.tar.gz" 8cb81bb55100715e590d3215d0f0eb6f6c39cc070c070ab621b00cfcc5e4a13e "$pg"
+git apply --directory="$pg" patches/postgresql-simple-ghc96.patch
+git apply --directory="$mq" patches/simplexmq-postgres-fields.patch
+
 github=https://codeload.github.com
 unpack "$github/simplex-chat/aeson/tar.gz/aab7b5a14d6c5ea64c64dcaee418de1bb00dcc2b" 5cedadff2ae3c4603cae46affdbcdf163b191c121993906172fb37c7834f3004 "$stage/aeson"
 git apply --directory="$stage/aeson" patches/aeson-bounded-scientific.patch

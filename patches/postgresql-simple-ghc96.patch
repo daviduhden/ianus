@@ -1,0 +1,220 @@
+# Copyright (c) 2026, David Uhden Collado <david@uhden.dev>
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License
+# as published by the Free Software Foundation, version 3.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+# See the GNU Affero General Public License for more details.
+#
+# You should have received a copy of the
+# GNU Affero General Public License along with this program.
+# If not, see <https://www.gnu.org/licenses/>.
+--- a/src/Database/PostgreSQL/Simple/Arrays.hs
++++ b/src/Database/PostgreSQL/Simple/Arrays.hs
+@@ -14,8 +14,7 @@
+ module Database.PostgreSQL.Simple.Arrays where
+
+-import           Control.Applicative (Applicative(..), Alternative(..), (<$>))
++import           Control.Applicative (Alternative(..))
+ import           Data.ByteString.Char8 (ByteString)
+ import qualified Data.ByteString.Char8 as B
+-import           Data.Monoid
+ import           Data.Attoparsec.ByteString.Char8
+
+--- a/src/Database/PostgreSQL/Simple/Time/Internal/Parser.hs
++++ b/src/Database/PostgreSQL/Simple/Time/Internal/Parser.hs
+@@ -25,9 +25,7 @@
+     ) where
+
+-import Control.Applicative ((<$>), (<*>), (<*), (*>))
+ import Database.PostgreSQL.Simple.Compat (toPico)
+ import Data.Attoparsec.ByteString.Char8 as A
+ import Data.Bits ((.&.))
+-import Data.ByteString (ByteString)
+ import Data.Char (ord)
+ import Data.Fixed (Pico)
+--- a/src/Database/PostgreSQL/Simple/Time/Internal/Printer.hs
++++ b/src/Database/PostgreSQL/Simple/Time/Internal/Printer.hs
+@@ -35,5 +35,5 @@
+ import Data.Time.Format.ISO8601.Compat (iso8601Show)
+ import Data.Time.LocalTime.Compat (CalendarDiffTime)
+-import Database.PostgreSQL.Simple.Compat ((<>), fromPico)
++import Database.PostgreSQL.Simple.Compat (fromPico)
+ import Unsafe.Coerce (unsafeCoerce)
+
+--- a/src/Database/PostgreSQL/Simple/Time/Implementation.hs
++++ b/src/Database/PostgreSQL/Simple/Time/Implementation.hs
+@@ -24,5 +24,4 @@
+ import Data.Maybe (fromMaybe)
+ import qualified Data.Attoparsec.ByteString.Char8 as A
+-import Database.PostgreSQL.Simple.Compat ((<>))
+ import qualified Database.PostgreSQL.Simple.Time.Internal.Parser  as TP
+ import qualified Database.PostgreSQL.Simple.Time.Internal.Printer as TPP
+--- a/src/Database/PostgreSQL/Simple/Types.hs
++++ b/src/Database/PostgreSQL/Simple/Types.hs
+@@ -35,5 +35,4 @@
+ import           Data.Hashable (Hashable(hashWithSalt))
+ import           Data.Foldable (toList)
+-import           Data.Monoid (Monoid(..))
+ import           Data.Semigroup
+ import           Data.String (IsString(..))
+--- a/src/Database/PostgreSQL/Simple/ToField.hs
++++ b/src/Database/PostgreSQL/Simple/ToField.hs
+@@ -36,9 +36,8 @@
+ import Data.Int (Int8, Int16, Int32, Int64)
+ import Data.List (intersperse)
+-import Data.Monoid (mappend)
+ import Data.Time.Compat (Day, TimeOfDay, LocalTime, UTCTime, ZonedTime, NominalDiffTime)
+ import Data.Time.LocalTime.Compat (CalendarDiffTime)
+ import Data.Typeable (Typeable)
+-import Data.Word (Word, Word8, Word16, Word32, Word64)
++import Data.Word (Word8, Word16, Word32, Word64)
+ import {-# SOURCE #-} Database.PostgreSQL.Simple.ToRow
+ import Database.PostgreSQL.Simple.Types
+--- a/src/Database/PostgreSQL/Simple/LargeObjects.hs
++++ b/src/Database/PostgreSQL/Simple/LargeObjects.hs
+@@ -41,5 +41,4 @@
+      ) where
+
+-import           Control.Applicative ((<$>))
+ import           Control.Exception (throwIO)
+ import qualified Data.ByteString as B
+--- a/src/Database/PostgreSQL/Simple/Transaction.hs
++++ b/src/Database/PostgreSQL/Simple/Transaction.hs
+@@ -52,5 +52,5 @@
+ import Database.PostgreSQL.Simple.Types
+ import Database.PostgreSQL.Simple.Errors
+-import Database.PostgreSQL.Simple.Compat (mask, (<>))
++import Database.PostgreSQL.Simple.Compat (mask)
+
+
+--- a/src/Database/PostgreSQL/Simple/FromField.hs
++++ b/src/Database/PostgreSQL/Simple/FromField.hs
+@@ -117,5 +117,5 @@
+ #include "MachDeps.h"
+
+-import           Control.Applicative ( Const(Const), (<|>), (<$>), pure, (*>), (<*) )
++import           Control.Applicative (Const(Const), (<|>))
+ import           Control.Concurrent.MVar (MVar, newMVar)
+ import           Control.Exception (Exception (toException, fromException))
+@@ -126,4 +126,5 @@
+ import           Data.Functor.Identity (Identity(Identity))
+ import           Data.Int (Int16, Int32, Int64)
++import           Data.Word (Word16, Word32)
+ import           Data.IORef (IORef, newIORef)
+ import           Data.Ratio (Ratio)
+@@ -346,4 +347,20 @@
+     fromField = attoFieldParser ok64 $ signed decimal
+
++-- used in FileSize
++instance FromField Word32 where
++  fromField field dat = do
++    i :: Int64 <- fromField field dat
++    if i >= 0 && i <= fromIntegral (maxBound :: Word32)
++      then pure (fromIntegral i :: Word32)
++      else returnError ConversionFailed field "Value out of range for Word32"
++
++-- used in Version
++instance FromField Word16 where
++  fromField field dat = do
++    i :: Int64 <- fromField field dat
++    if i >= 0 && i <= fromIntegral (maxBound :: Word16)
++      then pure (fromIntegral i :: Word16)
++      else returnError ConversionFailed field "Value out of range for Word16"
++
+ -- | int2, int4, int8
+ instance FromField Integer where
+--- a/src/Database/PostgreSQL/Simple/FromRow.hs
++++ b/src/Database/PostgreSQL/Simple/FromRow.hs
+@@ -30,5 +30,5 @@
+
+ import           Prelude hiding (null)
+-import           Control.Applicative (Applicative(..), (<$>), (<|>), (*>), liftA2)
++import           Control.Applicative ((<|>))
+ import           Control.Monad (replicateM, replicateM_)
+ import           Control.Monad.Trans.State.Strict
+--- a/src/Database/PostgreSQL/Simple/Cursor.hs
++++ b/src/Database/PostgreSQL/Simple/Cursor.hs
+@@ -24,9 +24,7 @@
+
+ import           Data.ByteString.Builder (intDec)
+-import           Control.Applicative ((<$>))
+ import           Control.Exception as E
+ import           Control.Monad (unless, void)
+-import           Data.Monoid (mconcat)
+-import           Database.PostgreSQL.Simple.Compat ((<>), toByteString)
++import           Database.PostgreSQL.Simple.Compat (toByteString)
+ import           Database.PostgreSQL.Simple.FromRow (FromRow(..))
+ import           Database.PostgreSQL.Simple.Types (Query(..))
+--- a/src/Database/PostgreSQL/Simple.hs
++++ b/src/Database/PostgreSQL/Simple.hs
+@@ -122,11 +122,9 @@
+
+ import           Data.ByteString.Builder (Builder, byteString, char8)
+-import           Control.Applicative ((<$>))
+ import           Control.Exception as E
+ import           Data.ByteString (ByteString)
+ import           Data.Int (Int64)
+ import           Data.List (intersperse)
+-import           Data.Monoid (mconcat)
+-import           Database.PostgreSQL.Simple.Compat ((<>), toByteString)
++import           Database.PostgreSQL.Simple.Compat (toByteString)
+ import           Database.PostgreSQL.Simple.Cursor
+ import           Database.PostgreSQL.Simple.FromField (ResultError(..))
+--- a/src/Database/PostgreSQL/Simple/Range.hs
++++ b/src/Database/PostgreSQL/Simple/Range.hs
+@@ -35,5 +35,4 @@
+                                                        Int8)
+ import           Data.Function (on)
+-import           Data.Monoid                          (mempty)
+ import           Data.Scientific                      (Scientific)
+ import qualified Data.Text.Lazy.Builder               as LT
+@@ -45,8 +44,8 @@
+                                                        zonedTimeToUTC)
+ import           Data.Typeable                        (Typeable)
+-import           Data.Word                            (Word, Word16, Word32,
++import           Data.Word                            (Word16, Word32,
+                                                        Word64, Word8)
+
+-import           Database.PostgreSQL.Simple.Compat    (scientificBuilder, (<>), toByteString)
++import           Database.PostgreSQL.Simple.Compat    (scientificBuilder, toByteString)
+ import           Database.PostgreSQL.Simple.FromField
+ import           Database.PostgreSQL.Simple.Time
+--- a/src/Database/PostgreSQL/Simple/HStore/Implementation.hs
++++ b/src/Database/PostgreSQL/Simple/HStore/Implementation.hs
+@@ -31,6 +31,4 @@
+ import qualified Data.Text.Lazy          as TL
+ import           Data.Typeable
+-import           Data.Monoid(Monoid(..))
+-import           Data.Semigroup
+ import           Database.PostgreSQL.Simple.FromField
+ import           Database.PostgreSQL.Simple.ToField
+--- a/src/Database/PostgreSQL/Simple/Copy.hs
++++ b/src/Database/PostgreSQL/Simple/Copy.hs
+@@ -40,5 +40,4 @@
+     ) where
+
+-import           Control.Applicative
+ import           Control.Concurrent
+ import           Control.Exception  ( throwIO )
+--- a/src/Database/PostgreSQL/Simple/Internal.hs
++++ b/src/Database/PostgreSQL/Simple/Internal.hs
+@@ -388,5 +388,6 @@
+                 status <- PQ.resultStatus res
+                 case status of
+-                   -- FIXME: handle PQ.CopyBoth and PQ.SingleTuple
++                   PQ.CopyBoth      -> return res
++                   PQ.SingleTuple   -> getResult h mres'
+                    PQ.EmptyQuery    -> getResult h mres'
+                    PQ.CommandOk     -> getResult h mres'
+@@ -409,5 +410,6 @@
+     status <- PQ.resultStatus result
+     case status of
+-      -- FIXME: handle PQ.CopyBoth and PQ.SingleTuple
++      PQ.CopyBoth -> throwIO $ QueryError "execute: COPY BOTH is not supported" q
++      PQ.SingleTuple -> throwIO $ QueryError "execute: unexpected single tuple" q
+       PQ.EmptyQuery -> throwIO $ QueryError "execute: Empty query" q
+       PQ.CommandOk -> do

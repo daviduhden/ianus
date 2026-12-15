@@ -1,0 +1,49 @@
+# Copyright (c) 2026, David Uhden Collado <david@uhden.dev>
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License
+# as published by the Free Software Foundation, version 3.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+# See the GNU Affero General Public License for more details.
+#
+# You should have received a copy of the
+# GNU Affero General Public License along with this program.
+# If not, see <https://www.gnu.org/licenses/>.
+--- a/src/Simplex/Messaging/Agent/Store/Postgres/DB.hs
++++ b/src/Simplex/Messaging/Agent/Store/Postgres/DB.hs
+@@ -26,9 +26,7 @@
+ import qualified Data.ByteString as B
+ import Data.ByteString.Char8 (ByteString)
+-import Data.Int (Int64)
+ import Data.Text (Text)
+ import Data.Text.Encoding (decodeUtf8)
+ import Data.Typeable (Typeable)
+-import Data.Word (Word16, Word32)
+ import Database.PostgreSQL.Simple (Connection, ResultError (..), SqlError (..), FromRow, ToRow)
+ import qualified Database.PostgreSQL.Simple as PSQL
+@@ -78,22 +76,4 @@
+   E.throwIO e {sqlErrorHint = if B.null hint then fromQuery q else hint <> ", " <> fromQuery q}
+
+--- orphan instances
+-
+--- used in FileSize
+-instance FromField Word32 where
+-  fromField field dat = do
+-    i :: Int64 <- fromField field dat
+-    if i >= 0 && i <= fromIntegral (maxBound :: Word32)
+-      then pure (fromIntegral i :: Word32)
+-      else returnError ConversionFailed field "Negative value can't be converted to Word32"
+-
+--- used in Version
+-instance FromField Word16 where
+-  fromField field dat = do
+-    i :: Int64 <- fromField field dat
+-    if i >= 0 && i <= fromIntegral (maxBound :: Word16)
+-      then pure (fromIntegral i :: Word16)
+-      else returnError ConversionFailed field "Negative value can't be converted to Word16"
+-
+ blobFieldDecoder :: Typeable k => (ByteString -> Either String k) -> FieldParser k
+ blobFieldDecoder dec f val = do

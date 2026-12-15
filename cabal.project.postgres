@@ -13,6 +13,7 @@
 -- GNU Affero General Public License along with this program.
 -- If not, see <https://www.gnu.org/licenses/>.
 import: cabal.project
+packages: vendor/current/postgresql-simple
 
 -- All libraries must agree on the types exported by the store API.
 package ianus
