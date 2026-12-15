@@ -77,6 +77,13 @@ The unit suite, real local-relay suite and manual network/failure matrix are
 distinct. Record exact versions, environment and observed outcomes separately.
 Static inspection cannot establish compilability, leak freedom or crash safety.
 
+When reviewing documentation-only diffs, compare against the worktree as
+it stood before editing, including untracked source modules. Check both
+CPP branches and preserve comments used as tool directives. The CLI embeds
+config/ianus.toml and the source worker embeds scripts/source-archive.py.
+Even comment changes there alter runtime bytes. Explain those contracts at
+the embedding sites. The inventory also fingerprints both Cabal project files.
+
 ## Administrative changes
 
 Review both CLI and daemon validation. Count wire lengths in UTF-8 bytes. Check that callers waiting in the listen backlog cannot submit an operation after abandoning the connection.

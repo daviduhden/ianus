@@ -20,6 +20,8 @@ from contextlib import closing
 from statistics import median
 from time import perf_counter_ns
 
+# Keep these predicates aligned with Ianus.Contact. This in-memory fixture
+# omits upstream indexes, migrations and SQLCipher overhead.
 pending = """
  FROM contact_requests r JOIN user_contact_links u
  ON u.user_contact_link_id=r.user_contact_link_id
@@ -86,6 +88,9 @@ def fixture(db, n):
         "INSERT INTO contact_requests VALUES(?,1,?,1,NULL)",
         ((i, i) for i in range(1, n + 1)),
     )
+    # For even n, odd contacts already have connections. Their request
+    # rows remain visible to the join but must disappear from the pending
+    # page. The final unattached invitation reserves one more contact slot.
     db.executemany(
         "INSERT INTO connections VALUES(?,1,?,'contact',0,NULL,0,NULL)",
         ((i, i) for i in range(1, n + 1, 2)),

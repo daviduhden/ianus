@@ -48,6 +48,8 @@ def revision(ref):
 
 
 def prose(document):
+    # Compare counts of normalized lines so reordering or reindenting them
+    # cannot count as new guidance. Relevance still requires human review.
     document = re.sub(r"<!--.*?-->", "", document, flags=re.DOTALL)
     return Counter(
         " ".join(line.split()).casefold()
@@ -59,6 +61,8 @@ def prose(document):
 def check(base, head):
     root = Path(git("rev-parse", "--show-toplevel").decode().rstrip("\n"))
     args = ["-C", str(root)]
+    # A range compares committed objects on both sides, even in a dirty
+    # checkout. Worktree mode includes unstaged and untracked paths as well.
     end = revision(head) if head else None
     start = (
         git("merge-base", revision(base), end).decode().strip()
