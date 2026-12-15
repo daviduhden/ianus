@@ -14,7 +14,7 @@
 -- If not, see <https://www.gnu.org/licenses/>.
 module AvatarFixture (header, metadata, pixels) where
 
-import qualified Data.ByteString as B
+import Data.ByteString qualified as B
 
 header, metadata, pixels :: B.ByteString
 -- A 1x1 RGBA PNG, with an optional ancillary tEXt chunk. Both files

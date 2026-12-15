@@ -13,7 +13,6 @@
 -- GNU Affero General Public License along with this program.
 -- If not, see <https://www.gnu.org/licenses/>.
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedStrings #-}
 
 module Ianus.GroupQueues (QueuePolicy (..), knownGroupQueues, knownLinkQueues, classifyQueues) where
@@ -30,7 +29,7 @@ import Simplex.Chat.Store (withTransaction)
 import Simplex.Chat.Types (AgentConnId (AgentConnId), User (User, userId))
 import Simplex.Messaging.Agent (getConnectionServers)
 import Simplex.Messaging.Agent.Protocol (ConnectionStats (rcvQueuesInfo), RcvQueueInfo (rcvServer))
-import qualified Simplex.Messaging.Agent.Store.DB as DB
+import Simplex.Messaging.Agent.Store.DB qualified as DB
 import Simplex.Messaging.Protocol (SMPServer)
 import System.Timeout (timeout)
 

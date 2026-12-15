@@ -15,9 +15,7 @@
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE GADTs #-}
 {-# LANGUAGE LambdaCase #-}
-{-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedStrings #-}
 
 module GatewaySpec (runGatewayTests) where
@@ -27,7 +25,7 @@ import Control.Concurrent.Async (concurrently_)
 import Control.Exception (throwIO, try)
 import Control.Monad (forM_, unless, void, when)
 import Control.Monad.Reader (runReaderT)
-import qualified Data.ByteString as B
+import Data.ByteString qualified as B
 import Data.IORef (newIORef, readIORef, writeIORef)
 import Data.Int (Int64)
 import Data.List (find, sort)
@@ -59,7 +57,7 @@ import Simplex.Chat.Store.Messages (getChatItemTTL)
 import Simplex.Chat.Types (Group (Group), GroupInfo (GroupInfo, membership), GroupLink (GroupLink, connLinkContact), GroupMember (GroupMember, memberRole), GroupProfile (GroupProfile), IsContact (contactId'), Profile (Profile, fullName), User (User, profile, userId), fromLocalProfile, groupId', groupMemberId', memberActive)
 import Simplex.Chat.Types.Shared (GroupMemberRole (GRAdmin, GRMember))
 import Simplex.Messaging.Agent.Protocol (ACreatedConnLink (ACCL), ConnReqUriData (crSmpQueues), ConnectionMode (CMInvitation), ConnectionRequestUri (CRInvitationUri), CreatedConnLink (CCLink), SConnectionMode (SCMContact, SCMInvitation), SMPQueue (qServer), simplexConnReqUri)
-import qualified Simplex.Messaging.Agent.Store.DB as DB
+import Simplex.Messaging.Agent.Store.DB qualified as DB
 import Simplex.Messaging.Crypto (KeyHash (..))
 import Simplex.Messaging.Encoding.String (strDecode, strEncode)
 import Simplex.Messaging.Protocol (ProtoServerWithAuth (..), ProtocolServer (keyHash))
@@ -67,13 +65,13 @@ import System.Directory (doesPathExist, removeFile)
 import System.FilePath ((</>))
 #if defined(dbPostgres)
 import Control.Exception (bracket)
-import qualified Database.PostgreSQL.Simple as PG
-import qualified Data.ByteString.Char8 as BC
-import qualified Data.Text as T
+import Database.PostgreSQL.Simple qualified as PG
+import Data.ByteString.Char8 qualified as BC
+import Data.Text qualified as T
 import Data.List (isPrefixOf, stripPrefix)
 import System.Environment (getEnvironment, lookupEnv)
 #else
-import qualified Database.SQLite.Simple as SQL
+import Database.SQLite.Simple qualified as SQL
 import System.Directory (copyFile)
 import System.IO (IOMode (ReadMode), withBinaryFile)
 #endif

@@ -14,7 +14,7 @@
 -- If not, see <https://www.gnu.org/licenses/>.
 module Main (main) where
 
-import qualified Ianus.CLI
+import Ianus.CLI qualified
 
 main :: IO ()
 main = Ianus.CLI.main

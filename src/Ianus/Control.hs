@@ -13,7 +13,6 @@
 -- GNU Affero General Public License along with this program.
 -- If not, see <https://www.gnu.org/licenses/>.
 {-# LANGUAGE OverloadedStrings #-}
-{-# LANGUAGE ScopedTypeVariables #-}
 
 module Ianus.Control (
     Command (..),
@@ -30,17 +29,17 @@ import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (concurrently)
 import Control.Exception (Exception, Handler (..), IOException, bracket, bracketOnError, catches, finally, onException, throwIO)
 import Control.Monad (unless, void, when)
-import qualified Data.ByteString as B
-import qualified Data.ByteString.Char8 as C
-import qualified Data.Text as T
-import qualified Data.Text.Encoding as TE
+import Data.ByteString qualified as B
+import Data.ByteString.Char8 qualified as C
+import Data.Text qualified as T
+import Data.Text.Encoding qualified as TE
 import Foreign.Marshal.Alloc (allocaBytes)
 import Foreign.Ptr (castPtr, plusPtr)
 import Ianus.Protocol
 import Ianus.RateLimit (admit, newLimiter)
 import Ianus.Security (AdminError (..), checkControlSocket, reject)
 import Network.Socket
-import qualified Network.Socket.ByteString as NS
+import Network.Socket.ByteString qualified as NS
 import System.Directory (removeFile)
 import System.Environment (lookupEnv)
 import System.FilePath ((</>))

@@ -26,7 +26,7 @@ module Ianus.Public.Language (
 ) where
 
 import Data.Text (Text)
-import qualified Data.Text as T
+import Data.Text qualified as T
 
 -- Keep the original short codes valid for both configuration and direct chat.
 data Language = English | Spanish | Russian | SimplifiedChinese deriving (Eq, Show, Enum, Bounded)

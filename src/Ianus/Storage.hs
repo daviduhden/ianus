@@ -44,16 +44,16 @@ import Data.Bits ((.&.), (.|.))
 import Data.Int (Int64)
 import Data.Maybe (catMaybes)
 #ifndef dbPostgres
-import qualified Data.Text as T
+import Data.Text qualified as T
 #endif
 #ifndef dbPostgres
-import qualified Database.SQLite.Simple as SQL
+import Database.SQLite.Simple qualified as SQL
 #endif
 import Foreign.C.Error (throwErrnoIfMinus1Retry_)
 import Foreign.C.Types (CInt (..))
 import Ianus.Database (Only)
 import Ianus.Security (ensurePrivateDirectory, reject)
-import qualified Simplex.Messaging.Agent.Store.DB as DB
+import Simplex.Messaging.Agent.Store.DB qualified as DB
 import System.FilePath (takeDirectory, (</>))
 import System.IO (SeekMode (AbsoluteSeek))
 import System.IO.Error (catchIOError, isDoesNotExistError)

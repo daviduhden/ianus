@@ -13,9 +13,7 @@
 -- You should have received a copy of the
 -- GNU Affero General Public License along with this program.
 -- If not, see <https://www.gnu.org/licenses/>.
-{-# LANGUAGE GADTs #-}
 {-# LANGUAGE LambdaCase #-}
-{-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedStrings #-}
 
 module Ianus.Contact (
@@ -92,15 +90,15 @@ import Control.Concurrent.MVar
 import Control.Concurrent.STM
 import Control.Exception (catch, mask, onException, throwIO)
 import Control.Monad (forM_, forever, unless, void, when)
-import qualified Data.ByteString as B
+import Data.ByteString qualified as B
 import Data.Char (isControl)
 import Data.Int (Int64)
 import Data.List.NonEmpty (NonEmpty ((:|)))
-import qualified Data.Map.Strict as Map
+import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
-import qualified Data.Set as Set
+import Data.Set qualified as Set
 import Data.Text (Text)
-import qualified Data.Text as T
+import Data.Text qualified as T
 import Data.Text.Encoding (decodeUtf8', encodeUtf8)
 import Data.Time.Clock (UTCTime, getCurrentTime)
 import GHC.Clock (getMonotonicTimeNSec)
@@ -109,9 +107,9 @@ import Ianus.Database (Only (..), Query, invitationIdentity)
 import Ianus.LinkRegistry (LinkKind (ContactLink, GeneratedLink), LinkRegistry, recordLink, recordNewLink, requireRegistryWritable)
 import Ianus.Public.Catalog (Permission (ContactsRead, GroupsRead))
 import Ianus.Public.Command
-import qualified Ianus.Public.Session as S
+import Ianus.Public.Session qualified as S
 import Ianus.RateLimit (Limiter, QueueResult (..), SourceWindow, admit, admitSource, emptyWindow, newLimiter, tryEnqueuePublic)
-import qualified Ianus.Security as Security
+import Ianus.Security qualified as Security
 import Ianus.Simplex.Command (sendChatCmd, sendGuardedDirect, sendGuardedGroupCmd)
 import Ianus.Storage (databasePrefix)
 import Simplex.Chat.Controller (ChatCommand (APIAcceptContact, APIAddContact, APICreateMyAddress, APIDeleteChat, APIDeleteMyAddress, APIGetChat, APIRejectContact, APISendMessages, APISetAddressSettings, APIShowMyAddress), ChatController (ChatController, chatStore, outputQ), ChatDeleteMode (CDMFull), ChatError (ChatErrorStore), ChatEvent (CEvtMemberRole, CEvtNewChatItems, CEvtReceivedContactRequest, CEvtReceivedGroupInvitation, CEvtReceivedGroupInvitationViaGroup, CEvtSubscriptionStatus, CEvtUserJoinedGroup, groupInfo, member), ChatPagination (CPLast), ChatResponse (CRAcceptingContactRequest, CRApiChat, CRContactConnectionDeleted, CRContactDeleted, CRContactRequestRejected, CRInvitation, CRNewChatItems, CRUserContactLink, CRUserContactLinkCreated, CRUserContactLinkDeleted, CRUserContactLinkUpdated), ComposedMessage (ComposedMessage), SendRef (SRDirect, SRGroup))
@@ -123,7 +121,7 @@ import Simplex.Chat.Types (AgentConnId, ConnReqInvitation, GroupInfo (membership
 import Simplex.Chat.Types.Preferences (groupPrefsFromRow, mergeGroupPreferences)
 import Simplex.Chat.Types.Shared (GroupMemberRole)
 import Simplex.Messaging.Agent.Protocol (ConnReqUriData (crSmpQueues), ConnectionRequestUri (CRContactUri, CRInvitationUri), CreatedConnLink (CCLink), SMPQueue (qServer), UserId, simplexConnReqUri)
-import qualified Simplex.Messaging.Agent.Store.DB as DB
+import Simplex.Messaging.Agent.Store.DB qualified as DB
 import Simplex.Messaging.Encoding.String (strEncode)
 import Simplex.Messaging.Protocol (SMPServer)
 import System.Timeout (timeout)

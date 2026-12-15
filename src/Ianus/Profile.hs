@@ -14,7 +14,6 @@
 -- If not, see <https://www.gnu.org/licenses/>.
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE LambdaCase #-}
-{-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedStrings #-}
 
 module Ianus.Profile (
@@ -27,15 +26,15 @@ module Ianus.Profile (
     reconcileProfile,
 ) where
 
-import qualified Codec.Picture.JPEGTurbo as Jpeg
-import qualified Codec.Picture.Spng as Png
+import Codec.Picture.JPEGTurbo qualified as Jpeg
+import Codec.Picture.Spng qualified as Png
 import Control.Exception (ErrorCall, catch)
 import Control.Monad (unless, void, when)
-import qualified Data.ByteString.Lazy as LB
+import Data.ByteString.Lazy qualified as LB
 import Data.Char (toLower)
 import Data.Maybe (fromMaybe, isJust)
-import qualified Data.Text as T
-import qualified Data.Text.Encoding as TE
+import Data.Text qualified as T
+import Data.Text.Encoding qualified as TE
 import Ianus.Config
 import Ianus.Security (printableName, readTrustedInput, reject)
 import Ianus.Simplex.Command (sendChatCmd)

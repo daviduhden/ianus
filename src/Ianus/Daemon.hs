@@ -21,14 +21,14 @@ import Control.Concurrent.MVar
 import Control.Concurrent.STM (atomically, writeTVar)
 import Control.Exception (Exception, Handler (..), IOException, bracket, catches, throwIO)
 import Control.Monad (void, when)
-import qualified Data.Text as T
+import Data.Text qualified as T
 import Ianus.Config (Config, cfgEncrypted, cfgGroupEnabled, cfgPublicPerConversation, cfgRequestsPerMinute, cfgStorageDirectory)
 import Ianus.Contact (gatewayHealth, gatewayRegistry, gatewaySession, gatewayStatus)
 import Ianus.Control
 import Ianus.Database (postgres)
 import Ianus.LinkRegistry (registryStatus)
 import Ianus.Logging
-import qualified Ianus.Profile as P
+import Ianus.Profile qualified as P
 import Ianus.Protocol (ProfileField (..), allowedInGroupMode, mutating)
 import Ianus.Public.Bot (auditSummary, operatorCommand)
 import Ianus.Public.Session (clearOperator, endpoint, serialized)
@@ -37,7 +37,7 @@ import Ianus.Simplex
 import Ianus.Storage
 import System.Posix.Files (setFileCreationMask)
 import System.Posix.Signals (installHandler, sigINT, sigTERM)
-import qualified System.Posix.Signals as Signals
+import System.Posix.Signals qualified as Signals
 
 -- The state lock spans controller startup and shutdown, including init.
 -- Revocation is durable policy, so a missing address alone cannot authorize

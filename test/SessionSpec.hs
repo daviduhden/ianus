@@ -19,13 +19,13 @@ module SessionSpec (sessionTests) where
 import Control.Concurrent.STM (atomically, modifyTVar')
 import Control.Exception (try)
 import Control.Monad (forM_, unless)
-import qualified Data.ByteString as B
+import Data.ByteString qualified as B
 import Data.Either (isLeft)
 import Data.IORef
-import qualified Data.Map.Strict as M
+import Data.Map.Strict qualified as M
 import Data.Maybe (isJust, isNothing)
 import Data.Text (Text)
-import qualified Data.Text as T
+import Data.Text qualified as T
 import Ianus.Control (authorizedRequest)
 import Ianus.Protocol
 import Ianus.Public.Bot (pageRows)

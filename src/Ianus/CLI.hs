@@ -21,16 +21,16 @@ module Ianus.CLI (main, jsonResult, qrRows) where
 import Control.Exception (catch, throwIO)
 import Control.Monad (unless, void)
 import Data.Aeson (Value, encode, object, toJSON, (.=))
-import qualified Data.ByteString as B
-import qualified Data.ByteString.Lazy.Char8 as L
+import Data.ByteString qualified as B
+import Data.ByteString.Lazy.Char8 qualified as L
 import Data.FileEmbed (embedFile)
-import qualified Data.Map.Strict as M
-import qualified Data.Text as T
-import qualified Data.Text.Encoding as TE
-import qualified Data.Text.IO as T
+import Data.Map.Strict qualified as M
+import Data.Text qualified as T
+import Data.Text.Encoding qualified as TE
+import Data.Text.IO qualified as T
 import Data.Version (showVersion)
 import Ianus.Config (Config, cfgEncrypted, cfgStorageDirectory, loadConfig)
-import qualified Ianus.Control as Control
+import Ianus.Control qualified as Control
 import Ianus.Daemon
 import Ianus.Database (backendTemplate, identityBackend)
 #ifndef dbPostgres

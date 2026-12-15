@@ -22,8 +22,8 @@ import Control.Exception (IOException, try)
 import Control.Monad (unless)
 import Data.Either (isLeft)
 import Data.IORef (modifyIORef', newIORef, readIORef)
-import qualified Data.Set as Set
-import qualified Data.Text as T
+import Data.Set qualified as Set
+import Data.Text qualified as T
 import Data.Time.Clock (addUTCTime)
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Ianus.Contact (DeliveryOutcome (..), admissionAttempt, trackDelivery)

@@ -19,12 +19,12 @@ module Ianus.Public.Session where
 import Control.Concurrent.MVar
 import Control.Concurrent.STM
 import Control.Monad (unless)
-import qualified Data.ByteString as B
+import Data.ByteString qualified as B
 import Data.Int (Int64)
-import qualified Data.Map.Strict as M
-import qualified Data.Set as S
+import Data.Map.Strict qualified as M
+import Data.Set qualified as S
 import Data.Text (Text)
-import qualified Data.Text as T
+import Data.Text qualified as T
 import Data.Time.Clock (UTCTime)
 import Data.Word (Word64)
 import GHC.Clock (getMonotonicTimeNSec)

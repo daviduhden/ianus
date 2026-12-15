@@ -20,12 +20,12 @@ import Control.Concurrent.Async (concurrently)
 import Control.Exception (bracket, try)
 import Control.Monad (unless)
 import Data.Bits ((.&.))
-import qualified Data.ByteString as B
+import Data.ByteString qualified as B
 import Data.Either (isLeft)
 import Data.List (sort)
 import Data.Text (Text)
-import qualified Data.Text as T
-import qualified Database.SQLite.Simple as SQL
+import Data.Text qualified as T
+import Database.SQLite.Simple qualified as SQL
 import Ianus.LinkRegistry
 import Ianus.Security (AdminError)
 import System.Directory (doesFileExist, removeDirectoryRecursive, removeFile)

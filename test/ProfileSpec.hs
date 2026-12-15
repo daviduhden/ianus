@@ -17,7 +17,7 @@ module ProfileSpec (profileTests) where
 import AvatarFixture (header, metadata, pixels)
 import Control.Exception (bracket, try)
 import Control.Monad (unless)
-import qualified Data.ByteString as B
+import Data.ByteString qualified as B
 import Ianus.Profile (loadAvatar)
 import Ianus.Security (AdminError (..))
 import Simplex.Chat.Types (ImageData)

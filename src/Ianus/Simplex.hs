@@ -13,9 +13,7 @@
 -- GNU Affero General Public License along with this program.
 -- If not, see <https://www.gnu.org/licenses/>.
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE GADTs #-}
 {-# LANGUAGE LambdaCase #-}
-{-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedStrings #-}
 
 module Ianus.Simplex (
@@ -66,7 +64,7 @@ import Control.Exception (bracket, finally)
 import Control.Monad (unless, void, when)
 import Control.Monad.Except (runExceptT)
 import Control.Monad.Reader (runReaderT)
-import qualified Data.ByteString as B
+import Data.ByteString qualified as B
 import Data.Int (Int64)
 import Ianus.Config
 import Ianus.Contact
@@ -94,12 +92,12 @@ import Simplex.Chat.Store.Groups (setGroupChatTTL)
 import Simplex.Chat.Store.Messages (getChatItemTTL)
 import Simplex.Chat.Store.Profiles (UserMsgReceiptSettings (UserMsgReceiptSettings), getUser, getUserAddress, getUsers, setUserProfileContactLink, updateUserAutoAcceptGroupInvitations, updateUserAutoAcceptMemberContacts, updateUserContactReceipts, updateUserGroupReceipts)
 import Simplex.Chat.Types (BoolDef (BoolDef), GroupInfo (GroupInfo, groupId), GroupRejectionReason (GRRUnknown), Profile, User (User, activeUser, clientService, userChatRelay, userId))
-import qualified Simplex.Chat.Types as Chat
+import Simplex.Chat.Types qualified as Chat
 import Simplex.Chat.Types.Shared (GroupAcceptance (GAAccepted), GroupMemberRole (GRMember, GRObserver))
 import Simplex.Messaging.Agent (disposeAgentClient)
 import Simplex.Messaging.Agent.Env.SQLite (createAgentStore)
 import Simplex.Messaging.Agent.Store.Common (DBStore (dbClosed))
-import qualified Simplex.Messaging.Agent.Store.DB as DB
+import Simplex.Messaging.Agent.Store.DB qualified as DB
 import Simplex.Messaging.Agent.Store.Interface (closeDBStore)
 import Simplex.Messaging.Agent.Store.Shared (MigrationConfig (MigrationConfig), MigrationConfirmation (MCYesUp))
 import System.FilePath (takeDirectory, takeFileName)

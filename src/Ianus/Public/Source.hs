@@ -14,11 +14,8 @@
 -- If not, see <https://www.gnu.org/licenses/>.
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE GADTs #-}
 {-# LANGUAGE LambdaCase #-}
-{-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedStrings #-}
-{-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE TemplateHaskell #-}
 
 module Ianus.Public.Source (SourceQueue, withSourceWorker, requestSource) where
@@ -27,10 +24,10 @@ import Control.Concurrent.Async (link, withAsync)
 import Control.Concurrent.STM
 import Control.Exception (Handler (..), IOException, catch, catches)
 import Control.Monad (forM_, forever, unless, void, when)
-import qualified Data.ByteString.Char8 as B
+import Data.ByteString.Char8 qualified as B
 import Data.FileEmbed (embedFile)
 import Data.List.NonEmpty (NonEmpty ((:|)))
-import qualified Data.Text as T
+import Data.Text qualified as T
 import GHC.Clock (getMonotonicTimeNSec)
 import Ianus.Config
 import Ianus.Contact (Gateway, gatewayPrefix, gatewaySession, withGatewayController)
@@ -48,8 +45,8 @@ import Simplex.Chat.Protocol (MsgContent (MCFile), MsgPriority (MPNormal))
 import Simplex.Chat.Store (withTransaction)
 import Simplex.Chat.Types (IsContact (contactId'), User (User, activeUser, userId), aUserId, groupId')
 import Simplex.Messaging.Agent.Client (agentClientStore)
-import qualified Simplex.Messaging.Agent.Store.DB as DB
-import qualified Simplex.Messaging.Crypto.File as CF
+import Simplex.Messaging.Agent.Store.DB qualified as DB
+import Simplex.Messaging.Crypto.File qualified as CF
 import Simplex.Messaging.Encoding.String (strEncode)
 import Simplex.Messaging.Transport.Client (SocksAuth (..), SocksProxyWithAuth (..))
 import System.Directory (createDirectory, doesFileExist, listDirectory, removeDirectoryRecursive)

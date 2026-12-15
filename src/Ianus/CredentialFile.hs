@@ -18,9 +18,9 @@
 module Ianus.CredentialFile (credentialAccessOK, matchesServiceReadACL) where
 
 import Data.Bits ((.&.))
-import qualified Data.ByteString as B
-import qualified Data.ByteString.Builder as Builder
-import qualified Data.ByteString.Lazy as L
+import Data.ByteString qualified as B
+import Data.ByteString.Builder qualified as Builder
+import Data.ByteString.Lazy qualified as L
 import System.Posix.Files (FileStatus, fileMode, fileOwner, isRegularFile)
 import System.Posix.Types (Fd, UserID)
 #ifdef linux_HOST_OS

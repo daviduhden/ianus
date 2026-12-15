@@ -29,10 +29,10 @@ module Ianus.Security (
 import Control.Exception (Exception, bracket, bracketOnError, catch, throwIO)
 import Control.Monad (unless, when)
 import Data.Bits ((.&.))
-import qualified Data.ByteString as B
+import Data.ByteString qualified as B
 import Data.Char (GeneralCategory (..), generalCategory, isAsciiLower, isAsciiUpper, isDigit, ord)
 import Data.List (isPrefixOf)
-import qualified Data.Text as T
+import Data.Text qualified as T
 import Ianus.CredentialFile (credentialAccessOK)
 import Ianus.Database (postgres)
 import Numeric (showHex)
@@ -41,7 +41,7 @@ import System.Environment (lookupEnv)
 import System.FilePath (dropTrailingPathSeparator, isAbsolute, splitDirectories, takeDirectory, takeFileName, (</>))
 import System.IO (hClose)
 import System.IO.Error (catchIOError, isAlreadyExistsError)
-import qualified System.Posix.Directory as D
+import System.Posix.Directory qualified as D
 import System.Posix.Files
 import System.Posix.IO
 import System.Posix.Types (UserID)

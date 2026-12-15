@@ -13,9 +13,7 @@
 -- GNU Affero General Public License along with this program.
 -- If not, see <https://www.gnu.org/licenses/>.
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE GADTs #-}
 {-# LANGUAGE LambdaCase #-}
-{-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedStrings #-}
 
 module Ianus.Group (
@@ -48,7 +46,7 @@ import Control.Concurrent.Async (link, withAsync)
 import Control.Concurrent.STM (TMVar, atomically, newEmptyTMVarIO, readTVarIO, takeTMVar)
 import Control.Exception (catch)
 import Control.Monad (unless, void)
-import qualified Data.ByteString as B
+import Data.ByteString qualified as B
 import Data.Int (Int64)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
@@ -71,7 +69,7 @@ import Simplex.Chat.Types.Preferences (SGroupFeature (SGFFiles))
 import Simplex.Chat.Types.Shared (GroupMemberRole (GRAdmin, GRMember, GRObserver, GROwner))
 import Simplex.Messaging.Agent.Protocol (ConnReqUriData (crClientData, crSmpQueues), ConnectionRequestUri (CRContactUri, CRInvitationUri), CreatedConnLink (CCLink), SMPQueue (qServer), simplexConnReqUri)
 import Simplex.Messaging.Agent.Store.Common (DBStore)
-import qualified Simplex.Messaging.Agent.Store.DB as DB
+import Simplex.Messaging.Agent.Store.DB qualified as DB
 import Simplex.Messaging.Encoding.String (strDecode, strEncode)
 import Simplex.Messaging.Protocol (SMPServer)
 import Simplex.Messaging.Util (decodeJSON)

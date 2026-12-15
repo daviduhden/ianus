@@ -19,11 +19,11 @@ module StoreSpec (storeTests) where
 
 import Control.Exception (bracket, try)
 import Control.Monad (unless)
-import qualified Data.ByteString as B
+import Data.ByteString qualified as B
 import Ianus.Security (AdminError)
 import Ianus.Storage
 #ifndef dbPostgres
-import qualified Simplex.Messaging.Agent.Store.DB as DB
+import Simplex.Messaging.Agent.Store.DB qualified as DB
 import Simplex.Messaging.Agent.Store.SQLite.DB (TrackQueries (TQOff))
 #endif
 import System.Directory (removeDirectoryRecursive, removeFile)

@@ -186,6 +186,10 @@ Use .sh for POSIX shell scripts and .ksh for Korn shell scripts. When renaming o
 check Cabal source lists, workflow commands and installation examples. Install
 the OpenBSD service script as /etc/rc.d/ianus so rcctl uses the service name.
 
+Keep GHC2024 in the common Ianus settings. Check local helper types under
+MonoLocalBinds when migrating modules and keep extensions outside the
+edition, such as DataKinds and LambdaCase, explicit where needed. Build
+both test suites with each backend to cover conditional modules.
 When refreshing the three Typeable patches, preserve decoder constraints
 and runtime casts. Verify the patched SQLCipher path against the source
 inventory and the Cabal plan.

@@ -17,14 +17,14 @@
 module CommandParitySpec (commandParityTests) where
 
 import Control.Monad (forM_, unless)
-import qualified Data.ByteString as B
+import Data.ByteString qualified as B
 import Data.Maybe (isNothing)
-import qualified Data.Text as T
-import qualified Data.Text.Encoding as TE
+import Data.Text qualified as T
+import Data.Text.Encoding qualified as TE
 import Ianus.Protocol
 import Ianus.Public.Catalog
-import qualified Ianus.Public.Language as L
-import qualified Simplex.Chat.Markdown as Markdown
+import Ianus.Public.Language qualified as L
+import Simplex.Chat.Markdown qualified as Markdown
 
 commandParityTests :: IO ()
 commandParityTests = do

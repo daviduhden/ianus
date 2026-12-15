@@ -19,12 +19,12 @@ module ConfigSpec (run) where
 
 import Control.Exception (IOException, bracket, bracket_, try)
 import Control.Monad (forM_, unless, when)
-import qualified Data.ByteString as B
-import qualified Data.List.NonEmpty as NE
+import Data.ByteString qualified as B
+import Data.List.NonEmpty qualified as NE
 import Data.Maybe (isJust, isNothing)
-import qualified Data.Text as T
-import qualified Data.Text.Encoding as TEncoding
-import qualified Data.Text.IO as T
+import Data.Text qualified as T
+import Data.Text.Encoding qualified as TEncoding
+import Data.Text.IO qualified as T
 import Ianus.Config
 import Ianus.CredentialFile (matchesServiceReadACL)
 import Ianus.Database (backendTemplate, postgres)
@@ -32,10 +32,10 @@ import Ianus.GroupQueues (QueuePolicy (..), classifyQueues)
 import Ianus.Network
 import Ianus.Public.Language (Language (..))
 import Ianus.Security (AdminError, credential)
-import qualified Network.Socket as Socket
+import Network.Socket qualified as Socket
 import Simplex.Chat (defaultChatConfig)
-import qualified Simplex.Chat.Controller as C
-import qualified Simplex.Messaging.Client as N
+import Simplex.Chat.Controller qualified as C
+import Simplex.Messaging.Client qualified as N
 import Simplex.Messaging.Crypto (KeyHash (..))
 import Simplex.Messaging.Encoding.String (strDecode, strEncode)
 import Simplex.Messaging.Protocol (ProtoServerWithAuth (..), ProtocolServer (..), legacyStrEncodeServer)

@@ -13,7 +13,6 @@
 -- GNU Affero General Public License along with this program.
 -- If not, see <https://www.gnu.org/licenses/>.
 {-# LANGUAGE DataKinds #-}
-{-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE RecordWildCards #-}
 
@@ -69,19 +68,19 @@ module Ianus.Config (
 import Control.Exception (IOException, catch)
 import Control.Monad (foldM, unless, when)
 import Data.ByteArray.Encoding (Base (Base32), convertFromBase)
-import qualified Data.ByteString as B
-import qualified Data.ByteString.Char8 as BC
+import Data.ByteString qualified as B
+import Data.ByteString.Char8 qualified as BC
 import Data.Char (isAscii, isAsciiLower, isAsciiUpper, isControl, isDigit, toLower, toUpper)
 import Data.Foldable (traverse_)
 import Data.Int (Int64)
 import Data.List (isSuffixOf, nub)
 import Data.List.NonEmpty (NonEmpty)
-import qualified Data.List.NonEmpty as NE
-import qualified Data.Map.Strict as M
+import Data.List.NonEmpty qualified as NE
+import Data.Map.Strict qualified as M
 import Data.Maybe (isJust)
 import Data.Text (Text)
-import qualified Data.Text as T
-import qualified Data.Text.Encoding as TE
+import Data.Text qualified as T
+import Data.Text.Encoding qualified as TE
 import Ianus.Database (identityBackend, postgres)
 import Ianus.Public.Language (Language (English), parseLanguage)
 import Ianus.Security (AdminError (..), readPrivateCredential, readTrustedInput)
@@ -102,7 +101,7 @@ import Simplex.Messaging.Protocol (
 import Simplex.Messaging.Transport.Client (SocksAuth (..), SocksProxyWithAuth (..), TransportHost (..))
 import System.FilePath (isAbsolute, normalise, splitDirectories, (</>))
 import Text.Read (readMaybe)
-import qualified Toml
+import Toml qualified
 
 -- Deliberately opaque, with no Show instance: server creation passwords may
 -- be present after resolving credentials. The constructor stays private,

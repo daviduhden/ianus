@@ -17,9 +17,9 @@ module Ianus.RateLimit (Limiter, newLimiter, admit, advance, SourceWindow, empty
 import Control.Concurrent.MVar
 import Control.Concurrent.STM (STM, TBQueue, TVar, isFullTBQueue, readTVar, writeTBQueue, writeTVar)
 import Control.Monad (void)
-import qualified Data.Map.Strict as Map
+import Data.Map.Strict qualified as Map
 import Data.Sequence (Seq, (|>))
-import qualified Data.Sequence as Seq
+import Data.Sequence qualified as Seq
 import Data.Word (Word64)
 import GHC.Clock (getMonotonicTimeNSec)
 

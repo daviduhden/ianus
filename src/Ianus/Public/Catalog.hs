@@ -28,17 +28,17 @@ module Ianus.Public.Catalog (
 ) where
 
 import Control.Monad (guard)
-import qualified Data.ByteString as B
+import Data.ByteString qualified as B
 import Data.Char (isControl)
 import Data.Int (Int64)
 import Data.List (nub)
 import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Text (Text)
-import qualified Data.Text as T
-import qualified Data.Text.Encoding as TE
+import Data.Text qualified as T
+import Data.Text.Encoding qualified as TE
 import Ianus.Protocol (Command (..), ProfileField (..), mutating, parseContactId)
 import Ianus.Public.Language (Language (..))
-import qualified Ianus.Public.Language as L
+import Ianus.Public.Language qualified as L
 
 data Permission
     = StatusRead

@@ -13,7 +13,6 @@
 -- GNU Affero General Public License along with this program.
 -- If not, see <https://www.gnu.org/licenses/>.
 {-# LANGUAGE OverloadedStrings #-}
-{-# LANGUAGE ScopedTypeVariables #-}
 
 module Ianus.LinkRegistry.Postgres (
     LinkRegistry,
@@ -29,13 +28,13 @@ module Ianus.LinkRegistry.Postgres (
 import Control.Concurrent.MVar (MVar, newMVar, withMVar)
 import Control.Exception (Handler (..), IOException, catches)
 import Control.Monad (unless, void, when)
-import qualified Data.ByteString as B
+import Data.ByteString qualified as B
 import Data.IORef (IORef, newIORef, readIORef, writeIORef)
 import Data.Int (Int64)
 import Data.Text (Text)
-import qualified Data.Text as T
-import qualified Data.Text.Encoding as TE
-import qualified Database.PostgreSQL.Simple as PG
+import Data.Text qualified as T
+import Data.Text.Encoding qualified as TE
+import Database.PostgreSQL.Simple qualified as PG
 import Database.PostgreSQL.Simple.Types (Binary (..), Identifier (..))
 import Ianus.Security (reject)
 

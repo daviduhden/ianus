@@ -13,21 +13,20 @@
 -- GNU Affero General Public License along with this program.
 -- If not, see <https://www.gnu.org/licenses/>.
 {-# LANGUAGE DuplicateRecordFields #-}
-{-# LANGUAGE NamedFieldPuns #-}
 
 module Ianus.Network (networkConfig, networkOptions, integrationSafe) where
 
 import Data.List.NonEmpty (NonEmpty ((:|)))
-import qualified Data.List.NonEmpty as NE
+import Data.List.NonEmpty qualified as NE
 import Data.Maybe (isNothing)
 import Ianus.Config
-import qualified Simplex.Chat.Controller as C
+import Simplex.Chat.Controller qualified as C
 import Simplex.Chat.Library.Commands (updateNetworkConfig)
-import qualified Simplex.Chat.Operators as Ops
-import qualified Simplex.Chat.Options as O
-import qualified Simplex.Messaging.Agent.Env.SQLite as A
-import qualified Simplex.Messaging.Agent.RetryInterval as Retry
-import qualified Simplex.Messaging.Client as N
+import Simplex.Chat.Operators qualified as Ops
+import Simplex.Chat.Options qualified as O
+import Simplex.Messaging.Agent.Env.SQLite qualified as A
+import Simplex.Messaging.Agent.RetryInterval qualified as Retry
+import Simplex.Messaging.Client qualified as N
 import Simplex.Messaging.Protocol (ProtoServerWithAuth (..), ProtocolServer (..))
 import Simplex.Messaging.Transport.Client (TransportHost (..))
 

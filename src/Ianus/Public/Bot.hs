@@ -25,14 +25,14 @@ import Control.Concurrent.Async (link, withAsync)
 import Control.Concurrent.STM hiding (check)
 import Control.Exception (IOException, catch, onException)
 import Control.Monad (forM_, forever, unless, void, when)
-import qualified Data.ByteString as B
+import Data.ByteString qualified as B
 import Data.Int (Int64)
-import qualified Data.Map.Strict as M
+import Data.Map.Strict qualified as M
 import Data.Maybe (fromMaybe)
-import qualified Data.Set as Set
+import Data.Set qualified as Set
 import Data.Text (Text)
-import qualified Data.Text as T
-import qualified Data.Text.Encoding as TE
+import Data.Text qualified as T
+import Data.Text.Encoding qualified as TE
 import Data.Time.Clock (UTCTime, getCurrentTime)
 import GHC.Clock (getMonotonicTimeNSec)
 import Ianus.Config
@@ -43,7 +43,7 @@ import Ianus.Protocol
 import Ianus.Public.Catalog
 import Ianus.Public.Command (GroupRequest (..), PublicOperation (..), directCommand, groupRequest)
 import Ianus.Public.Language (languageCommand, languageName)
-import qualified Ianus.Public.Language as L
+import Ianus.Public.Language qualified as L
 import Ianus.Public.QR (chatQR)
 import Ianus.Public.Session
 import Ianus.Public.Source (SourceQueue, requestSource, withSourceWorker)

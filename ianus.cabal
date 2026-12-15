@@ -43,7 +43,7 @@ flag client_postgres
 
 -- The test fixtures use the same CPP branches and driver types as Ianus.
 common settings
-  default-language: Haskell2010
+  default-language: GHC2024
   ghc-options: -Wall
   if flag(client_postgres)
     cpp-options: -DdbPostgres

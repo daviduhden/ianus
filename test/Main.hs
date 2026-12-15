@@ -17,14 +17,14 @@
 module Main (main) where
 
 import CommandParitySpec (commandParityTests)
-import qualified ConfigSpec
+import ConfigSpec qualified
 import Control.Monad (unless)
 import Data.Aeson (eitherDecodeStrict')
-import qualified Data.ByteString as B
+import Data.ByteString qualified as B
 import Data.Either (isLeft, isRight)
 import Data.Fixed (Pico)
-import qualified Data.Sequence as Seq
-import qualified Data.Text as T
+import Data.Sequence qualified as Seq
+import Data.Text qualified as T
 import Data.Time (UTCTime)
 import Data.Word (Word64)
 import Ianus.Protocol (Command (SendText), encodeRequest, parseCommand)

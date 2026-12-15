@@ -17,9 +17,9 @@
 module QRChatSpec (qrChatTests) where
 
 import Control.Monad (unless)
-import qualified Data.ByteString as B
-import qualified Data.Text as T
-import qualified Data.Text.Encoding as TE
+import Data.ByteString qualified as B
+import Data.Text qualified as T
+import Data.Text.Encoding qualified as TE
 import Ianus.CLI (qrRows)
 import Ianus.Public.QR (chatQR)
 

@@ -16,11 +16,11 @@
 
 module Ianus.Public.QR (qrRows, chatQR) where
 
-import qualified Codec.QRCode as QR
+import Codec.QRCode qualified as QR
 import Control.Monad (guard)
-import qualified Data.ByteString as B
-import qualified Data.Text as T
-import qualified Data.Text.Encoding as TE
+import Data.ByteString qualified as B
+import Data.Text qualified as T
+import Data.Text.Encoding qualified as TE
 
 -- Return the matrix shared with the CLI, including four white modules
 -- on every edge. Even an all-numeric QR symbol holds fewer than 8192

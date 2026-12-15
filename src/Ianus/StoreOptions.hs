@@ -18,7 +18,7 @@
 module Ianus.StoreOptions (withStoreOptions) where
 
 import Control.Monad (unless, when)
-import qualified Data.ByteString as B
+import Data.ByteString qualified as B
 import Ianus.Config (Config, cfgEncrypted, cfgLinkRegistryMaxBytes, linkRegistryPath)
 import Ianus.LinkRegistry (LinkRegistry)
 import Ianus.Security (reject)
@@ -29,8 +29,8 @@ import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (link, withAsync)
 import Control.Exception (bracket)
 import Control.Monad (forever, forM_)
-import qualified Data.ByteString.Char8 as BC
-import qualified Database.PostgreSQL.Simple as PG
+import Data.ByteString.Char8 qualified as BC
+import Database.PostgreSQL.Simple qualified as PG
 import Ianus.LinkRegistry.Postgres (openRegistry, probeRegistry)
 import Ianus.Security (readTrustedInput)
 import Simplex.Chat.Options.DB (agentSuffix, chatSuffix)
@@ -39,7 +39,7 @@ import System.IO (hClose)
 import System.Posix.IO (OpenFileFlags (..), OpenMode (ReadOnly, WriteOnly), closeFd, defaultFileFlags, dup, fdToHandle, openFd)
 import System.Posix.Unistd (fileSynchronise)
 #else
-import qualified Data.ByteArray as BA
+import Data.ByteArray qualified as BA
 import Ianus.Config (cfgEncryptLinks)
 import Ianus.LinkRegistry (hasRegisteredLinks, linkCredential, withLinkRegistryKey)
 import Simplex.Messaging.Agent.Store.SQLite.DB (TrackQueries (TQOff))

@@ -26,11 +26,11 @@ module Ianus.Protocol (
 ) where
 
 import Control.Monad (guard)
-import qualified Data.ByteString as B
-import qualified Data.ByteString.Char8 as C
+import Data.ByteString qualified as B
+import Data.ByteString.Char8 qualified as C
 import Data.Int (Int64)
 import Data.Text (Text)
-import qualified Data.Text.Encoding as TE
+import Data.Text.Encoding qualified as TE
 import Text.Read (readMaybe)
 
 -- The CLI and permitted chat actions share Command values. Each caller must

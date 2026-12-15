@@ -14,7 +14,6 @@
 -- If not, see <https://www.gnu.org/licenses/>.
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE LambdaCase #-}
-{-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedStrings #-}
 
 module ProfileIntegration (profileIntegration) where
@@ -22,7 +21,7 @@ module ProfileIntegration (profileIntegration) where
 import AvatarFixture (header, metadata, pixels)
 import Control.Exception (bracket, try)
 import Control.Monad (unless, void)
-import qualified Data.ByteString as B
+import Data.ByteString qualified as B
 import Ianus.Config (Config, cfgBiography, cfgDescription, cfgFullName, cfgImage)
 import Ianus.Profile (ProfileCommand (..), checkProfilePrivacy, desiredProfile, profileAdmin)
 import Ianus.Security (AdminError)

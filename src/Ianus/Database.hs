@@ -27,7 +27,7 @@ module Ianus.Database (
 ) where
 
 import Data.Text (Text)
-import qualified Data.Text as T
+import Data.Text qualified as T
 #if defined(dbPostgres)
 import Database.PostgreSQL.Simple (Only (..), Query)
 #else

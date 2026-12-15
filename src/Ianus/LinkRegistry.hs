@@ -14,7 +14,6 @@
 -- If not, see <https://www.gnu.org/licenses/>.
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE OverloadedStrings #-}
-{-# LANGUAGE ScopedTypeVariables #-}
 
 #if defined(dbPostgres)
 module Ianus.LinkRegistry (LinkRegistry, LinkKind (..), recordLink, recordNewLink, requireRegistryWritable, registryStatus) where
@@ -38,15 +37,15 @@ module Ianus.LinkRegistry (
 import Control.Concurrent.MVar (MVar, newMVar, withMVar)
 import Control.Exception (bracket, bracketOnError, catch, throwIO)
 import Control.Monad (unless, when)
-import qualified Data.ByteString as B
+import Data.ByteString qualified as B
 import Data.IORef (IORef, newIORef, readIORef, writeIORef)
 import Data.Int (Int64)
 import Data.List (sort)
 import Data.Maybe (catMaybes, isJust)
 import Data.Text (Text)
-import qualified Data.Text as T
-import qualified Data.Text.Encoding as TE
-import qualified Database.SQLite.Simple as SQL
+import Data.Text qualified as T
+import Data.Text.Encoding qualified as TE
+import Database.SQLite.Simple qualified as SQL
 import Ianus.Security (ensurePrivateDirectory, readPrivateCredential, reject)
 import Ianus.Storage (fileStatus, markEstablished, privateRegularFile, requireEncryptionBackend, wasEstablished)
 import System.FilePath (takeDirectory)

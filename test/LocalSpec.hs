@@ -13,21 +13,20 @@
 -- GNU Affero General Public License along with this program.
 -- If not, see <https://www.gnu.org/licenses/>.
 {-# LANGUAGE OverloadedStrings #-}
-{-# LANGUAGE ScopedTypeVariables #-}
 
 module LocalSpec (localTests) where
 
 import Control.Concurrent.Async (concurrently, link, withAsync)
 import Control.Concurrent.MVar (newMVar, readMVar, tryReadMVar)
-import qualified Control.Concurrent.STM as STM
+import Control.Concurrent.STM qualified as STM
 import Control.Exception (IOException, bracket, throwIO, try)
 import Control.Monad (unless)
 import Data.Aeson (object, toJSON, (.=))
 import Data.Bits ((.&.))
-import qualified Data.ByteString as B
+import Data.ByteString qualified as B
 import Data.IORef (newIORef, readIORef, writeIORef)
-import qualified Data.Sequence as Seq
-import qualified Data.Text as T
+import Data.Sequence qualified as Seq
+import Data.Text qualified as T
 import Ianus.CLI (jsonResult, qrRows)
 import Ianus.Contact (withAddressChange)
 import Ianus.Control
@@ -36,7 +35,7 @@ import Ianus.RateLimit
 import Ianus.Security (AdminError (..), checkPrivateDirectory, checkStateLocation, ensurePrivateDirectory, printableName)
 import Ianus.Storage
 import Network.Socket
-import qualified Network.Socket.ByteString as NS
+import Network.Socket.ByteString qualified as NS
 import System.Directory (removeDirectoryRecursive, removeFile)
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))

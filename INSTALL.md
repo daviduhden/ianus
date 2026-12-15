@@ -28,6 +28,7 @@ before initialization. Rebuilding does not migrate an identity.
 ## Build prerequisites
 
 Use GHC 9.14.2 and cabal-install 3.16.1.0 on Linux amd64 or arm64.
+Ianus uses GHC2024 for its library, executable and both test suites.
 The Cabal projects select `ghc-9.14.2` on PATH. If your installation only
 provides `ghc`, check `ghc --numeric-version` and pass its absolute path
 with `--with-compiler`. SimpleXMQ requires base 4.22 and template-haskell
