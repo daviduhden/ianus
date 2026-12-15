@@ -22,8 +22,9 @@ import qualified Data.ByteString as B
 import qualified Data.Text as T
 import qualified Data.Text.Encoding as TE
 
--- Even an all-numeric QR symbol holds fewer than 8192 characters. Avoid
--- asking the encoder to segment a large, valid plain-text control reply.
+-- Return the matrix shared with the CLI, including four white modules
+-- on every edge. Even an all-numeric QR symbol holds fewer than 8192
+-- characters, so reject larger control replies before segmentation.
 qrRows :: T.Text -> Maybe (Int, [[Bool]])
 qrRows address
     | T.length address > 8192 = Nothing

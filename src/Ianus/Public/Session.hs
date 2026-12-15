@@ -34,7 +34,9 @@ import Ianus.Security (reject)
 import Simplex.Chat.Types (AgentConnId)
 import System.IO (IOMode (ReadMode), withBinaryFile)
 
--- One session belongs to exactly one controller and local user.
+-- A session belongs to one controller and local user. Peer keys include
+-- the delivering connection so a replacement connection cannot inherit
+-- a ticket, cursor or personal invitation reference.
 data Peer = Direct !Int64 !AgentConnId | Member !Int64 !Int64 !AgentConnId deriving (Eq, Ord)
 data Grant = Grant !AgentConnId !UTCTime ![Permission] !(S.Set Permission)
 data Outcome = Acknowledgement !Text | NewAddress
@@ -59,9 +61,13 @@ newSession = do
     lock <- newMVar ()
     atomically $ Session lock <$> newTVar Nothing <*> newTVar M.empty <*> newTVar M.empty <*> newTVar M.empty <*> newTVar M.empty <*> newTVar M.empty <*> newTVar M.empty <*> newTVar M.empty <*> newTVar S.empty <*> newTVar M.empty
 
+-- Use this gate across IO that must not race with local grant changes.
+-- STM protects individual state transitions, not a whole controller call.
 serialized :: Session -> IO a -> IO a
 serialized s action = withMVar (serial s) $ const action
 
+-- Eviction follows key order. A ticket or reference can disappear under
+-- load even if it was issued recently.
 boundedInsert :: (Ord k) => Int -> k -> v -> M.Map k v -> M.Map k v
 boundedInsert limit key value m
     | M.member key m || M.size m < limit = M.insert key value m
@@ -87,6 +93,8 @@ clearOperator s cid = do
     modifyTVar' (tickets s) (M.filterWithKey (\k _ -> other k))
     modifyTVar' (cursors s) (M.filterWithKey (\k _ -> other k))
 
+-- The one-minute deadline uses monotonic nanoseconds. The saved action receives
+-- a fresh validation callback for the item carrying the confirmation code.
 challenge :: Session -> Peer -> (IO () -> IO Outcome) -> IO Text
 challenge s peer action = do
     code <- reference
@@ -94,7 +102,8 @@ challenge s peer action = do
     atomically $ modifyTVar' (tickets s) $ boundedInsert 128 peer (Ticket (now + 60000000000) code action) . M.filter (\(Ticket end _ _) -> now < end)
     pure code
 
--- Consume before execution so failure cannot re-arm an operation.
+-- Any attempt by this peer consumes its ticket, even a wrong code. Remove
+-- it in STM before running the action so an IO failure cannot re-arm it.
 consume :: Session -> Peer -> Word64 -> Text -> STM (Maybe (IO () -> IO Outcome))
 consume s peer now code = do
     pending <- readTVar (tickets s)
@@ -103,8 +112,9 @@ consume s peer now code = do
         Just (Ticket end expected run) | now < end && code == expected -> Just run
         _ -> Nothing
 
--- The worker is single threaded. Suppress duplicate group replies from the
--- same member without letting a member suppress another member's request.
+-- The single public worker sequences this read, action and write. The
+-- ten-second interval starts when the action returns. For a source job
+-- this can precede submission, so the timestamp is no delivery receipt.
 quietGroup :: Session -> Peer -> Text -> IO () -> IO ()
 quietGroup s peer kind send = do
     now <- getMonotonicTimeNSec

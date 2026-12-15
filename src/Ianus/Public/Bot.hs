@@ -15,6 +15,9 @@
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedStrings #-}
 
+-- Route admitted chat items to local replies or authorized daemon commands.
+-- Contact owns the event queues and supplies a check that can be repeated
+-- after waiting for a worker, the session gate or an upstream entity lock.
 module Ianus.Public.Bot (runBot, operatorCommand, auditSummary, pageRows) where
 
 import Control.Concurrent (threadDelay)
@@ -97,6 +100,9 @@ record s perm ok =
 languageFor :: Config -> Session -> Peer -> IO Language
 languageFor cfg s peer = M.findWithDefault (cfgBotLanguage cfg) peer <$> readTVarIO (languages s)
 
+-- Compare the broker timestamp with the local grant time. This keeps a
+-- command queued before a grant from gaining that permission while it waits.
+-- Clock skew between the broker and daemon can affect this decision.
 rights :: Config -> Gateway -> Peer -> UTCTime -> IO [Permission]
 rights cfg gw peer stamp
     | not (cfgRemoteEnabled cfg) = pure []
@@ -111,8 +117,9 @@ rights cfg gw peer stamp
                 _ -> pure []
         _ -> pure []
 
--- Notices are opt-in invalidations. Only a category is retained and each
--- subscribed contact receives at most one digest per minute.
+-- Notices are best effort. Drain categories once per pass so a slow or
+-- failed send cannot replay the batch. A grant can change while waiting
+-- for the serial gate, so compare its connection, issue time and choices.
 notifyLoop :: Config -> Gateway -> IO ()
 notifyLoop cfg gw = forever $ do
     threadDelay 60000000
@@ -171,6 +178,8 @@ handle sources cfg gw op quote origin stamp validate = do
         general permissions = case directInformation lang body of
             Just info -> answer info
             Nothing -> answer $ directHelp lang permissions (fromMaybe "" $ T.stripPrefix "!help " body)
+        -- The ticket closure retains the original request's checks. Supply the
+        -- confirmation item's check separately so both must still be valid.
         confirm code = serialized s $ do
             now <- getMonotonicTimeNSec
             action <- atomically $ consume s peer now code
@@ -235,6 +244,8 @@ handle sources cfg gw op quote origin stamp validate = do
                         maybe (answer $ tr L.NoPage) operator target
                     | "!help" `T.isPrefixOf` body || directInformation lang body /= Nothing -> general visible
                     | otherwise -> operator body
+        -- A group can receive the requested attachment, but the shared
+        -- source worker must suppress busy and unavailable replies there.
         group gid = case groupRequest body of
             Just (GroupLinkRequest qr)
                 | groupCommandEnabled cfg gid "link" ->
@@ -294,6 +305,9 @@ navigate s peer direction = do
                 _ -> reject "No page."
         _ -> reject "No page."
 
+-- Only paged results with a leading numeric ID can be continued. Use the
+-- last displayed ID as the exclusive offset so the first hidden row remains
+-- eligible on the next read, even if IDs are sparse.
 pageRows :: Text -> ([Text], Maybe Int64)
 pageRows text = (visible, continuation)
   where
@@ -409,8 +423,9 @@ prompt s peer lang label answer action = do
     answer message
         `onException` atomically (cancel s peer)
 
--- Compare the selected entity again at confirmation. Issuance/revocation
--- must bind to the exact previous link, even when the group ID is unchanged.
+-- Return a check to run at confirmation. A group ID can survive a change
+-- of membership or link. Revocation compares the actual URI, while
+-- reconciliation and membership actions compare membership and status.
 snapshot :: Gateway -> Command -> IO (IO ())
 snapshot gw command = case command of
     GroupRevokeLink gid -> unchanged ((,) <$> membershipIdentity gw gid <*> groupInvitationLinkFor gw gid)
@@ -439,8 +454,10 @@ snapshot gw command = case command of
             _ -> reject "Pending request not found."
     profile = readTVarIO (endpoint $ gatewaySession gw) >>= maybe (reject "Control unavailable.") ($ ProfileShow)
 
--- Only operations from the permission catalog
--- and owner-checked revocation enter this private transport.
+-- The caller holds the session gate. The permission labels the audit
+-- counter. Authorization comes from the supplied check, which runs after
+-- the private socket handshake. The daemon endpoint dispatches directly
+-- because taking the same session gate again would deadlock.
 runAuthorized :: Gateway -> Permission -> Command -> IO () -> IO Text
 runAuthorized gw permission command validate = do
     handleCommand <- readTVarIO (endpoint s) >>= maybe (reject "Control unavailable.") pure
@@ -470,6 +487,8 @@ executeChat gw peer lang body permission command validate answer = do
     if needsConfirmation command
         then do
             checkTarget <- snapshot gw command
+            -- Keep user-supplied message and profile text out of the prompt.
+            -- The closure below still captures the full command.
             let label = case command of
                     SendText n _ -> "!message send " <> decimal n
                     ProfileSet{} -> T.takeWhile (/= ' ') (T.drop 9 body)

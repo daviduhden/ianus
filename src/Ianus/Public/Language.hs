@@ -52,6 +52,8 @@ languageCommand body = T.stripPrefix "!language " body >>= parseLanguage
 languageName :: Language -> Text
 languageName lang = translate lang "English (US)" "Español (España)" "Русский" "简体中文"
 
+-- Phrase tables use the same positional order throughout the chat UI.
+-- Pass only display text here. Command tokens and wire values stay stable.
 translate :: Language -> Text -> Text -> Text -> Text -> Text
 translate English en _ _ _ = en
 translate Spanish _ es _ _ = es
@@ -228,7 +230,9 @@ render lang phrase =
   where
     tr = translate lang
 
--- Only for fixed controller results, never names, chat history or links.
+-- Translate recognized controller states and the fixed parts of the
+-- profile summary. Unknown results pass through verbatim. Callers must
+-- keep names, message bodies and bearer links out of this formatter.
 statusText :: Language -> Text -> Text
 statusText lang value = case value of
     "ready" -> tr "Ready." "Servicio listo." "Сервис готов." "服务已就绪。"

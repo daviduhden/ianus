@@ -33,6 +33,9 @@ qrChatTests = do
                     T.length line == width + 2
                         && T.isPrefixOf "\x2800" line
                         && T.isSuffixOf "\x2800" line
+                -- Reverse the half-block encoding without calling the renderer
+                -- again. Each cell represents two modules after removing the
+                -- outer guards, including the final white padding row.
                 unpack line =
                     let cells = T.unpack $ T.dropEnd 1 $ T.drop 1 line
                      in [map (\c -> c == '▀' || c == '█') cells, map (\c -> c == '▄' || c == '█') cells]

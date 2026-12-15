@@ -28,7 +28,9 @@ data Limiter = Limiter Int (MVar (Seq Word64))
 newLimiter :: Int -> IO Limiter
 newLimiter limit = Limiter limit <$> newMVar Seq.empty
 
--- The queue holds the times of permitted attempts in the last minute.
+-- Callers must supply nondecreasing monotonic nanoseconds. Unsigned
+-- subtraction and prefix eviction both rely on that ordering. A timestamp
+-- exactly one minute old no longer occupies a slot.
 advance :: Int -> Word64 -> Seq Word64 -> (Seq Word64, Bool)
 advance limit now entries
     | Seq.length active >= limit = (active, False)
@@ -69,6 +71,9 @@ enqueuePublic total perSource now key window queue request =
 
 data QueueResult = Queued | RateLimited | QueueFull deriving (Eq)
 
+-- Contact uses the result to commit the group member charge in this same
+-- transaction. A full queue spends both budgets. A rate denial spends
+-- neither, even when the member check alone would have admitted the item.
 tryEnqueuePublic :: (Ord k) => Int -> Int -> Word64 -> k -> TVar (SourceWindow k) -> TBQueue a -> a -> STM QueueResult
 tryEnqueuePublic total perSource now key window queue request = do
     previous <- readTVar window

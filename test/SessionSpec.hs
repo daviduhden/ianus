@@ -36,6 +36,8 @@ import Simplex.Chat.Types (AgentConnId (..))
 sessionTests :: IO ()
 sessionTests = do
     let check label value = unless value (fail label)
+        -- Reuse numeric IDs deliberately. Confirmation keys distinguish
+        -- connections, while source cooldowns survive a connection change.
         owner = Direct 7 (AgentConnId "disposable-owner")
         changed = Direct 7 (AgentConnId "disposable-new-connection")
         group = Member 7 3 (AgentConnId "disposable-owner")
@@ -68,6 +70,8 @@ sessionTests = do
         let frame = encodeRequest cmd
         check "Operator frame mismatch." (parseCommand frame == Just cmd)
         check "Operator prefix accepted." (all (isNothing . parseCommand) (init $ B.inits frame))
+    -- A valid socket exchange must still reach the authorization check.
+    -- Observe dispatch separately from the reported failure.
     let cmd = GroupReject 19
     executed <- newIORef False
     let handle actual = check "Unexpected decoded command." (actual == cmd) >> writeIORef executed True >> pure "ok"

@@ -92,8 +92,8 @@ updateSubscriptions relay status conns (PendingSubscriptions pending) = walk (0 
                     then SubscriptionOverflow
                     else walk (n + 1) next rest
 
--- Canonicalize only the private command prefix. Keep the original item
--- unchanged for the database checks, including arguments and punctuation.
+-- Map the two exact info aliases to about. Otherwise change only a leading
+-- slash for private routing. Store checks still use the original body.
 directCommand :: Text -> Text
 directCommand input = case input of
     "/info" -> "!about"
@@ -107,7 +107,9 @@ quoteDirectCommand input =
      in command `elem` ["!ping", "!status", "!language", "!invite list", "!next", "!previous", "!admin permissions", "!health", "!contacts list", "!contacts pending", "!group list", "!group invitations", "!invitation list", "!notifications", "!cancel"]
             || isJust (languageCommand command)
 
--- A role exception only permits a reply in an existing direct chat.
+-- The caller checks each shared group before disclosing a private link.
+-- Below moderator, DMs must be open to ordinary members and to this role.
+-- The exception for moderators and above applies only in a direct chat.
 privateLinkAllowed :: GroupMemberRole -> FullGroupPreferences -> Bool
 privateLinkAllowed role prefs =
     role `elem` [GRModerator, GRAdmin, GROwner]
@@ -124,6 +126,9 @@ groupRequest body
     | body `elem` ["/source", "!source"] = Just GroupSourceRequest
     | otherwise = Nothing
 
+-- This is a queue admission filter. A recognized direct prefix can still
+-- have invalid arguments or require a grant at dispatch. Group requests
+-- must match a complete form before they consume a queue slot.
 matchesPublicCommand :: ChatType -> Text -> Bool
 matchesPublicCommand kind original =
     T.length body <= 4096

@@ -59,6 +59,8 @@ import System.IO (IOMode (ReadWriteMode), withFile)
 import System.Process (CreateProcess (..), StdStream (UseHandle), proc, waitForProcess, withCreateProcess)
 import System.Timeout (timeout)
 
+-- One pending job can wait while another runs. A job captures the original
+-- peer and request checks so the worker never needs to look up a new target.
 newtype SourceQueue = SourceQueue (TMVar (IO ()))
 
 -- One supervised worker. Neither a slow GitHub connection nor gzip holds
@@ -75,6 +77,9 @@ withSourceWorker gw use = do
                           ]
     withAsync worker $ \thread -> link thread >> use (SourceQueue jobs)
 
+-- Repeat the checks before charging, after dequeue, after the download
+-- and inside the guarded send. The validation hook runs under locks and
+-- must not acquire the gateway mutex again.
 requestSource :: SourceQueue -> Config -> Gateway -> Peer -> Language -> IO () -> (T.Text -> IO ()) -> IO ()
 requestSource (SourceQueue jobs) cfg gw peer lang validate answer = do
     let tr = translate lang
@@ -110,13 +115,16 @@ requestSource (SourceQueue jobs) cfg gw peer lang validate answer = do
         then unavailable
         else do
             now <- getMonotonicTimeNSec
+            -- A full slot returns False without retrying the transaction,
+            -- so an allowed attempt still spends the download budget.
             queued <- atomically $ do
                 allowed <- reserveSource (gatewaySession gw) now peer
                 if allowed then tryPutTMVar jobs run else pure False
             unless queued busy
 
--- Use a fixed embedded program, fixed endpoint and a clean environment.
--- Only the locally validated proxy configuration crosses the process boundary.
+-- The embedded helper owns endpoint selection and archive policy. Give it
+-- a private working directory and only the local proxy settings as inputs.
+-- Replacing the environment keeps service credentials out of the child.
 prepare :: Config -> FilePath -> IO Bool
 prepare cfg dir = do
     (proxy, mode) <- case cfgProxy cfg of
@@ -168,6 +176,8 @@ reap gw = do
                                 IO [Only Int]
                         _ -> reject "No active source transfer owner."
                 when (null pending) $ removeDirectoryRecursive dir
+            -- A surviving transfer owns its input across restarts. Defer
+            -- another download until all such inputs have been released.
             null <$> listDirectory root
 
 sendArchive :: ChatController -> Peer -> IO () -> FilePath -> IO ()

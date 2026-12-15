@@ -92,6 +92,9 @@ parsePermissions raw = case raw of
 data Form = Fixed Command | Entity (Int64 -> Command) | Value (Text -> Command) | Message
 data Spec = Spec Permission Text Form
 
+-- These entries drive both parsing and permission-filtered help. The
+-- direct dispatcher handles personal commands first, so an operator's
+-- explicit invitation creation command needs the admin prefix.
 catalog :: [Spec]
 catalog =
     [ Spec StatusRead "!admin status" (Fixed Status)
@@ -164,6 +167,8 @@ parseOperator input = do
                 SendText <$> identifier key <*> (T.stripPrefix " " rest >>= value)
         pure (permission, command)
 
+-- Creation uses the guarded invitation reply path directly. Its rate and
+-- capacity checks still apply even though there is no confirmation ticket.
 needsConfirmation :: Command -> Bool
 needsConfirmation CreateInvitation = False
 needsConfirmation command = mutating command
@@ -258,6 +263,8 @@ directInformation lang input = case input of
     source = "[GitHub](https://github.com/daviduhden/ianus)"
     license = "[GNU AGPLv3](https://www.gnu.org/licenses/agpl-3.0.html)"
 
+-- SimpleX recognizes quoted multi-word slash actions as a single command.
+-- Keep examples with placeholders in code spans so they remain instructions.
 directHelp :: Language -> [Permission] -> Text -> Text
 directHelp lang grants topic = case topic of
     "" ->

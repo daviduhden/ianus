@@ -99,6 +99,8 @@ publicCommandTests = do
         not (subscriptionAvailable 1 partial) && subscriptionAvailable 1 recovered && not (subscriptionAvailable 2 recovered)
     check "subscription tracking overflow cannot forget a disconnection" $
         not (subscriptionAvailable 20000 flooded) && not (subscriptionAvailable 1 $ updateSubscriptions False SSActive [1] flooded)
+    -- Availability is per connection, while the freshness boundary is
+    -- global. A request can pass the former and fail the latter.
     let other = updateSubscriptions False SSPending [2 :: Int] emptySubscriptionGate
         latest = Just (Set.singleton (2 :: Int))
         observed source = expiredByOtherSubscription source latest (at 7) (at 8)
@@ -121,6 +123,8 @@ publicCommandTests = do
     check "queue saturation spends the global budget and never replaces an accepted item" $
         decisions == [Queued, RateLimited, QueueFull, RateLimited] && original == Just 1
 
+    -- Inject failures on opposite sides of the submission boundary. Only
+    -- a preparation failure proves that the send was never attempted.
     let delivery prepare submit = do
             outcomes <- newIORef []
             calls <- newIORef (0 :: Int)
