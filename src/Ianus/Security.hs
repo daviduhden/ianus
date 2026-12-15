@@ -183,6 +183,9 @@ checkControlSocket dir = do
     unless (isSocket sock && fileOwner sock == fileOwner st && fileMode sock .&. 0o077 == 0) $
         reject "Unsafe control socket."
 
+-- The switch is storage.encrypted, which controls SQLCipher only. False
+-- still requires a libpq credential in a PostgreSQL build. Each decoder
+-- allows one trailing LF for credentials written by line-oriented tools.
 credential :: Bool -> IO B.ByteString
 credential False | postgres = do
     raw <- readPrivateCredential "postgres-dsn" 4097
@@ -198,6 +201,9 @@ credential True = do
         reject "Use 32 to 256 printable non-space ASCII bytes in db-key, with an optional final LF."
     pure key
 
+-- Credential references are single names under the supervisor's directory.
+-- Unlike an avatar, the final component may not be a symlink. After a
+-- successful fdToHandle the handle owns the descriptor and closes it.
 readPrivateCredential :: String -> Int -> IO B.ByteString
 readPrivateCredential name maxBytes = do
     unless (not (null name) && length name <= 128 && all valid name && maxBytes > 0 && maxBytes <= 1048576) $

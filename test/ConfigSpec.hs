@@ -50,6 +50,8 @@ import System.Timeout (timeout)
 
 run :: IO ()
 run = do
+    -- Construct the Linux ACL bytes independently of the production builder.
+    -- The all-ones ID marks entries without a named user or group.
     let absentId = [255, 255, 255, 255]
         -- Literal Linux xattr fixture for service UID 1000, distinct from
         -- ordinary group-read mode. The group object has no permissions.
@@ -70,6 +72,8 @@ run = do
     check "plain group mode without ACL" $ not $ matchesServiceReadACL 1000 B.empty
     check "extra ACL entry" $ not $ matchesServiceReadACL 1000 (acl 0 0 <> B.replicate 8 0)
 
+    -- Exercise the template shipped by this build, including its deliberate
+    -- placeholder rejection. Substitute a syntactically valid fixture pin.
     template <- backendTemplate <$> T.readFile "config/ianus.toml"
     check "template rejects placeholder fingerprints" (invalid template)
     let valid = T.replace "FINGERPRINT" (T.replicate 43 "A" <> "=") template

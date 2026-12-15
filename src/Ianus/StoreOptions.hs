@@ -45,7 +45,10 @@ import Ianus.LinkRegistry (hasRegisteredLinks, linkCredential, withLinkRegistryK
 import Simplex.Messaging.Agent.Store.SQLite.DB (TrackQueries (TQOff))
 #endif
 
--- Run the archive check before creating any part of a fresh identity.
+-- Supply the controller options and any gateway registry for this scope.
+-- The Bool distinguishes a gateway from a fixture peer. A peer can later
+-- reopen as a gateway, so PostgreSQL still initializes its links schema.
+-- SQLite peers skip the shared configuration directory's registry entirely.
 withStoreOptions :: Config -> FilePath -> Bool -> B.ByteString -> ChatDbOpts -> (StoreState -> ChatDbOpts -> Maybe LinkRegistry -> IO a) -> IO a
 #if defined(dbPostgres)
 withStoreOptions cfg prefix gateway dsn defaults use = do
@@ -62,8 +65,13 @@ withStoreOptions cfg prefix gateway dsn defaults use = do
             reject "Invalid PostgreSQL identity binding."
         let name = "ianus_" <> BC.unpack token
             db = defaults{dbConnstr = BC.unpack dsn, dbSchemaPrefix = name, dbPoolSize = 1, dbCreateSchema = not bound}
+        -- The first integer namespaces the lock. The hash lets different schema
+        -- prefixes share a database. A collision can refuse a second start, but
+        -- schema selection always uses the full validated token.
         locked <- PG.query guardDB "SELECT pg_catalog.pg_try_advisory_lock(1767992947, pg_catalog.hashtext(?))" (PG.Only name)
         unless (locked == [PG.Only True]) $ reject "PostgreSQL identity already in use."
+        -- The upstream migrators may create missing tables. Check both stores
+        -- before either runs, leaving version compatibility to the migrators.
         forM_ [chatSuffix, agentSuffix] $ \suffix -> do
             rows <- PG.query guardDB
                 ( "SELECT n.nspowner = (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = current_user),"
@@ -78,6 +86,9 @@ withStoreOptions cfg prefix gateway dsn defaults use = do
         registry <- openRegistry guardDB (name <> "_links_schema") (not bound) (cfgLinkRegistryMaxBytes cfg)
         -- A lost session also releases its advisory lock. Stop the controller.
         let monitor = forever $ threadDelay 5000000 >> probeRegistry registry
+        -- Link the probe to the owner of the controller scope. The guard session
+        -- outlives both workers and stores. Polling can only report a disconnect
+        -- after a probe fails.
         withAsync monitor $ \worker -> do
             link worker
             use (if bound then EstablishedStores else FreshStores) db (if gateway then Just registry else Nothing)

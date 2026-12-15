@@ -42,7 +42,8 @@ checkProvider = do
 checkProvider = requireEncryptionBackend >> linkRegistryTests
 #endif
 
--- The provider check is memory-only. The path fixtures below are never opened as databases.
+-- checkProvider also runs SQLite registry tests in their own directory.
+-- The files below model identity layout without opening them as stores.
 storeTests :: IO ()
 storeTests = bracket (mkdtemp "/tmp/ianus-store-XXXXXX") removeDirectoryRecursive $ \dir -> do
     checkProvider
@@ -64,6 +65,8 @@ storeTests = bracket (mkdtemp "/tmp/ianus-store-XXXXXX") removeDirectoryRecursiv
             case result of
                 Left _ -> pure ()
                 Right _ -> fail "Unsafe PostgreSQL state was admitted."
+    -- A binding without the establishment marker models an interruption
+    -- between persisting the token and completing controller initialization.
     initial <- inspectPostgresDirectory pg
     unless (not initial) $ fail "Expected a new PostgreSQL directory."
     writePrivate (pg <> ".postgres") (B.replicate 32 97)

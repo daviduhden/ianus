@@ -167,6 +167,8 @@ fileStatus path = either (const Nothing) Just <$> tryJust missing (getSymbolicLi
 recordRevocation :: FilePath -> IO ()
 recordRevocation = writeMarker . marker
 
+-- Recovery uses the presence of the directory entry as its signal.
+-- Sync both the inode and its parent before a caller proceeds with a change.
 writeMarker :: FilePath -> IO ()
 writeMarker path = do
     let flags = defaultFileFlags{creat = Just 0o600, nofollow = True, cloexec = True, nonBlock = True}
@@ -244,6 +246,9 @@ inspectPostgresDirectory prefix = do
             unless (state == FreshStores) $ reject "Cannot use a SQLite identity with PostgreSQL."
             pure False
 
+-- Classify the pair before opening either database. An open can create a
+-- missing file and hide evidence of a partial restore. Sidecars and durable
+-- policy markers count as history even when both main files are gone.
 inspectLocalPair :: FilePath -> IO StoreState
 inspectLocalPair prefix = do
     established <- wasEstablished prefix

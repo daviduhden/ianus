@@ -105,7 +105,8 @@ import Text.Read (readMaybe)
 import qualified Toml
 
 -- Deliberately opaque, with no Show instance: server creation passwords may
--- be present after resolving credentials. Only the decoder can construct it.
+-- be present after resolving credentials. The constructor stays private,
+-- but callers can update exported fields on a decoded record.
 data Config = Config
     { cfgDisplayName, cfgFullName, cfgDescription, cfgBiography, cfgImage, cfgWelcomeMessage :: Text
     , cfgAutoAccept, cfgEncrypted, cfgEncryptLinks, cfgStrictServers, cfgGroupEnabled, cfgGroupAutoAccept :: Bool
@@ -124,6 +125,8 @@ data Config = Config
     , cfgConnectTimeout, cfgRetryInitial, cfgRetryMax, cfgRetentionSeconds :: Int
     }
 
+-- PostgreSQL gateways also inspect this SQLite path. A surviving archive
+-- or marker from an older deployment must block a fresh history.
 linkRegistryPath :: Config -> FilePath
 linkRegistryPath cfg = cfgStorageDirectory cfg </> "links.sqlite3"
 
@@ -143,6 +146,8 @@ groupCommandEnabled cfg gid command =
 type Checked a = Either String a
 type Credentials = M.Map String B.ByteString
 
+-- Resolve only validated server credential names. Parsing and decoding stay
+-- separate so a reference cannot turn an arbitrary TOML value into a path.
 loadConfig :: FilePath -> IO (Checked Config)
 loadConfig path = (readConfig `catch` ioErrorResult) `catch` safeDiagnostic
   where
@@ -244,6 +249,8 @@ serverRefs t = do
 asciiAlnum :: Char -> Bool
 asciiAlnum c = isAsciiLower c || isAsciiUpper c || isDigit c
 
+-- Group aliases by pinned key and effective port before counting servers.
+-- Two routes to one relay must not become two independent choices for Chat.
 serverList :: (ProtocolTypeI p) => Credentials -> Bool -> Section -> String -> String -> Checked (NonEmpty (ProtoServerWithAuth p))
 serverList creds strict s k defaultPort = do
     xs <- strings s k >>= traverse one
@@ -315,15 +322,16 @@ validAuthority input = case splitPort (BC.unpack input) of
             && (x == "0" || not ("0" `T.isPrefixOf` x))
             && maybe False (\n -> n <= 255) (readMaybe (T.unpack x) :: Maybe Int)
 
--- This policy describes aliases of each SMP relay eligible for selection.
--- Transport choice is independent: Ianus may reach a dual-address relay via
--- clearnet while the recipient reaches that same queue through its onion.
 isOnionHost :: TransportHost -> Bool
 isOnionHost (THOnionHost _) = True
 isOnionHost _ = False
 
+-- Local transport and advertised routes are independent. Ianus can reach
+-- a relay via clearnet while a recipient reaches the same queue via Tor.
 data InvitationHosts = AnyHosts | ClearnetHosts | OnionHosts | DualHosts
 
+-- These are presence requirements. A dual-address relay can satisfy either
+-- single-host policy without removing its other address from the link.
 matchesInvitationHosts :: InvitationHosts -> NonEmpty TransportHost -> Bool
 matchesInvitationHosts policy hosts = case policy of
     AnyHosts -> True
@@ -348,6 +356,8 @@ canonicalServerHost (THDomainName dns) = THDomainName $ map lower dns
     lower c = if isAsciiUpper c then toLower c else c
 canonicalServerHost other = other
 
+-- A listener may advertise a subset of the configured aliases. Every host
+-- it does advertise must belong to the same pinned endpoint.
 configuredSmpServer :: Config -> SMPServer -> Bool
 configuredSmpServer cfg ProtocolServer{host = advertised, port = advertisedPort, keyHash = pin} =
     any sameRelay (cfgSmp cfg)
@@ -440,6 +450,8 @@ decodeGroupCommands remoteEnabled group = do
                     require (maybe True (== legacy) $ M.lookup "source" values) "Conflicting group.commands.info and source."
                     pure $ M.insert "source" legacy values
     (_, commands) <- optionalSection group "commands" ("overrides" : keys)
+    -- Left-biased union resolves policy once, from built-in defaults to site
+    -- settings to a group's explicit keys. Lookup can then use one complete map.
     defaults <- (`M.union` standard) <$> readPolicy (M.delete "overrides" commands)
     let override (key, Toml.Table settings)
             | length key <= 19

@@ -55,6 +55,8 @@ linkRegistryTests = bracket (mkdtemp "/tmp/ianus-links-XXXXXX") removeDirectoryR
         recordLink registry ContactLink contact
         recordLink registry GeneratedLink group
         recordLink registry GeneratedLink group
+        -- Either writer may win. A duplicate rejection must leave the registry
+        -- writable so the next insertion can exercise an actual capacity failure.
         (a, b) <- concurrently (rejected $ recordNewLink registry invitation) (rejected $ recordNewLink registry invitation)
         assert "Exactly one concurrent invitation insertion must succeed." (a /= b)
         rejected (recordLink registry ContactLink invitation) >>= assert "Contact and generated links must share a namespace."
@@ -105,6 +107,8 @@ linkRegistryTests = bracket (mkdtemp "/tmp/ianus-links-XXXXXX") removeDirectoryR
         recordNewLink registry invitation
         status <- registryStatus registry
         assert "Encrypted archive lost its page budget." ("effective_limit_bytes=65536" `elem` T.lines status)
+    -- Take the reference bytes after close. Compare them again after failed
+    -- opens to detect accidental reinitialization with a different key.
     ciphertext <- B.readFile encryptedPath
     assert "Unexpected encrypted registry size." (not (B.null ciphertext) && toInteger (B.length ciphertext) <= toInteger budget)
     assert "Plaintext found in protected archive."

@@ -171,6 +171,9 @@ withLinkRegistryKey key path maxBytes use = do
         -- it refuses to reduce the limit below an already allocated database.
         actual <- SQL.query_ db (SQL.Query $ "PRAGMA max_page_count=" <> T.pack (show pages))
         unless (actual == [SQL.Only pages]) $ reject "Cannot enforce the link registry size limit."
+        -- The expected schema has two tables and four triggers. Reading one
+        -- extra row detects additional objects while bounding the result. A
+        -- missing schema is acceptable only before the establishment marker.
         SQL.withImmediateTransaction db $ do
             objects <- SQL.query_ db "SELECT CASE WHEN length(CAST(sql AS BLOB)) <= 1024 THEN sql END FROM sqlite_schema LIMIT 7" :: IO [SQL.Only (Maybe Text)]
             if null objects && not established
@@ -195,6 +198,8 @@ recordLink registry kind uri = case kind of
 recordNewLink :: LinkRegistry -> Text -> IO ()
 recordNewLink registry = insertLink registry "INSERT INTO generated_links(uri) VALUES (?)" Nothing
 
+-- An early check before issuing a capability can avoid an unnecessary
+-- controller mutation. It reserves no space. The later insert can still fail.
 requireRegistryWritable :: LinkRegistry -> IO ()
 requireRegistryWritable (LinkRegistry _ writable) =
     readIORef writable >>= flip unless writesSuspended

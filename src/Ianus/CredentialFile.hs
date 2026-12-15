@@ -31,6 +31,9 @@ import Foreign.Ptr (Ptr, castPtr)
 import System.Posix.Types (CSsize (..))
 #endif
 
+-- The caller supplies the status of the same open descriptor used for
+-- ACL inspection. Only Linux can establish the narrow root-owned 0440
+-- exception below. An unavailable or different ACL fails that exception.
 credentialAccessOK :: Fd -> FileStatus -> UserID -> IO Bool
 credentialAccessOK fd st uid
     | not (isRegularFile st) || fileOwner st `notElem` [0, uid] = pure False
@@ -57,6 +60,9 @@ matchesServiceReadACL uid bytes = uid /= 0 && bytes == expected
                 <> entry 0x10 4 maxBound -- effective mask: read
                 <> entry 0x20 0 maxBound -- other: none
 
+-- The fixed buffer fits one header and five entries. Only an exact-length
+-- read is copied out of the temporary allocation. Short reads and
+-- errors never expose uninitialized bytes to the decoder.
 hasServiceReadACL :: Fd -> UserID -> IO Bool
 #ifdef linux_HOST_OS
 hasServiceReadACL fd uid =
