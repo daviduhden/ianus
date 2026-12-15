@@ -30,6 +30,12 @@ Simplex.Chat.Options.DB and the agent store selected by client_postgres.
 Check the Cabal plan for matching flags in all three packages. Compare
 SQLite and PostgreSQL column types, byte encodings and query limits.
 Verify a missing schema or local binding stops startup before migration.
+Check the PostgreSQL plan selects vendor/current/postgresql-simple. Apply
+both PostgreSQL patches against the recorded sources and confirm there is
+one FromField instance each for Word16 and Word32 in the class module.
+Preserve Int64 range checks and recheck all libpq result constructors
+without weakening -Werror. For a live test use zero, the maximum, negative
+one and one above the maximum for each unsigned type.
 Keep the link archive local and use only a disposable PostgreSQL cluster
 for integration. Follow [the PostgreSQL recovery guide](docs/postgresql.md).
 

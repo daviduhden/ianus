@@ -63,7 +63,7 @@ def read_lock():
         records[name] = sha
     for name in SIMPLEX | NATIVE:
         require(len(records[name]) == 40, "Expected a git commit for " + name)
-    for name in ("aeson", "text-iso8601", "direct-sqlcipher"):
+    for name in ("aeson", "text-iso8601", "direct-sqlcipher", "postgresql-simple"):
         require(len(records[name]) == 64, "Expected an archive digest for " + name)
     patches = {
         str(p.relative_to(ROOT)): digest(p) for p in (ROOT / "patches").glob("*.patch")
@@ -79,11 +79,10 @@ def read_lock():
 def validate_local(unit):
     name = unit["pkg-name"]
     source = unit["pkg-src"]
-    directory = (
-        ROOT
-        if name == "ianus"
-        else (CURRENT if name in SIMPLEX else ROOT / "vendor") / name
+    parent = (
+        CURRENT if name in SIMPLEX or name == "postgresql-simple" else ROOT / "vendor"
     )
+    directory = ROOT if name == "ianus" else parent / name
     require(
         source["type"] == "local"
         and (ROOT / source["path"]).resolve() == directory.resolve(),
@@ -135,6 +134,9 @@ def inventory(args):
     meta.update({"source:" + name: sha for name, sha in lock.items()})
     components, edges = {}, []
     local = SIMPLEX | {"ianus", "direct-sqlcipher", "aeson", "text-iso8601"}
+    if any(u["pkg-name"] == "postgresql-simple" for u in plan["install-plan"]):
+        local.add("postgresql-simple")
+        meta["postgres-project-sha256"] = digest(ROOT / "cabal.project.postgres")
     seen = set()
     for unit in plan["install-plan"]:
         name, version, ref = unit["pkg-name"], unit["pkg-version"], unit["id"]
