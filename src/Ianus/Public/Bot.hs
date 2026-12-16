@@ -428,7 +428,7 @@ prompt s peer lang label answer action = do
 -- reconciliation and membership actions compare membership and status.
 snapshot :: Gateway -> Command -> IO (IO ())
 snapshot gw command = case command of
-    GroupRevokeLink gid -> unchanged ((,) <$> membershipIdentity gw gid <*> groupInvitationLinkFor gw gid)
+    GroupRevokeLink gid -> unchanged ((,) <$> membershipIdentity gw gid <*> linkIdentity gw gid)
     GroupReconcile gid -> unchanged ((,) <$> membershipIdentity gw gid <*> groupStatus gw gid)
     GroupAccept gid -> unchanged ((,) <$> membershipIdentity gw gid <*> groupStatus gw gid)
     GroupReject gid -> unchanged ((,) <$> membershipIdentity gw gid <*> groupStatus gw gid)
@@ -512,7 +512,7 @@ executeChat gw peer lang body permission command validate answer = do
                         pure "submitted"
                 void (authorizedRequest command validate send) `onException` record s permission False
                 record s permission True
-            (GroupLinkFor gid, Direct cid _) -> runAuthorized gw permission command validate >>= replyOperatorLink gw cid gid (renderLink body) validate
+            (GroupLinkFor gid, Direct cid _) -> runAuthorized gw permission command validate >>= replyOperatorLink gw cid gid Nothing (renderLink body) validate
             _ -> runAuthorized gw permission command validate >>= renderResult s peer lang command >>= answer
   where
     s = gatewaySession gw
