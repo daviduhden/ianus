@@ -21,6 +21,7 @@ import Data.ByteString qualified as B
 import Data.Maybe (isNothing)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
+import Ianus.InvitationRole (JoinRole (..))
 import Ianus.Protocol
 import Ianus.Public.Catalog
 import Ianus.Public.Language qualified as L
@@ -50,6 +51,8 @@ commandParityTests = do
             , ("!group invitations --after 42", GroupsRead, GroupInvitationsAfter 42)
             , ("!group status 42", GroupsRead, GroupStatus 42)
             , ("!group link 42", GroupsManage, GroupLinkFor 42)
+            , ("!group link 42 observer --qr", GroupsManage, GroupLinkRole (Just 42) ObserverRole)
+            , ("!group set-link-role 42 member", GroupsManage, GroupSetLinkRole 42 MemberRole)
             , ("!group link 42 --qr", GroupsManage, GroupLinkFor 42)
             , ("!group accept 42", GroupsManage, GroupAccept 42)
             , ("!group reject 42", GroupsManage, GroupReject 42)
@@ -92,6 +95,9 @@ commandParityTests = do
         , "!contacts remove 042"
         , "!contacts remove -42"
         , "!group link 9223372036854775808"
+        , "!group link 42 owner"
+        , "!group set-link-role 42 admin"
+        , "!group set-link-role 42 observer --yes"
         , "!group leave 42 --yes"
         , "!group leave 42\n!group leave 57"
         , "!group status １"

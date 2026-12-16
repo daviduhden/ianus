@@ -21,6 +21,8 @@ module Ianus.Public.Command (
     publicRequest,
     GroupRequest (..),
     groupRequest,
+    DirectChannelRequest (..),
+    directChannelRequest,
     privateLinkAllowed,
     matchesPublicCommand,
     directCommand,
@@ -43,6 +45,8 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Time.Clock (UTCTime, diffUTCTime)
+import Ianus.InvitationRole (JoinRole, parseRole, privilegedRoleName)
+import Ianus.Protocol (parseContactId)
 import Ianus.Public.Language (languageCommand)
 import Simplex.Chat.Messages (AChatItem (AChatItem), CIDirection (CIDirectRcv, CIGroupRcv), CIMeta (CIMeta, forwardedByMember, itemDeleted, itemEdited, itemForwarded, itemId, itemLive, itemTs, showGroupAsSender), ChatInfo (DirectChat, GroupChat), ChatItem (ChatItem, chatDir, content, file, meta, quotedItem), ChatType (CTDirect, CTGroup), SChatType (SCTDirect, SCTGroup))
 import Simplex.Chat.Messages.CIContent (CIContent (CIRcvMsgContent), SMsgDirection (SMDRcv))
@@ -112,16 +116,90 @@ privateLinkAllowed role prefs =
     role `elem` [GRModerator, GRAdmin, GROwner]
         || (groupFeatureMemberAllowed' SGFDirectMessages GRMember prefs && groupFeatureMemberAllowed' SGFDirectMessages role prefs)
 
-data GroupRequest = GroupLinkRequest Bool | GroupSourceRequest
+-- A group/channel /link request carries the optional explicit role and QR
+-- flag. Only the private parser uses invalid role tokens for diagnostics.
+data GroupRequest
+    = GroupLinkRequest (Maybe JoinRole) Bool
+    | GroupLinkInvalidRole Text
+    | GroupSourceRequest
 
 -- Closed set shared by queue admission and dispatch. Never normalize a
 -- group message through the private command parser.
 groupRequest :: Text -> Maybe GroupRequest
 groupRequest body
-    | body `elem` ["/link", "!link", "!group link"] = Just (GroupLinkRequest False)
-    | body `elem` ["/link --qr", "!link --qr", "!group link --qr"] = Just (GroupLinkRequest True)
     | body `elem` ["/source", "!source"] = Just GroupSourceRequest
-    | otherwise = Nothing
+    | otherwise = case linkArguments body >>= parseLinkArgs of
+        Just GroupLinkInvalidRole{} -> Nothing
+        other -> other
+
+linkArguments :: Text -> Maybe [Text]
+linkArguments body = do
+    rest <-
+        firstJust
+            [ T.stripPrefix "/link" body
+            , T.stripPrefix "!group link" body
+            , T.stripPrefix "!link" body
+            ]
+    if T.null rest
+        then Just []
+        else do
+            suffix <- T.stripPrefix " " rest
+            _ <- guardNoEmpty suffix
+            pure $ T.splitOn " " suffix
+
+firstJust :: [Maybe a] -> Maybe a
+firstJust [] = Nothing
+firstJust (Just x : _) = Just x
+firstJust (Nothing : xs) = firstJust xs
+
+guardNoEmpty :: Text -> Maybe Text
+guardNoEmpty value
+    | T.null value || any T.null (T.splitOn " " value) = Nothing
+    | otherwise = Just value
+
+parseLinkArgs :: [Text] -> Maybe GroupRequest
+parseLinkArgs args = case args of
+    [] -> Just $ GroupLinkRequest Nothing False
+    ["--qr"] -> Just $ GroupLinkRequest Nothing True
+    [raw] -> roleToken raw False
+    [raw, "--qr"] -> roleToken raw True
+    ["--qr", raw] -> roleToken raw True
+    _ -> Nothing
+  where
+    roleToken raw qr
+        | Just role <- parseRole raw = Just $ GroupLinkRequest (Just role) qr
+        | privilegedRoleName raw || roleWord raw = Just $ GroupLinkInvalidRole raw
+        | otherwise = Nothing
+
+roleWord :: Text -> Bool
+roleWord raw =
+    let value = T.toLower raw
+     in not (T.null value) && T.length value <= 32 && T.all isAsciiLower value
+
+isAsciiLower :: Char -> Bool
+isAsciiLower c = c >= 'a' && c <= 'z'
+
+-- Private interface for a participant whose direct contact is
+-- linked to the active membership. The explicit numeric local ID
+-- removes ambiguity because a direct chat can span several shared chats.
+data DirectChannelRequest
+    = DirectGroupLink Int64 (Maybe JoinRole) Bool
+    | DirectChannelLink Int64 (Maybe JoinRole) Bool
+    | DirectChannelInvalidRole Int64 Text
+    deriving (Eq, Show)
+
+directChannelRequest :: Text -> Maybe DirectChannelRequest
+directChannelRequest body = do
+    let command = directCommand body
+    (make, suffix) <- case T.stripPrefix "!channel link " command of
+        Just rest -> Just (DirectChannelLink, rest)
+        Nothing -> (,) DirectGroupLink <$> T.stripPrefix "!link " command
+    ident : args <- pure $ T.splitOn " " suffix
+    gid <- parseContactId (TE.encodeUtf8 ident)
+    case parseLinkArgs args of
+        Just (GroupLinkRequest role qr) -> Just $ make gid role qr
+        Just (GroupLinkInvalidRole raw) -> Just $ DirectChannelInvalidRole gid raw
+        _ -> Nothing
 
 -- This is a queue admission filter. A recognized direct prefix can still
 -- have invalid arguments or require a grant at dispatch. Group requests
@@ -136,6 +214,7 @@ matchesPublicCommand kind original =
             CTDirect ->
                 common
                     || body `elem` ["!invite", "!invite --qr", "!invite list", "!invitation create", "!invitation create --qr", "!address", "!address --qr", "!language", "!next", "!previous", "!admin", "!health", "!groups", "!profile", "!notifications"]
+                    || isJust (directChannelRequest body)
                     || isJust (languageCommand body)
                     || any (`T.isPrefixOf` body) ["!invite list --after ", "!invite status ", "!invite revoke ", "!admin ", "!notifications ", "!contacts ", "!group ", "!invitation ", "!address ", "!profile ", "!message "]
             CTGroup -> isJust (groupRequest body)

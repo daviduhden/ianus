@@ -27,11 +27,13 @@ import Data.Text qualified as T
 import Data.Time.Clock (addUTCTime)
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Ianus.Contact (DeliveryOutcome (..), admissionAttempt, trackDelivery)
-import Ianus.Public.Command (directCommand, emptySubscriptionGate, expiredByOtherSubscription, freshPublicTimestamp, matchesPublicCommand, privateLinkAllowed, quoteDirectCommand, subscriptionAvailable, updateSubscriptions)
+import Ianus.InvitationRole
+import Ianus.Public.Command (DirectChannelRequest (..), directChannelRequest, directCommand, emptySubscriptionGate, expiredByOtherSubscription, freshPublicTimestamp, matchesPublicCommand, privateLinkAllowed, quoteDirectCommand, subscriptionAvailable, updateSubscriptions)
 import Ianus.RateLimit (QueueResult (..), emptyWindow, tryEnqueuePublic)
 import Simplex.Chat.Messages (ChatType (CTDirect, CTGroup, CTLocal))
+import Simplex.Chat.Types (GroupType (..))
 import Simplex.Chat.Types.Preferences (DirectMessagesGroupPreference (DirectMessagesGroupPreference), FullGroupPreferences (directMessages), GroupFeatureEnabled (FEOff, FEOn), defaultGroupPrefs)
-import Simplex.Chat.Types.Shared (GroupMemberRole (GRAdmin, GRMember, GRModerator, GRObserver, GROwner))
+import Simplex.Chat.Types.Shared (GroupMemberRole (GRAdmin, GRMember, GRModerator, GRObserver, GROwner, GRRelay, GRUnknown))
 import Simplex.Messaging.Agent.Protocol (SubscriptionStatus (SSActive, SSPending))
 
 publicCommandTests :: IO ()
@@ -39,6 +41,45 @@ publicCommandTests = do
     let check label value = unless value $ fail label
         group = matchesPublicCommand CTGroup
         direct = matchesPublicCommand CTDirect
+    check "only native relay channels have channel semantics" $
+        classifyChat False Nothing == Just OrdinaryGroup
+            && classifyChat False (Just GTGroup) == Just OrdinaryGroup
+            && classifyChat True (Just GTChannel) == Just Channel
+            && classifyChat False (Just GTChannel) == Nothing
+            && classifyChat True Nothing == Nothing
+            && classifyChat True (Just (GTUnknown "future")) == Nothing
+    check "group defaults and explicit roles" $
+        joinRole OrdinaryGroup Nothing == Right GRMember
+            && joinRole OrdinaryGroup (Just MemberRole) == Right GRMember
+            && joinRole OrdinaryGroup (Just ObserverRole) == Right GRObserver
+            && joinRole OrdinaryGroup (Just ContributorRole) == Left GroupRoles
+    check "channel defaults and relay limitation" $
+        joinRole Channel Nothing == Right GRObserver
+            && joinRole Channel (Just ObserverRole) == Right GRObserver
+            && joinRole Channel (Just MemberRole) == Left ChannelRoles
+            && matchesRole Channel (Just ContributorRole) GRMember == Left NoContributorLink
+            && matchesRole Channel Nothing GRMember == Left DifferentRole
+    check "matching a stored role is mandatory" $
+        matchesRole OrdinaryGroup Nothing GRObserver == Left DifferentRole
+            && matchesRole OrdinaryGroup (Just ObserverRole) GRObserver == Right ()
+            && matchesRole OrdinaryGroup Nothing GRAdmin == Left DifferentRole
+    check "participant and manager privileges are distinct" $
+        requesterAllowedFor OrdinaryGroup GRMember MemberRole
+            && requesterAllowedFor Channel GRObserver ObserverRole
+            && not (requesterAllowedFor OrdinaryGroup GRObserver MemberRole)
+            && all (\actor -> not (requesterAllowedFor Channel actor ContributorRole || managerAllowed actor)) [GRObserver, GRMember, GRModerator, GRRelay, GRUnknown "future"]
+            && all (\actor -> requesterAllowedFor Channel actor ContributorRole && managerAllowed actor) [GRAdmin, GROwner]
+            && not (requesterAllowedFor OrdinaryGroup GROwner ContributorRole)
+    check "unknown and privileged roles cannot be parsed" $
+        all ((== Nothing) . parseRole) ["owner", "admin", "moderator", "author", "relay", "future", "Member"]
+    check "explicit group forms keep their scope" $
+        all group ["/link member", "/link observer --qr", "!group link observer", "!link contributor"]
+            && all (not . group) ["/link 1 member", "/link  observer", "/link member observer", "/link admin", "/link owner", "/link unexpected"]
+    check "private requests select a single canonical local ID" $
+        directChannelRequest "/channel link 7" == Just (DirectChannelLink 7 Nothing False)
+            && directChannelRequest "!channel link 7 contributor --qr" == Just (DirectChannelLink 7 (Just ContributorRole) True)
+            && directChannelRequest "/link 7 member" == Just (DirectGroupLink 7 (Just MemberRole) False)
+            && all (not . direct) ["/channel link 0", "/channel link 07", "/channel link 9223372036854775808", "/channel link 4 member observer"]
     check "private commands never enter the group queue" $
         all
             (\cmd -> direct cmd && not (group cmd))
@@ -74,7 +115,7 @@ publicCommandTests = do
     check "no group admin IDs" $ all (not . group) ["!contacts list", "!group link 42", "!message recent 42", "!admin", "!address"]
     check "oversized commands rejected" $ not $ direct ("!message send 1 " <> T.replicate 2048 "界")
     check "group public command and legacy spelling" $ all group ["/link", "!link", "!group link", "/link --qr", "!link --qr", "!group link --qr"]
-    check "direct command cannot request the group link" $ direct "!invite" && all (not . direct) ["/link", "!link"]
+    check "direct link requests require an explicit ID" $ direct "!invite" && all (not . direct) ["/link", "!link"]
     check "group cannot mint individual invitations" $ not (group "!invite")
     check "command matching uses the entire case-sensitive body" $
         all (not . group) [" /link", "/link ", "/link\n", "/LINK", "/link 2", "/link!", "text /link", "／link"]

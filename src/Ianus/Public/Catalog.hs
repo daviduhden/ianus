@@ -36,6 +36,7 @@ import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
+import Ianus.InvitationRole (parseRole)
 import Ianus.Protocol (Command (..), ProfileField (..), mutating, parseContactId)
 import Ianus.Public.Language (Language (..))
 import Ianus.Public.Language qualified as L
@@ -89,7 +90,13 @@ parsePermissions raw = case raw of
 
 -- Closed set of argument shapes. No local file loading, control frames
 -- or local confirmation flags.
-data Form = Fixed Command | Entity (Int64 -> Command) | Value (Text -> Command) | Message
+data Form
+    = Fixed Command
+    | Entity (Int64 -> Command)
+    | Value (Text -> Command)
+    | Message
+    | GroupLinkCommand
+    | GroupSetLinkRoleCommand
 data Spec = Spec Permission Text Form
 
 -- These entries drive both parsing and permission-filtered help. The
@@ -113,7 +120,8 @@ catalog =
     , Spec GroupsRead "!group invitations" (Fixed GroupInvitations)
     , Spec GroupsRead "!group invitations --after" (Entity GroupInvitationsAfter)
     , Spec GroupsRead "!group status" (Entity GroupStatus)
-    , Spec GroupsManage "!group link" (Entity GroupLinkFor)
+    , Spec GroupsManage "!group link" GroupLinkCommand
+    , Spec GroupsManage "!group set-link-role" GroupSetLinkRoleCommand
     , Spec GroupsManage "!group accept" (Entity GroupAccept)
     , Spec GroupsManage "!group reject" (Entity GroupReject)
     , Spec GroupsManage "!group reconcile" (Entity GroupReconcile)
@@ -149,13 +157,18 @@ parseOperator input = do
     body = case input of
         "!groups" -> "!group list"
         "!profile" -> "!profile show"
-        _ | "!group link " `T.isPrefixOf` input, Just plain <- T.stripSuffix " --qr" input -> plain
         _ -> input
     identifier = parseContactId . TE.encodeUtf8
     value t = do
         guard (not (T.null t) && T.strip t == t)
         guard (all (`notElem` ["--file", "--yes"]) $ T.words t)
         pure t
+    tokens argument = do
+        raw <- argument
+        guard (not (T.null raw) && T.strip raw == raw)
+        let parts = T.splitOn " " raw
+        guard (all (not . T.null) parts)
+        pure parts
     match (Spec permission name form) = do
         let argument = T.stripPrefix (name <> " ") body
         command <- case form of
@@ -165,6 +178,19 @@ parseOperator input = do
             Message -> do
                 (key, rest) <- T.breakOn " " <$> argument
                 SendText <$> identifier key <*> (T.stripPrefix " " rest >>= value)
+            GroupLinkCommand -> do
+                parts <- tokens argument
+                case parts of
+                    [gid] -> GroupLinkFor <$> identifier gid
+                    [gid, "--qr"] -> GroupLinkFor <$> identifier gid
+                    [gid, role] -> GroupLinkRole . Just <$> identifier gid <*> parseRole role
+                    [gid, role, "--qr"] -> GroupLinkRole . Just <$> identifier gid <*> parseRole role
+                    _ -> Nothing
+            GroupSetLinkRoleCommand -> do
+                parts <- tokens argument
+                case parts of
+                    [gid, role] -> GroupSetLinkRole <$> identifier gid <*> parseRole role
+                    _ -> Nothing
         pure (permission, command)
 
 -- Creation uses the guarded invitation reply path directly. Its rate and
@@ -188,7 +214,7 @@ information language input = case input of
 -- The group catalog is for local reference only. Help replies are private.
 helpText :: Language -> Bool -> [Permission] -> Text -> Text
 helpText language group grants topic
-    | group = if topic `elem` ["", "group", "link", "source"] then "/link [--qr] · !link [--qr] · !group link [--qr] · /source · !source" else ""
+    | group = if topic `elem` ["", "group", "link", "source"] then "/link [ROLE] [--qr] · !link [ROLE] [--qr] · !group link [ROLE] [--qr] · /source · !source" else ""
     | T.null topic = T.intercalate "\n" (intro : common ++ contextual ++ operators)
     | null details = tr L.NoTopic
     | otherwise = T.intercalate "\n" details
@@ -220,7 +246,7 @@ helpText language group grants topic
             ++ ["!notifications enable contacts · !notifications disable contacts" | ContactsRead `elem` grants]
             ++ ["!notifications enable groups · !notifications disable groups" | GroupsRead `elem` grants]
     adminCommands =
-        [ name <> suffix form <> (if name == "!group link" then " [--qr]" else "")
+        [ name <> suffix form
         | Spec permission name form <- catalog
         , isOperator
         , permission `elem` grants
@@ -229,6 +255,8 @@ helpText language group grants topic
     suffix (Entity _) = " ID"
     suffix (Value _) = " TEXT"
     suffix Message = " ID TEXT"
+    suffix GroupLinkCommand = " ID [ROLE] [--qr]"
+    suffix GroupSetLinkRoleCommand = " ID ROLE"
     matching = filter ((== "!" <> topic) . T.takeWhile (/= ' ')) adminCommands
 
 -- Only format trusted catalog entries. Never rewrite a link or user text.
@@ -286,7 +314,7 @@ directHelp lang grants topic = case topic of
                 "_Отправляйте каждую команду отдельным текстовым сообщением._"
                 "_请将每条命令作为一条新的文本消息发送。_"
             ]
-    "commands" -> paragraphs [linesOf [commands, start, info], linesOf [invite, pending, manage, address, qr "/address"], linesOf $ [languages, privacy, status, ping, source, license] ++ operator]
+    "commands" -> paragraphs [linesOf [commands, start, info], linesOf [invite, pending, manage, address, qr "/address", channelLink, "/'help link'"], linesOf $ [languages, privacy, status, ping, source, license] ++ operator]
     "invite" ->
         paragraphs
             [ linesOf [invite, qr "/invite", pending, checkRef, revoke]
@@ -295,6 +323,15 @@ directHelp lang grants topic = case topic of
                 "Usa la referencia _REF_ de `/invite list`. Comparte el enlace solo en privado."
                 "Возьмите _REF_ из `/invite list`. Передавайте ссылку только лично."
                 "请使用 `/invite list` 中的 _REF_。请仅私下分享链接。"
+            ]
+    "link" ->
+        paragraphs
+            [ linesOf ["`/link ID [ROLE] [--qr]`", channelLink]
+            , tr
+                "Groups use member (default) or observer. Channels use observer. SimpleX cannot guarantee Contributor admission. Use the bot's local ID in a linked private chat. A different role requires an explicit administrative change."
+                "Los grupos usan member (por defecto) u observer. Los canales usan observer. SimpleX no garantiza la admisión como Contributor. Usa el ID local del bot en un chat privado vinculado. Cambiar el rol requiere una acción administrativa explícita."
+                "Группы используют member (по умолчанию) или observer. Каналы используют observer. SimpleX не гарантирует роль Contributor. В связанном личном чате укажите локальный ID бота. Для смены роли требуется явное действие администратора."
+                "群组使用 member（默认）或 observer。频道使用 observer。SimpleX 无法保证以 Contributor 身份加入。在关联的私聊中使用机器人本地的聊天 ID。更改角色需要管理员明确操作。"
             ]
     "address" -> linesOf [address, qr "/address"]
     "language" -> linesOf $ entry "/language" "show the current language." "ver el idioma actual." "текущий язык." "查看当前语言。" : ["/'language " <> tag <> "' - " <> L.languageName l | (tag, l) <- [("en", English), ("es", Spanish), ("ru", Russian), ("zh", SimplifiedChinese)]]
@@ -313,6 +350,7 @@ directHelp lang grants topic = case topic of
     start = entry "/help" "get started." "primeros pasos." "с чего начать." "使用入门。"
     manage = entry "/'help invite'" "check or revoke an invitation." "consultar o revocar una invitación." "проверить или отозвать приглашение." "查看或撤销邀请。"
     commands = entry "/'help commands'" "list commands." "ver los comandos." "список команд." "查看命令列表。"
+    channelLink = entry "`/channel link ID [ROLE] [--qr]`" "get a channel link privately." "obtener un enlace de canal en privado." "получить ссылку канала лично." "私下获取频道链接。"
     languages = entry "/'help language'" "change the reply language." "cambiar el idioma de las respuestas." "изменить язык ответов." "更改回复语言。"
     info = entry "/info" "about Ianus." "información sobre Ianus." "об Ianus." "了解 Ianus。"
     invite = entry "/invite" "create a single-use invitation." "crear una invitación de un solo uso." "создать одноразовое приглашение." "创建一次性邀请。"

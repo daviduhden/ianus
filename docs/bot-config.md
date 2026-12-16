@@ -109,6 +109,8 @@ if `/link` never reaches the main group chat.
 | `!about`, `!license`, `!privacy` | Site information and data handling |
 | `!ping`, `!status` | Responsiveness and public status |
 | `!address` | Current permanent address while enabled |
+| `/link ID [member\|observer] [--qr]` | Group link for a verified participant in a private chat |
+| `/channel link ID [observer] [--qr]` | Existing channel subscription link for a verified participant |
 | `!invite` or `!invitation create` | A new single-use invitation |
 | `!invite list` | Personal pending references, newest first |
 | `!invite list --after REF` | Continue after a personal reference |
@@ -157,12 +159,19 @@ history use [the repository](https://github.com/daviduhden/ianus).
 ## Group conversations
 
 Ianus only replies in the main group chat with the current group's
-reusable link (`/link`, `!link` or `!group link`, optionally with `--qr`)
+reusable link (`/link`, `!link` or `!group link`, optionally followed by a role and `--qr`)
 or the source archive (`/source` or `!source`). Commands cannot select
 another group. Errors, help, status, administration and confirmations
 stay silent, even for owners. A group request never triggers a private
 reply. The one-time `/invite` connects to Ianus personally. SimpleX does
 not provide a separate expiring group URL through this controller.
+
+Use `/help link` privately for examples. The `link` command switch and its
+per-chat overrides also apply to participant requests in private chats.
+Ordinary groups default to Member and also allow Observer. Channels default
+to Observer. Contributor cannot be guaranteed by the relay API. See
+[invitation roles](administration.md#invitation-roles) for the required
+membership binding, mixed audiences and administrative changes.
 
 In an existing private chat, Ianus checks every shared group linked by
 SimpleX to that contact before returning its address or a personal
@@ -226,7 +235,7 @@ the bot itself. Treat names, biographies and message history as untrusted.
 | `contacts.read` | `!contacts list`, `!contacts pending`, `!contacts show ID` |
 | `contacts.manage` | `!contacts accept ID`, `!contacts reject ID`, `!contacts remove ID` |
 | `groups.read` | `!groups`, `!group list`, `!group invitations`, `!group status ID` |
-| `groups.manage` | `!group link ID`, `!group accept ID`, `!group reject ID`, `!group revoke-link ID`, `!group reconcile ID`, `!group leave ID` |
+| `groups.manage` | `!group link ID [ROLE] [--qr]`, `!group set-link-role ID ROLE`, `!group accept ID`, `!group reject ID`, `!group revoke-link ID`, `!group reconcile ID`, `!group leave ID` |
 | `invitations.create` | `!admin invitation create` |
 | `invitations.manage` | `!invitation list`, `!invitation revoke ID` |
 | `address.manage` | `!address revoke`, `!address regenerate` |

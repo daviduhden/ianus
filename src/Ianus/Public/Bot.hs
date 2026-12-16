@@ -39,9 +39,10 @@ import Ianus.Config
 import Ianus.Contact
 import Ianus.Control (authorizedRequest)
 import Ianus.Group
+import Ianus.InvitationRole (ChatKind (..), RoleError (..), privilegedRoleName, roleError)
 import Ianus.Protocol
 import Ianus.Public.Catalog
-import Ianus.Public.Command (GroupRequest (..), PublicOperation (..), directCommand, groupRequest)
+import Ianus.Public.Command (DirectChannelRequest (..), GroupRequest (..), PublicOperation (..), directChannelRequest, directCommand, groupRequest)
 import Ianus.Public.Language (languageCommand, languageName)
 import Ianus.Public.Language qualified as L
 import Ianus.Public.QR (chatQR)
@@ -204,11 +205,19 @@ handle sources cfg gw op quote origin stamp validate = do
                 preference l = atomically (modifyTVar' (languages s) $ boundedInsert 1024 peer l) >> answer (languageName l)
                 own = ownInvitations gw peer lang body (directCheck cid) answer
                 invite = replyInvitation gw cid origin (directCheck cid) (renderLink body) unavailable
+                memberLink kind gid requested qr =
+                    replyMemberLink gw kind cid gid requested (if qr then renderLink "link --qr" else id) (directCheck cid)
                 operator input = case parseOperator input of
                     Just (p, command) | p `elem` visible -> do
+                        checkLink <- case command of
+                            GroupLinkFor gid -> operatorLinkGuard gw cid gid Nothing
+                            GroupLinkRole (Just gid) role -> operatorLinkGuard gw cid gid (Just role)
+                            GroupSetLinkRole gid _ -> roleChangeGuard gw cid gid
+                            _ -> pure (pure ())
                         let guardOp = do
                                 directCheck cid
                                 check p
+                                checkLink
                                 when (command == Regenerate) $ requirePrivateLink gw cid
                         serialized s $ executeChat gw peer lang input p command guardOp (reply guardOp)
                     _ -> answer $ tr L.CommandUnavailable
@@ -216,6 +225,9 @@ handle sources cfg gw op quote origin stamp validate = do
                 "!source" -> requestSource sources cfg gw peer lang (directCheck cid) answer
                 "!cancel" -> cancelHere
                 _
+                    | Just (DirectChannelLink gid role qr) <- directChannelRequest body -> memberLink Channel gid role qr
+                    | Just (DirectGroupLink gid role qr) <- directChannelRequest body -> memberLink OrdinaryGroup gid role qr
+                    | Just (DirectChannelInvalidRole _ raw) <- directChannelRequest body -> answer $ T.pack $ roleError (if privilegedRoleName raw then PrivilegedRole else UnknownRole)
                     | Just code <- T.stripPrefix "!confirm " body -> confirm code
                     | body `elem` ["!invite", "!invite --qr", "!invitation create", "!invitation create --qr"] -> invite
                     | body `elem` ["!address", "!address --qr"] -> replyAddress gw cid (directCheck cid) (renderLink body)
@@ -246,19 +258,21 @@ handle sources cfg gw op quote origin stamp validate = do
                     | otherwise -> operator body
         -- A group can receive the requested attachment, but the shared
         -- source worker must suppress busy and unavailable replies there.
-        group gid = case groupRequest body of
-            Just (GroupLinkRequest qr)
+        group gid mid = case groupRequest body of
+            Just (GroupLinkRequest requested qr)
                 | groupCommandEnabled cfg gid "link" ->
-                    quietGroup s peer (if qr then "qr" else "link") $ publishRenderedLink gw gid qr validate
+                    quietGroup s peer (if qr then "qr" else "link") $ publishMemberLink gw gid mid requested qr validate
             Just GroupSourceRequest
                 | groupCommandEnabled cfg gid "source" ->
                     quietGroup s peer "source" $ requestSource sources cfg gw peer lang validate (const $ pure ())
             _ -> pure ()
         run = case peer of
             Direct cid _ -> direct cid
-            Member gid _ _ -> group gid
+            Member gid mid _ -> group gid mid
     -- Do not retry failed sends. Never expose upstream exceptions in chat.
     let failed (AdminError why)
+            | why `elem` map roleError [GroupRoles, ChannelRoles, ChannelReadOnly, NoContributorLink, DifferentRole, UnsupportedRole] = answer (T.pack why)
+            | why == "The configured group invitation is unavailable or violates relay policy." = answer unavailable
             | why == "Outstanding invitation not found." = answer $ tr L.MissingInvitation
             | why == "Address is revoked or unavailable." = answer $ tr L.AddressUnavailable
             | why `elem` ["Pending request not found.", "Active direct contact not found.", "Direct contact administration is disabled in group invitation mode."] = answer unavailable
@@ -429,6 +443,7 @@ prompt s peer lang label answer action = do
 snapshot :: Gateway -> Command -> IO (IO ())
 snapshot gw command = case command of
     GroupRevokeLink gid -> unchanged ((,) <$> membershipIdentity gw gid <*> linkIdentity gw gid)
+    GroupSetLinkRole gid _ -> unchanged (membershipIdentity gw gid)
     GroupReconcile gid -> unchanged ((,) <$> membershipIdentity gw gid <*> groupStatus gw gid)
     GroupAccept gid -> unchanged ((,) <$> membershipIdentity gw gid <*> groupStatus gw gid)
     GroupReject gid -> unchanged ((,) <$> membershipIdentity gw gid <*> groupStatus gw gid)
@@ -462,6 +477,7 @@ runAuthorized :: Gateway -> Permission -> Command -> IO () -> IO Text
 runAuthorized gw permission command validate = do
     handleCommand <- readTVarIO (endpoint s) >>= maybe (reject "Control unavailable.") pure
     let dispatch cmd = case cmd of
+            GroupSetLinkRole gid role -> setLinkRoleChecked gw gid role validate
             GroupRevokeLink gid -> revokeGroupChecked gw gid validate
             GroupReconcile gid -> reconcileChecked gw gid validate
             SendText n text -> do
@@ -490,6 +506,7 @@ executeChat gw peer lang body permission command validate answer = do
             -- Keep user-supplied message and profile text out of the prompt.
             -- The closure below still captures the full command.
             let label = case command of
+                    GroupSetLinkRole{} -> body <> " (affects all existing link holders)"
                     SendText n _ -> "!message send " <> decimal n
                     ProfileSet{} -> T.takeWhile (/= ' ') (T.drop 9 body)
                     _ -> body
@@ -513,6 +530,7 @@ executeChat gw peer lang body permission command validate answer = do
                 void (authorizedRequest command validate send) `onException` record s permission False
                 record s permission True
             (GroupLinkFor gid, Direct cid _) -> runAuthorized gw permission command validate >>= replyOperatorLink gw cid gid Nothing (renderLink body) validate
+            (GroupLinkRole (Just gid) role, Direct cid _) -> runAuthorized gw permission command validate >>= replyOperatorLink gw cid gid (Just role) (renderLink body) validate
             _ -> runAuthorized gw permission command validate >>= renderResult s peer lang command >>= answer
   where
     s = gatewaySession gw
