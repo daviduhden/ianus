@@ -26,6 +26,7 @@ import Ianus.Config (Config, cfgEncrypted, cfgGroupEnabled, cfgPublicPerConversa
 import Ianus.Contact (gatewayHealth, gatewayRegistry, gatewaySession, gatewayStatus)
 import Ianus.Control
 import Ianus.Database (postgres)
+import Ianus.Group qualified as Group
 import Ianus.LinkRegistry (registryStatus)
 import Ianus.Logging
 import Ianus.Profile qualified as P
@@ -119,6 +120,8 @@ dispatch cfg reload bot command = case command of
     GroupRevokeLink gid -> revokeGroupLink bot gid
     GroupReconcile gid -> reconcileGroup bot gid
     GroupLeave gid -> leaveGroup bot gid
+    GroupLinkRole gid role -> Group.requestedGroupLink bot gid (Just role)
+    GroupSetLinkRole gid role -> Group.setLinkRoleChecked bot gid role (pure ())
     GroupLink -> groupInvitationLink bot
     GroupLinkFor gid -> groupInvitationLinkFor bot gid
     Groups -> groups 0

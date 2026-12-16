@@ -38,6 +38,7 @@ import Control.Monad (when)
 import Ianus.Config (cfgEncryptLinks)
 import Ianus.LinkRegistry (linkCredential)
 #endif
+import Ianus.InvitationRole (parseRole)
 import Ianus.Logging (diagnosticFor)
 import Ianus.Profile (desiredProfile)
 import Ianus.Protocol (ProfileField (..))
@@ -95,6 +96,11 @@ options json config runtime args = do
                 pure
                 (Control.parseContactId $ TE.encodeUtf8 $ T.pack $ take 20 raw)
         byId op raw = identifier raw >>= call . op
+        readRole raw = maybe (reject "Use member or observer for groups, observer for channels.") pure (parseRole $ T.pack raw)
+        roleLink gid raw = Control.GroupLinkRole <$> traverse identifier gid <*> readRole raw
+        linkArgument raw
+            | all (\c -> c >= '0' && c <= '9') raw = Control.GroupLinkFor <$> identifier raw
+            | otherwise = roleLink Nothing raw
         groupQr op = rpc op >>= printQr "Group link exceeds QR capacity. Export it as text."
         -- The CLI sends file contents for text. Avatar paths instead cross the
         -- socket as paths and must be readable by the daemon on its host.
@@ -140,8 +146,12 @@ options json config runtime args = do
         ["operators", "remove", ident] -> identifier ident >> requireYes
         ["group", "link"] -> call Control.GroupLink
         ["group", "link", "--qr"] -> groupQr Control.GroupLink
-        ["group", "link", gid] -> byId Control.GroupLinkFor gid
-        ["group", "link", gid, "--qr"] -> identifier gid >>= groupQr . Control.GroupLinkFor
+        ["group", "link", raw] -> linkArgument raw >>= call
+        ["group", "link", raw, "--qr"] -> linkArgument raw >>= groupQr
+        ["group", "link", gid, role] -> roleLink (Just gid) role >>= call
+        ["group", "link", gid, role, "--qr"] -> roleLink (Just gid) role >>= groupQr
+        ["group", "set-link-role", gid, role, "--yes"] -> (Control.GroupSetLinkRole <$> identifier gid <*> readRole role) >>= call
+        ["group", "set-link-role", _, _] -> requireYes
         ["group", op, gid] | op `elem` ["show", "status"] -> byId Control.GroupStatus gid
         ["group", "invitations"] -> call Control.GroupInvitations
         ["group", "invitations", "--after", gid] -> byId Control.GroupInvitationsAfter gid
@@ -335,7 +345,8 @@ help =
         , "  group accept ID | reject ID --yes"
         , "  group reconcile ID --yes | leave ID --yes"
         , "  group revoke-link ID --yes         Revoke the bot's link for this group"
-        , "  group link [ID] [--qr]             Export a group invitation link"
+        , "  group link [ID] [ROLE] [--qr]      Group member (default) or observer, channel observer only"
+        , "  group set-link-role ID ROLE --yes  Create or change a group link for all holders"
         , "  invitation list [--after ID] | revoke ID --yes"
         , "  invitation create [--qr]           Create a one-time private contact invitation"
         , "  address [--qr]                     Print address, terminal QR or redirected PBM"

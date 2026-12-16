@@ -35,6 +35,7 @@ import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Foreign.Marshal.Alloc (allocaBytes)
 import Foreign.Ptr (castPtr, plusPtr)
+import Ianus.InvitationRole (RoleError (..), roleError)
 import Ianus.Protocol
 import Ianus.RateLimit (admit, newLimiter)
 import Ianus.Security (AdminError (..), checkControlSocket, reject)
@@ -253,6 +254,7 @@ publicReason reason = case classify reason of
         | msg `elem` uncertain = Unconfirmed
         | msg `elem` ["Local control rate limit reached.", "Admission rate limit reached. Try later."] = RateLimited
         | msg == "Link registry writes suspended. Check storage and restart." = RecoveryRequired
+        | msg `elem` map (C.pack . roleError) [GroupRoles, ChannelRoles, ChannelReadOnly, NoContributorLink, DifferentRole, UnsupportedRole] = Refused
         | msg `elem` publicReasons = Refused
         | otherwise = Redacted
     uncertain =
@@ -263,6 +265,7 @@ publicReason reason = case classify reason of
         , "Contact acceptance unconfirmed. Inspect contacts and pending requests."
         , "Contact rejection unconfirmed. Inspect pending requests."
         , "Group rejection unconfirmed. Inspect group status before retrying."
+        , "Link role update unconfirmed. Inspect the group before retrying."
         , "Group link revocation unconfirmed. Inspect group status before retrying."
         ]
     publicReasons =

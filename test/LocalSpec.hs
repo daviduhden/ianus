@@ -30,6 +30,7 @@ import Data.Text qualified as T
 import Ianus.CLI (jsonResult, qrRows)
 import Ianus.Contact (withAddressChange)
 import Ianus.Control
+import Ianus.InvitationRole (JoinRole (..))
 import Ianus.Protocol (ProfileField (..), allowedInGroupMode, encodeRequest, mutating, requestLimit)
 import Ianus.RateLimit
 import Ianus.Security (AdminError (..), checkPrivateDirectory, checkStateLocation, ensurePrivateDirectory, printableName)
@@ -75,8 +76,8 @@ localTests = bracket (mkdtemp "/tmp/ianus-local-") removeDirectoryRecursive $ \d
     -- entire value without interpreting the embedded newline as a delimiter.
     let message = SendText 17 "α\nremove-confirmed 2"
         frame = encodeRequest message
-        groupReads = [Health, StorageStatus, LimitsStatus, GroupStatus 4, GroupInvitations, GroupInvitationsAfter 5]
-        groupWrites = [GroupAccept 6, GroupReject 7, GroupReconcile 8, GroupRevokeLink 10, GroupLeave 9]
+        groupReads = [GroupLinkRole Nothing MemberRole, GroupLinkRole (Just 7) ObserverRole, Health, StorageStatus, LimitsStatus, GroupStatus 4, GroupInvitations, GroupInvitationsAfter 5]
+        groupWrites = [GroupSetLinkRole 7 ObserverRole, GroupAccept 6, GroupReject 7, GroupReconcile 8, GroupRevokeLink 10, GroupLeave 9]
         commands =
             groupReads
                 ++ groupWrites
@@ -144,6 +145,8 @@ localTests = bracket (mkdtemp "/tmp/ianus-local-") removeDirectoryRecursive $ \d
             commands
     assert "group lifecycle operations require mutation negotiation" $
         all mutating groupWrites && all (not . mutating) groupReads
+    assert "role changes require a complete confirmed frame" $
+        all ((== Nothing) . parseCommand) ["group-set-link-role-confirmed 7 observer", "group-set-link-role 7 member", "group-link-role 7 admin"]
     assert "group leave, rejection and reconciliation require explicit wire confirmation" $
         all ((== Nothing) . parseCommand) ["IANUS/1 13\ngroup-leave 9", "IANUS/1 14\ngroup-reject 7", "IANUS/1 17\ngroup-reconcile 8"]
     assert "all protocol operations round trip" $ all (\op -> parseCommand (encodeRequest op) == Just op) commands

@@ -73,9 +73,16 @@ Reconciliation can provision a missing link.
 .It Cm group leave Ar group-id Fl Fl yes
 Explicitly leave this group as the gateway identity.
 SimpleX also removes this identity's local group link.
-.It Cm group link Op Ar group-id Op Fl Fl qr
+.It Cm group link Op Ar group-id Op Ar role Op Fl Fl qr
 Export the existing invitation link for the selected local group as text
 or a QR code.
+Ordinary groups default to member and allow observer.
+Channels can export only a verified observer link.
+A different stored role prevents export.
+.It Cm group set-link-role Ar group-id Ar role Fl Fl yes
+Create a missing ordinary group link or change its role for all holders.
+Use member for posting or observer for read-only access.
+Revoke first if old copies must not gain posting rights.
 Group mode requires strict server policy, one SMP relay and one XFTP server.
 Aliases with the same fingerprint, port and authentication may span URIs.
 .It Cm invitation create Op Fl Fl qr
@@ -213,6 +220,9 @@ to false to disable downloads.
 An active member can send
 .Cm /link
 in a managed group to request its current link in the same group.
+Append a role and optionally --qr.
+Use /link ID or /channel link ID privately with a linked membership.
+SimpleX cannot guarantee Contributor admission through channel relays.
 .Sh ENVIRONMENT
 .Ev CREDENTIALS_DIRECTORY
 names a restricted directory containing the
@@ -242,7 +252,8 @@ Site configuration.
 Default SQLite chat and agent stores and address revocation state.
 .It Pa /var/lib/ianus/ianus.postgres
 Private PostgreSQL schema binding.
-Back up all three schemas (Chat, MQ and links) and the complete local state together.
+Back up all three schemas (Chat, MQ and links) and the complete local
+state together.
 .It Pa /var/lib/ianus/links.sqlite3
 Private registry containing unique link URIs in SQLite builds only.
 The default is plaintext.

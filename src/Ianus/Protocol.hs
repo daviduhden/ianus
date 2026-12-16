@@ -30,7 +30,9 @@ import Data.ByteString qualified as B
 import Data.ByteString.Char8 qualified as C
 import Data.Int (Int64)
 import Data.Text (Text)
+import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
+import Ianus.InvitationRole (JoinRole, parseRole, roleName)
 import Text.Read (readMaybe)
 
 -- The CLI and permitted chat actions share Command values. Each caller must
@@ -50,6 +52,8 @@ data Command
     | Address
     | GroupLink
     | GroupLinkFor Int64
+    | GroupLinkRole (Maybe Int64) JoinRole
+    | GroupSetLinkRole Int64 JoinRole
     | Groups
     | GroupsAfter Int64
     | CreateInvitation
@@ -110,6 +114,8 @@ allowedInGroupMode cmd = case cmd of
     Accept _ -> True
     RejectRequest _ -> True
     GroupLinkFor _ -> True
+    GroupLinkRole _ _ -> True
+    GroupSetLinkRole _ _ -> True
     Groups -> True
     GroupsAfter _ -> True
     GroupStatus _ -> True
@@ -146,6 +152,8 @@ mutating cmd = case cmd of
     GroupInvitations -> False
     GroupInvitationsAfter _ -> False
     GroupLink -> False
+    GroupLinkRole _ _ -> False
+    GroupSetLinkRole _ _ -> True
     Invitations -> False
     InvitationsAfter _ -> False
     Contacts -> False
@@ -197,6 +205,9 @@ encodeRequest cmd = "IANUS/1 " <> decimal (B.length body) <> "\n" <> body
         GroupLeave gid -> "group-leave-confirmed " <> decimal gid
         GroupLink -> "group-link"
         GroupLinkFor n -> "group-link " <> decimal n
+        GroupLinkRole Nothing role -> "group-link-role " <> TE.encodeUtf8 (roleName role)
+        GroupLinkRole (Just gid) role -> "group-link-role " <> decimal gid <> " " <> TE.encodeUtf8 (roleName role)
+        GroupSetLinkRole gid role -> "group-set-link-role-confirmed " <> decimal gid <> " " <> TE.encodeUtf8 (roleName role)
         Groups -> "groups"
         GroupsAfter n -> "groups-after " <> decimal n
         CreateInvitation -> "create-invitation"
@@ -256,6 +267,17 @@ parseCommand input = do
                 ("group-leave-confirmed", arg) -> GroupLeave <$> ident arg
                 ("group-link", "") -> Just GroupLink
                 ("group-link", arg) -> GroupLinkFor <$> ident arg
+                ("group-link-role", arg) -> do
+                    raw <- B.stripPrefix " " arg >>= utf8
+                    case T.splitOn " " raw of
+                        [role] -> GroupLinkRole Nothing <$> parseRole role
+                        [gid, role] -> GroupLinkRole . Just <$> parseContactId (TE.encodeUtf8 gid) <*> parseRole role
+                        _ -> Nothing
+                ("group-set-link-role-confirmed", arg) -> do
+                    raw <- B.stripPrefix " " arg >>= utf8
+                    case T.splitOn " " raw of
+                        [gid, role] -> GroupSetLinkRole <$> parseContactId (TE.encodeUtf8 gid) <*> parseRole role
+                        _ -> Nothing
                 ("groups", "") -> Just Groups
                 ("groups-after", arg) -> GroupsAfter <$> ident arg
                 ("invitations", "") -> Just Invitations
