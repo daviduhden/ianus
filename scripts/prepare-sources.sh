@@ -86,10 +86,6 @@ native_source libsecp256k1 bitcoin-core/secp256k1
 # Preserve non-executable stack flags on x86-64 ELF.
 sed -i 's/^\([.]section[[:space:]][[:space:]]*[.]note[.]GNU-stack,""\),@progbits$/\1/' "$mq"/cbits/blst/build/elf/*-x86_64.s
 
-# Drop the transitional library patch once Chat master requires base 4.22.
-if grep -Fq 'containers ==0.6.*' "$chat/simplex-chat.cabal" && ! grep -Fq 'containers ==0.8.*' "$chat/simplex-chat.cabal"; then
-	git apply --directory="$chat" patches/simplex-chat-ghc914.patch
-fi
 git apply --directory="$chat" patches/simplex-chat-client-warnings.patch
 git apply --directory="$chat" patches/simplex-chat-group-command-guard.patch
 git apply --directory="$chat" patches/simplex-chat-quiet-group-rejection.patch

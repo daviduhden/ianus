@@ -206,9 +206,10 @@ input. Both a missing value and a column past the declared count must
 return ColumnOutOfBounds with the one-based column number.
 
 Verify GHC 9.14.2 and cabal-install 3.16.1.0 in the runner and the
-inventory. Check the Chat bridge against both the pre-transition master
-and the library manifest in PR 8446. Retire simplex-chat-ghc914.patch
-once master supplies the changes. Reapply the remaining patches in order.
+inventory. Chat supplies its own GHC 9.14 support since 676efa9.
+Compare the library stanza and both client_postgres branches before
+updating the Chat patches. Apply the warning fixes directly to upstream
+sources, then check the group command guard and quiet rejection in order.
 Keep the TLS deprecation exception confined to Transport.Finished. Compare
 client Finished bytes on full and resumed TLS 1.2 and TLS 1.3 before
 changing either accessor.

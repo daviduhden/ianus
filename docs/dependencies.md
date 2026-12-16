@@ -34,14 +34,14 @@ content. They cannot establish upstream trust, patch semantics or ABI
 compatibility. SHA-256 digests check the fixed Aeson, text-iso8601,
 direct-sqlcipher, yaml and postgresql-simple archives. The record includes local patch hashes.
 
-[SimpleXMQ ab2e289](https://github.com/simplex-chat/simplexmq/commit/ab2e289de9d02ca229c26c05df2660c3075819e6)
-requires the GHC 9.14 boot libraries. The project follows its Hackage
-snapshot, SOCKS, Warp and CBOR pins and uses ram for Data.ByteArray.
-The temporary Chat patch adapts the library changes in
-[SimpleX Chat PR 8446](https://github.com/simplex-chat/simplex-chat/pull/8446)
-to the pre-transition master manifest. Preparation skips it when Chat
-already declares containers 0.8. Both paths apply the same controller
-guards and warning fixes. Remove the bridge after the transition.
+[SimpleX Chat 676efa9](https://github.com/simplex-chat/simplex-chat/commit/676efa9bcae6d247dc38814315e94e4242c4948d)
+and [SimpleXMQ ab2e289](https://github.com/simplex-chat/simplexmq/commit/ab2e289de9d02ca229c26c05df2660c3075819e6)
+use the GHC 9.14 boot libraries. Ianus shares their Hackage index state,
+SOCKS and CBOR revisions and uses ram for Data.ByteArray. Chat now
+provides the GHC 9.14.2 library changes directly. Source preparation
+applies only the Chat warning fixes, group command guard and quiet
+rejection patches. Prepare a fresh snapshot after updating Ianus so
+the source record reflects the smaller patch set.
 
 MQ uses the client's TLS Finished bytes on both peers. The tls 2.6.4
 getTLSUnique helper returns Nothing for TLS 1.3 and can choose the server's
