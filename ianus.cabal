@@ -61,6 +61,7 @@ library
     Ianus.Database
     Ianus.Daemon
     Ianus.Group
+    Ianus.InvitationRole
     Ianus.GroupQueues
     Ianus.LinkRegistry
     Ianus.Logging
