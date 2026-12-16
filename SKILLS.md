@@ -109,6 +109,14 @@ with the configured relay, including its fingerprint and effective port.
 
 ## Group reconciliation
 
+Compare `InvitationRole.chatKind` with both store schemas, the discovery
+query and the guarded export query. Check `APIGroupLinkMemberRole` under
+the group lock against the exact URI and old role. Test mixed audiences
+and private contact bindings. For channels trace `APINewPublicGroup`,
+`channelSubscriberRole` and `memberJoinRequestViaRelay` together. The
+posting role in a roster is insufficient evidence of relay admission.
+Recheck both prepared backends after changing the command guard.
+
 Trace the active user's own membership and its local group ID across invitation,
 promotion, demotion and restore. Check both kinds of incoming invitation.
 Use the store and typed controller responses to resolve delayed signals.

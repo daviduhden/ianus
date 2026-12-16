@@ -309,6 +309,15 @@ The decision uses local membership data. It cannot identify an unrelated
 incognito profile, anticipate undelivered role changes or recall links
 already shared. Revoke exposed capabilities explicitly.
 
+Group links grant access to anyone holding a copy. Changing a listener from
+Observer to Member also upgrades old copies, including those in history.
+Revoke it explicitly and create a fresh link before expanding the audience
+if earlier recipients must keep read-only access. Ianus suppresses Member
+broadcasts when the local roster includes observers. A private request
+requires a unique active membership linked by contact ID. Channel relay
+admission is outside the ordinary group admission hook. See
+[invitation roles](docs/administration.md#invitation-roles).
+
 The bot accepts `/link` and the older `!link` spelling in the main group chat
 and `!invite` in an admitted direct chat. Both group spellings consume the
 same conversation budget. Work can be dropped when a queue fills, the

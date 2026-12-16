@@ -41,7 +41,9 @@ source_enabled = true
 remote_enabled = false
 
 # Accept group invitations and maintain a reusable link for each eligible
-# group where the bot has administrator or owner privileges.
+# ordinary group where the bot has administrator or owner privileges.
+# First automatic issuance grants Member. Existing roles survive restarts.
+# Channels only export an existing verified Observer link.
 [group]
 enabled = true
 # Disable automatic joins to review stored invitations manually.
@@ -50,6 +52,7 @@ auto_accept = true
 # id = 42
 
 [group.commands]
+# The link switch also covers private participant requests by local chat ID.
 source = true
 link = true
 

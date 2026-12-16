@@ -163,6 +163,81 @@ alone cannot prevent removal. A group
 with an authorized link can still contain participants whose connections
 to one another are invisible to Ianus.
 
+### Invitation roles
+
+| Chat | Default | Other requests |
+|---|---|---|
+| Ordinary group | Member can post | Observer can read without posting |
+| Relay channel | Observer can read without posting | Contributor can post, but the reviewed relay API cannot issue that guarantee |
+
+Send `/link`, `/link member` or `/link observer --qr` as a new message.
+The same arguments work with `!link` and `!group link`. A group command
+always targets its own conversation. Invalid roles and mismatches produce
+no group message. Use `/help link` privately for guidance. Admin, Owner,
+Moderator and unknown roles are never valid invitation roles.
+
+For a private reply, ask the operator for the numeric ID shown by
+`ianus group list` on **Ianus's account**. Send `/link 42 member` for a
+group or `/channel link 42 observer` for a channel. Omit the role to use
+the default. Both forms accept a trailing `--qr`. The ID only selects
+the chat. SimpleX must already link that direct contact to exactly one
+active, unrestricted membership there. A matching name or a separate
+incognito identity cannot establish this binding. Ianus never initiates
+a DM in response to a group request.
+
+Observers can request only Observer. A Member link is withheld from the
+whole conversation when the local roster includes observers or an unknown
+reader role. Eligible members can use the private form instead. These
+checks reflect the local store. They cannot recall copies, prevent
+forwarding or predict which messages a later joiner will see in history.
+
+The local bot must be an active admin or owner. The SimpleX store has one
+listener per local group ID. Other identities may hold separate links.
+A first automatic issuance uses Member. A group admin or owner may request
+Observer first if there is no listener or prior attempt. Once a listener
+exists, even the default request must match its role. Reads never switch
+it. A revoked or uncertain listener still requires explicit recovery.
+
+    ianus group link 42 observer
+    ianus group set-link-role 42 observer --yes
+    ianus group link 42 observer --qr
+
+The first command reads only. The second explicitly creates a missing
+ordinary group link or changes the existing listener in place. **Every
+copy retains the same URI and grants the new role on future joins.**
+Existing participants keep their roles. To avoid upgrading old copies,
+revoke the link first, verify the result and explicitly issue a replacement.
+Check status after an uncertain result. Never retry a mutation blindly.
+Remote operators need `groups.manage` and linked membership for export.
+`/group set-link-role 42 observer` additionally requires an active admin
+or owner membership and a private confirmation. It checks the original
+link and role again before changing them.
+
+#### Channel limits and upgrades
+
+SimpleX Chat at [f596a3c](https://github.com/simplex-chat/simplex-chat/tree/f596a3cacd06cc4a4dd2e66973d0d368e9fcad65/src/Simplex/Chat)
+creates the signed channel link with `APINewPublicGroup`. Ianus recognizes
+`GTChannel` with relays enabled. It exports only the existing local
+`CCTChannel` short link when the public profile, listener, token, Observer
+role, local subscriber configuration and pinned server checks agree.
+An admin without the local listener cannot export through Ianus. A missing
+pin or incomplete local queue information also prevents export.
+
+The channel roster calls a posting Member a Contributor. Each relay uses
+its own subscription listener in `memberJoinRequestViaRelay`. Ianus cannot
+attest a remote relay's settings. Only an admin or owner may request
+`/channel link 42 contributor` privately, and even that request is refused
+because a local role change cannot provision Contributor access across
+relays. Ianus never creates, changes or revokes the channel root, posts
+Contributor links or promotes a subscriber after joining.
+
+No database or TOML migration is needed. Keep both stores, the registry
+and issuance markers together. SimpleX interprets a missing legacy group
+role as Member. For an existing Observer listener use the explicit role
+after upgrading. The old default request now refuses a mismatch. Each
+export reads live state again after restart or reconnection. Rebuild with
+freshly prepared sources so the group command guard includes role changes.
+
 ### Directory bot reference
 
 Ianus follows the official directory bot's event sequence. An incoming

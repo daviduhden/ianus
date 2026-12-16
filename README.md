@@ -75,7 +75,11 @@ deployment or set `source_enabled = false` in `[bot]` to disable it.
 Anyone admitted as a contact can send `!invite` in a direct SimpleX chat.
 Ianus replies in that conversation with a separate, single-use invitation to
 contact the bot. In a managed group, an active member can send `/link`
-as a text message to request the group's reusable invitation there. The group
+for a reusable Member invitation, or `/link observer` for read-only access.
+Channels default to Observer. A channel reader can send `/channel link 42`
+privately using Ianus's local ID. SimpleX cannot guarantee a Contributor
+link. See [invitation roles](docs/administration.md#invitation-roles)
+before changing the role of a distributed link. The group
 description can be empty. Group replies are limited to that group's
 link or QR and the source archive. See the [private address policy](docs/bot-config.md#group-conversations)
 for groups that restrict direct messages. Remote administration is disabled by default.
