@@ -24,8 +24,8 @@
 +execGuardedGroupCommand expected guardAction cmd = handleCommandError $ do
 +  let allowed = case cmd of
 +        APISendMessages (SRGroup gid Nothing False) False Nothing False _ -> gid == expected
-+        APICreateGroupLink gid role -> gid == expected && role `elem` [GRMember, GRObserver]
-+        APIGroupLinkMemberRole gid role -> gid == expected && role `elem` [GRMember, GRObserver]
++        APICreateGroupLink gid role -> gid == expected && (role == GRMember || role == GRObserver)
++        APIGroupLinkMemberRole gid role -> gid == expected && (role == GRMember || role == GRObserver)
 +        APIDeleteGroupLink gid -> gid == expected
 +        APIDeleteChat (ChatRef CTGroup gid Nothing) (CDMFull False) Nothing -> gid == expected
 +        _ -> False

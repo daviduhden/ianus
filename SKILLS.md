@@ -115,7 +115,9 @@ the group lock against the exact URI and old role. Test mixed audiences
 and private contact bindings. For channels trace `APINewPublicGroup`,
 `channelSubscriberRole` and `memberJoinRequestViaRelay` together. The
 posting role in a roster is insufficient evidence of relay admission.
-Recheck both prepared backends after changing the command guard.
+The upstream command module enables OverloadedLists. Use explicit role
+comparisons or a concrete list type in guard predicates to avoid ambiguous
+Foldable constraints. Recheck both backends after changing the guard.
 
 Trace the active user's own membership and its local group ID across invitation,
 promotion, demotion and restore. Check both kinds of incoming invitation.
