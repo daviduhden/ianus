@@ -268,7 +268,7 @@ the operator's private relay before deploying the change.
 
 The small Chat command guard in `patches/simplex-chat-group-command-guard.patch`
 exposes checked entry points for direct and main-group text submission,
-group link creation and revocation, and pending group rejection. The official
+group link creation, explicit role changes and revocation, and pending group rejection. The official
 interpreter invokes the local check inside the contact or group lock.
 Keep checks read-only under those locks and reject unrelated command shapes. Keep the existing interpreter behavior for ordinary callers.
 Review lock acquisition in the subscriber, APIGroupInfo and APIGetGroupLink

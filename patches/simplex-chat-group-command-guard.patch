@@ -14,7 +14,7 @@
 # If not, see <https://www.gnu.org/licenses/>.
 --- a/src/Simplex/Chat/Library/Commands.hs
 +++ b/src/Simplex/Chat/Library/Commands.hs
-@@ -455,6 +455,28 @@
+@@ -455,6 +455,29 @@
    cxt <- chatStoreCxt
    processChatCommand cxt (NRMInteractive' retryNum) cmd
  
@@ -24,7 +24,8 @@
 +execGuardedGroupCommand expected guardAction cmd = handleCommandError $ do
 +  let allowed = case cmd of
 +        APISendMessages (SRGroup gid Nothing False) False Nothing False _ -> gid == expected
-+        APICreateGroupLink gid GRMember -> gid == expected
++        APICreateGroupLink gid role -> gid == expected && role `elem` [GRMember, GRObserver]
++        APIGroupLinkMemberRole gid role -> gid == expected && role `elem` [GRMember, GRObserver]
 +        APIDeleteGroupLink gid -> gid == expected
 +        APIDeleteChat (ChatRef CTGroup gid Nothing) (CDMFull False) Nothing -> gid == expected
 +        _ -> False
@@ -43,7 +44,7 @@
  execRemoteCommand :: RemoteHostId -> ChatCommand -> ByteString -> Int -> CM' (Either ChatError ChatResponse)
  execRemoteCommand rhId cmd s retryNum = handleCommandError $ getRemoteHostClient rhId >>= \rh -> processRemoteCommand rhId rh cmd s retryNum
  
-@@ -471,7 +493,10 @@
+@@ -471,7 +494,10 @@
  
  -- | Chat API commands interpreted in context of a local zone
  processChatCommand :: StoreCxt -> NetworkRequestMode -> ChatCommand -> CM ChatResponse
@@ -55,7 +56,7 @@
    ShowActiveUser -> withUser' $ pure . CRActiveUser
    CreateActiveUser NewUser {profile, pastTimestamp, userChatRelay, clientService} -> do
      forM_ profile $ \p@Profile {displayName, image} -> do
-@@ -775,13 +800,15 @@
+@@ -775,13 +801,15 @@
    APISendMessages sendRef live itemTTL sign cms -> withUser $ \user -> mapM_ assertAllowedContent' cms >> case sendRef of
      SRDirect chatId -> do
        mapM_ assertNoMentions cms
@@ -72,7 +73,7 @@
          (gInfo, cmrs) <- withFastStore $ \db -> do
            gik@(GIK g _) <- getGroupInfoKeys db cxt user chatId
            (gik,) <$> mapM (composedMessageReqMentions db user g) cms
-@@ -1457,6 +1484,9 @@
+@@ -1457,6 +1485,9 @@
          CDMFull _ -> do
            removeCustomer gInfo businessChat
            withGroupLock "deleteChat group" chatId $ do
@@ -82,7 +83,7 @@
              deleteCIFiles user filesInfo
              -- the roster blob file has no chat item, so it is missed by getGroupFileInfo above
              cleanupGroupRosterFile user gInfo
-@@ -3459,6 +3489,7 @@
+@@ -3459,6 +3490,7 @@
          runUpdateGroupProfile user gInfo p {publicGroup = Just pg {publicGroupAccess = Just access}} (isJust newClaim && domainChanged)
        Nothing -> throwChatError $ CECommandError "not a public group"
    APICreateGroupLink groupId mRole -> withUser $ \user -> withGroupLock "createGroupLink" groupId $ do
@@ -90,7 +91,15 @@
      gInfo@GroupInfo {groupProfile} <- withFastStore $ \db -> getGroupInfo db cxt user groupId
      assertUserGroupRole gInfo GRAdmin
      when (mRole > GRMember) $ throwChatError $ CEGroupMemberInitialRole gInfo mRole
-@@ -3483,6 +3514,7 @@
+@@ -3472,6 +3504,7 @@
+     gLink <- withFastStore $ \db -> createGroupLink db gVar user gInfo connId ccLink' groupLinkId mRole subMode
+     pure $ CRGroupLinkCreated user gInfo gLink
+   APIGroupLinkMemberRole groupId mRole' -> withUser $ \user -> withGroupLock "groupLinkMemberRole" groupId $ do
++    sequence_ operationCheck_
+     gInfo <- withFastStore $ \db -> getGroupInfo db cxt user groupId
+     gLnk@GroupLink {acceptMemberRole} <- withFastStore $ \db -> getGroupLink db user gInfo
+     assertUserGroupRole gInfo GRAdmin
+@@ -3483,6 +3516,7 @@
          else pure gLnk
      pure $ CRGroupLink user gInfo gLnk'
    APIDeleteGroupLink groupId -> withUser $ \user -> withGroupLock "deleteGroupLink" groupId $ do
