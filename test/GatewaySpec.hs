@@ -21,7 +21,7 @@
 module GatewaySpec (runGatewayTests) where
 
 import Control.Concurrent (threadDelay)
-import Control.Concurrent.Async (concurrently_)
+import Control.Concurrent.Async (concurrently, concurrently_)
 import Control.Exception (throwIO, try)
 import Control.Monad (forM_, unless, void, when)
 import Control.Monad.Reader (runReaderT)
@@ -36,7 +36,9 @@ import Ianus.Config
 import Ianus.Contact (gatewayRegistry, gatewaySession, requirePrivateLink)
 import Ianus.Control (authorizedRequest)
 import Ianus.Database (Only (..), postgres)
+import Ianus.Group (groupInvitationLinkAs, setLinkRoleChecked)
 import Ianus.GroupQueues (QueuePolicy (..), knownGroupQueues)
+import Ianus.InvitationRole (JoinRole (..), RoleError (DifferentRole), roleError)
 import Ianus.LinkRegistry (LinkKind (..), recordLink, recordNewLink, registryStatus, requireRegistryWritable)
 import Ianus.Protocol (Command (OperatorAdd, OperatorRemove))
 import Ianus.Public.Bot (operatorCommand)
@@ -55,7 +57,7 @@ import Simplex.Chat.Store (AddressSettings (AddressSettings, autoReply), UserCon
 import Simplex.Chat.Store.Direct (getDirectChatTTL)
 import Simplex.Chat.Store.Messages (getChatItemTTL)
 import Simplex.Chat.Types (Group (Group), GroupInfo (GroupInfo, membership), GroupLink (GroupLink, connLinkContact), GroupMember (GroupMember, memberRole), GroupProfile (GroupProfile), IsContact (contactId'), Profile (Profile, fullName), User (User, profile, userId), fromLocalProfile, groupId', groupMemberId', memberActive)
-import Simplex.Chat.Types.Shared (GroupMemberRole (GRAdmin, GRMember))
+import Simplex.Chat.Types.Shared (GroupMemberRole (GRAdmin, GRMember, GRObserver))
 import Simplex.Messaging.Agent.Protocol (ACreatedConnLink (ACCL), ConnReqUriData (crSmpQueues), ConnectionMode (CMInvitation), ConnectionRequestUri (CRInvitationUri), CreatedConnLink (CCLink), SConnectionMode (SCMContact, SCMInvitation), SMPQueue (qServer), simplexConnReqUri)
 import Simplex.Messaging.Agent.Store.DB qualified as DB
 import Simplex.Messaging.Crypto (KeyHash (..))
@@ -125,7 +127,11 @@ runGatewayTests example root = do
             Right (CRGroupCreated _ info) -> do
                 let gid = groupId' info
                 sendChatCmd cc (APICreateGroupLink gid GRMember) >>= \case
-                    Right (CRGroupLinkCreated _ _ GroupLink{connLinkContact = CCLink uri _}) ->
+                    Right (CRGroupLinkCreated _ _ GroupLink{connLinkContact = CCLink uri _}) -> do
+                        -- Simulate a pre-role listener in this disposable store.
+                        -- Chat reads NULL as Member. Reopening must keep the URI.
+                        withTransaction (chatStore cc) $ \db ->
+                            DB.execute db "UPDATE user_contact_links SET group_link_member_role=NULL WHERE user_id=? AND group_id=?" (peerUid, gid)
                         pure (gid, strEncode $ simplexConnReqUri uri)
                     _ -> fail "Could not provision the disposable group link."
             _ -> fail "Could not create the disposable restored-group fixture."
@@ -255,6 +261,25 @@ runGatewayTests example root = do
             check "explicit reconciliation issued a replacement" . (== "link-available") =<< reconcileGroup gw localId
             replacement <- groupInvitationLinkFor gw localId
             check "the revoked capability was not returned" (replacement /= issued)
+            let fetch role = try (groupInvitationLinkAs gw localId role) :: IO (Either AdminError Text)
+            (ordinary, observer) <- concurrently (fetch MemberRole) (fetch ObserverRole)
+            check "concurrent reads cannot change a listener" $ case (ordinary, observer) of
+                (Right uri, Left (AdminError why)) -> uri == replacement && why == roleError DifferentRole
+                _ -> False
+            void $ setLinkRoleChecked gw localId ObserverRole (pure ())
+            expectRoleMismatch gw localId
+            check "an explicit role change preserves the URI" . (== replacement) =<< groupInvitationLinkAs gw localId ObserverRole
+        runAutomatic $ \gw -> do
+            expectRoleMismatch gw localId
+            restored <- groupInvitationLinkAs gw localId ObserverRole
+            void $ setLinkRoleChecked gw localId ObserverRole (pure ())
+            check "restart and repeated configuration preserve Observer" . (== restored) =<< groupInvitationLinkAs gw localId ObserverRole
+            peer "ObserverLinkRequester" "observer-link-member" $ \reader@User{userId = readerId} client -> do
+                request restored reader client
+                eventually "new participant joined with read-only privileges" $
+                    sendChatCmd client (APIListGroups readerId Nothing Nothing) >>= \case
+                        Right (CRGroupsList _ [GroupInfo{membership = m@GroupMember{memberRole = GRObserver}}]) -> pure (memberActive m)
+                        _ -> pure False
         -- One listener fits, but including the joined members exceeds this
         -- budget. Export remains denied while explicit revocation can proceed.
         withGateway (automatic{cfgMaxGroupConnections = 1}) botPrefix key True $ \gw -> do
@@ -790,6 +815,13 @@ changeRole cc gid member role =
             check "role change affected the selected member and group" $
                 groupId' info == gid && groupMemberId' changed == member && assigned == role
         _ -> fail "Owner could not change the bot's group role."
+
+expectRoleMismatch :: Gateway -> Int64 -> IO ()
+expectRoleMismatch gw gid = do
+    result <- try (groupInvitationLinkFor gw gid) :: IO (Either AdminError Text)
+    check "default export must reject the stored Observer role" $ case result of
+        Left (AdminError why) -> why == roleError DifferentRole
+        Right _ -> False
 
 expectExportDenied :: Gateway -> Int64 -> IO ()
 expectExportDenied gw gid = do

@@ -265,11 +265,18 @@ retry cancellation. All require a future authorized test run.
 The integration fixture requires one private loopback SMP server and one private
 loopback XFTP server. Leave `group.id` unset. The test selects direct or group
 management explicitly for each disposable identity. Its cases cover reopening
-an imported owner, preserving an existing native URI and refusing a group
+an imported owner with a legacy NULL link role, preserving the original
+Member URI and refusing a group
 identity in direct-only mode. The automatic case connects a separate owner
 to the bot and invites it as an ordinary member. It checks that export is
 denied until promotion, compares the administrator link across restart,
 and checks that demotion removes the group from the list and blocks export.
+The fixture races Member and Observer reads, changes the role explicitly,
+restarts and checks a new peer's actual Observer membership. For a channel
+use a disposable owner with private relays. Verify the signed subscription
+link, the observed role on each relay, private contact binding and refusal
+of Contributor even for the owner. Repeat after reconnect, removal and
+local listener loss. Never substitute a public channel for this fixture.
 
 Before production, use separate disposable accounts to test an ordinary-member
 invitation, subsequent promotion to administrator, demotion, selection among
