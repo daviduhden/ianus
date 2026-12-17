@@ -21,7 +21,7 @@ import Data.ByteString qualified as B
 import Data.Maybe (isNothing)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
-import Ianus.InvitationRole (JoinRole (..))
+import Ianus.InvitationRole (JoinRole (..), RoleError (..), roleError)
 import Ianus.Protocol
 import Ianus.Public.Catalog
 import Ianus.Public.Language qualified as L
@@ -49,6 +49,7 @@ commandParityTests = do
             , ("!group list --after 42", GroupsRead, GroupsAfter 42)
             , ("!group invitations", GroupsRead, GroupInvitations)
             , ("!group invitations --after 42", GroupsRead, GroupInvitationsAfter 42)
+            , ("!group link-info 42", GroupsRead, GroupLinkInfo 42)
             , ("!group status 42", GroupsRead, GroupStatus 42)
             , ("!group link 42", GroupsManage, GroupLinkFor 42)
             , ("!group link 42 observer --qr", GroupsManage, GroupLinkRole (Just 42) ObserverRole)
@@ -87,6 +88,7 @@ commandParityTests = do
         check "Trailing whitespace accepted." $ isNothing (parseOperator $ body <> " ")
     forM_
         [ "!operators add 42"
+        , "!diagnostics"
         , "!storage status"
         , "!limits status"
         , "!run"
@@ -122,6 +124,9 @@ commandParityTests = do
     check "Wrong commands exposed in group help." $ "!link" `T.isInfixOf` member && not (any (`T.isInfixOf` member) ["!address", "!help", "!status", "!group info", "!invite", "!admin", "!group revoke-link"])
     check "Operator details exposed to groups." $ not $ "!contacts list" `T.isInfixOf` helpText English True [ContactsRead] "admin"
     forM_ [(English, "en", "English (US)"), (Spanish, "es", "Español (España)"), (Russian, "ru", "Русский"), (SimplifiedChinese, "zh", "简体中文")] $ \(lang, tag, label) -> do
+        forM_ [GroupRoles, ChannelRoles, ChannelReadOnly, NoContributorLink, DifferentRole, UnsupportedRole, PrivilegedRole, UnknownRole] $ \problem -> do
+            let diagnostic = L.roleMessage lang problem
+            check "Empty or untranslated role diagnostic." $ not (T.null diagnostic) && (diagnostic == T.pack (roleError problem)) == (lang == English)
         check "Language selection failed." $ L.languageCommand ("!language " <> tag) == Just lang && L.languageName lang == label
         check "Language not advertised." $ label `T.isInfixOf` helpText lang False [] "language"
         check "Invitation command translated." $ "!invite" `T.isInfixOf` helpText lang False [] "invite"

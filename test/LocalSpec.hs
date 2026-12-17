@@ -76,7 +76,7 @@ localTests = bracket (mkdtemp "/tmp/ianus-local-") removeDirectoryRecursive $ \d
     -- entire value without interpreting the embedded newline as a delimiter.
     let message = SendText 17 "α\nremove-confirmed 2"
         frame = encodeRequest message
-        groupReads = [GroupLinkRole Nothing MemberRole, GroupLinkRole (Just 7) ObserverRole, Health, StorageStatus, LimitsStatus, GroupStatus 4, GroupInvitations, GroupInvitationsAfter 5]
+        groupReads = [GroupLinkRole Nothing MemberRole, GroupLinkRole (Just 7) ObserverRole, Health, Diagnostics, GroupLinkInfo 4, StorageStatus, LimitsStatus, GroupStatus 4, GroupInvitations, GroupInvitationsAfter 5]
         groupWrites = [GroupSetLinkRole 7 ObserverRole, GroupAccept 6, GroupReject 7, GroupReconcile 8, GroupRevokeLink 10, GroupLeave 9]
         commands =
             groupReads
@@ -171,6 +171,14 @@ localTests = bracket (mkdtemp "/tmp/ianus-local-") removeDirectoryRecursive $ \d
     -- These rows model the daemon's text replies before JSON conversion.
     -- IDs retain their decimal spelling while capacity counters are numbers.
     let healthReport = "public_queue_depth=1\npublic_queued=2\npublic_rate_limited=0\npublic_queue_full=0\npublic_expired=0\npublic_other_subscription=0\npublic_timeouts=0\ninvitation_unsent=0\ninvitation_uncertain=1\ninvitation_submitted=0"
+    let report = "version=1\nregular_depth=0\nlight_depth=1\nmember_per_minute=2\nmember_denied=0\nsource_queued=0\nsource_busy=1\nsource_denied=0\npersonal_revoked=0\npersonal_unconfirmed=0\npostgres_probe_age_seconds=0"
+    _ <- jsonResult Diagnostics report
+    expectRejected "unrecognized diagnostics version" $ jsonResult Diagnostics (T.replace "version=1" "version=2" report)
+    expectRejected "unexpected diagnostics field" $ jsonResult Diagnostics (report <> "\nuri=0")
+    let info = "chat_type=group\nlink_state=link-available\njoin_role=member"
+    _ <- jsonResult (GroupLinkInfo 1) info
+    expectRejected "unexpected link metadata field" $ jsonResult (GroupLinkInfo 1) (info <> "\nuri=hidden")
+    expectRejected "unexpected link role" $ jsonResult (GroupLinkInfo 1) (T.replace "member" "admin" info)
     _ <- jsonResult Health healthReport
     expectRejected "health rejects extra data" $ jsonResult Health (healthReport <> "\nuri=0")
     expectRejected "health rejects malformed counts" $ jsonResult Health (T.replace "queued=2" "queued=-1" healthReport)

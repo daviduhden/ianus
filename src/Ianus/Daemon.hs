@@ -23,7 +23,8 @@ import Control.Exception (Exception, Handler (..), IOException, bracket, catches
 import Control.Monad (void, when)
 import Data.Text qualified as T
 import Ianus.Config (Config, cfgEncrypted, cfgGroupEnabled, cfgPublicPerConversation, cfgRequestsPerMinute, cfgStorageDirectory)
-import Ianus.Contact (gatewayHealth, gatewayRegistry, gatewaySession, gatewayStatus)
+import Ianus.Contact (gatewayDiagnostics, gatewayHealth, gatewayRegistry, gatewaySession, gatewayStatus)
+import Ianus.Contact qualified as Contact
 import Ianus.Control
 import Ianus.Database (postgres)
 import Ianus.Group qualified as Group
@@ -75,9 +76,9 @@ runDaemonWithConfig conf runtime reload = withPrivateOutput $ \emit -> do
                 -- endpoint. Publish the inner dispatcher to avoid taking it twice.
                 -- The listener acquires the gate for local mutations here.
                 let session = gatewaySession gateway
-                    execute = dispatch conf reload gateway
+                    execute = dispatch conf reload gateway (pure ())
                     local cmd = if mutating cmd then serialized session (execute cmd) else execute cmd
-                atomically $ writeTVar (endpoint session) (Just execute)
+                atomically $ writeTVar (endpoint session) (Just $ dispatch conf reload gateway)
                 notifyReady
                 emit Ready
                 serve (cfgRequestsPerMinute conf) stopping listener local
@@ -96,32 +97,34 @@ withTermination onStop action = do
                 (\previous -> void $ installHandler sig previous Nothing)
     install sigTERM $ \_ -> install sigINT $ \_ -> race_ (action $ not <$> isEmptyMVar stop) (readMVar stop >> onStop)
 
-dispatch :: Config -> IO Config -> Gateway -> Command -> IO T.Text
-dispatch cfg _ _ command
+dispatch :: Config -> IO Config -> Gateway -> IO () -> Command -> IO T.Text
+dispatch cfg _ _ _ command
     | cfgGroupEnabled cfg
     , not (allowedInGroupMode command) =
         reject "Direct contact administration is disabled in group invitation mode."
-dispatch cfg reload bot command = case command of
+dispatch cfg reload bot validate command = case command of
     Operators -> operatorCommand cfg bot command
     OperatorShow _ -> operatorCommand cfg bot command
     OperatorAdd _ _ -> operatorCommand cfg bot command
     OperatorRemove _ -> operatorCommand cfg bot command
     OperatorAudit -> auditSummary bot
+    Diagnostics -> gatewayDiagnostics bot
     Health -> gatewayHealth bot
     StorageStatus -> registryStatus (gatewayRegistry bot)
     LimitsStatus -> pure $ T.intercalate "\n" ["global_per_minute=" <> T.pack (show $ cfgRequestsPerMinute cfg), "per_conversation_per_minute=" <> T.pack (show $ cfgPublicPerConversation cfg)]
     Status -> gatewayStatus bot
     Address -> getAddress bot >>= maybe (reject "The permanent address is revoked.") pure
+    GroupLinkInfo gid -> Group.groupLinkInfo bot gid
     GroupStatus gid -> groupStatus bot gid
     GroupInvitations -> groupIds <$> pendingGroups bot 0
     GroupInvitationsAfter cursor -> groupIds <$> pendingGroups bot cursor
-    GroupAccept gid -> acceptGroup bot gid
-    GroupReject gid -> rejectGroup bot gid
-    GroupRevokeLink gid -> revokeGroupLink bot gid
-    GroupReconcile gid -> reconcileGroup bot gid
-    GroupLeave gid -> leaveGroup bot gid
+    GroupAccept gid -> Group.acceptGroupChecked bot gid validate
+    GroupReject gid -> Group.rejectGroupChecked bot gid validate
+    GroupRevokeLink gid -> Group.revokeGroupChecked bot gid validate
+    GroupReconcile gid -> Group.reconcileChecked bot gid validate
+    GroupLeave gid -> Group.leaveGroupChecked bot gid validate
     GroupLinkRole gid role -> Group.requestedGroupLink bot gid (Just role)
-    GroupSetLinkRole gid role -> Group.setLinkRoleChecked bot gid role (pure ())
+    GroupSetLinkRole gid role -> Group.setLinkRoleChecked bot gid role validate
     GroupLink -> groupInvitationLink bot
     GroupLinkFor gid -> groupInvitationLinkFor bot gid
     Groups -> groups 0
@@ -129,11 +132,11 @@ dispatch cfg reload bot command = case command of
     CreateInvitation -> createInvitation bot
     Invitations -> rows <$> listInvitationPage bot 0
     InvitationsAfter n -> rows <$> listInvitationPage bot n
-    RevokeInvitation n -> revokeInvitation bot n >> pure "revoked"
-    Revoke -> identityChange $ revokeAddressWith bot (recordRevocation dir) >> pure "revoked"
+    RevokeInvitation n -> Contact.revokeInvitationChecked bot n validate >> pure "revoked"
+    Revoke -> Contact.revokeAddressChecked identityChange bot validate (recordRevocation dir) >> pure "revoked"
     -- Keep revocation in force until the replacement has been recorded.
     -- A restart between these writes must still see the conservative policy.
-    Regenerate -> rotateAddressWithRecovery identityChange bot (recordRevocation dir) $ do
+    Regenerate -> Contact.rotateAddressChecked identityChange bot validate (recordRevocation dir) $ do
         markAddressPublished (databasePrefix dir)
         clearRevocation dir
     -- An old client has no cursor. Probe past a full page so it never
@@ -150,8 +153,8 @@ dispatch cfg reload bot command = case command of
     PendingAfter n -> rows <$> listPendingPage bot n
     Pending -> rows <$> listPendingPage bot 0
     ContactShow n -> line <$> showContact bot n
-    Accept n -> acceptPending bot n >> pure "accepted"
-    RejectRequest n -> rejectPending bot n >> pure "rejected"
+    Accept n -> Contact.decidePendingChecked True bot n validate >> pure "accepted"
+    RejectRequest n -> Contact.decidePendingChecked False bot n validate >> pure "rejected"
     SendText n msg -> sendDirectText bot n msg >> pure "submitted"
     Recent n -> rows <$> recentDirectText bot n
     ProfileShow -> profile P.ShowProfile
@@ -170,12 +173,12 @@ dispatch cfg reload bot command = case command of
             | otherwise -> P.SetImage (T.unpack value)
     -- Discard session privileges before deletion. A failed removal leaves
     -- the contact without its old grant.
-    Remove n -> atomically (clearOperator (gatewaySession bot) n) >> removeContact bot n >> pure "removed"
+    Remove n -> atomically (clearOperator (gatewaySession bot) n) >> Contact.removeContactChecked bot n validate >> pure "removed"
   where
     groupIds = T.intercalate "\n" . map (T.pack . show)
     groups cursor = groupIds <$> listInvitationGroups bot cursor
     dir = cfgStorageDirectory cfg
-    profile op = withProfileController bot (mutating command) $ \_ cc -> P.profileAdmin cc reload op
+    profile op = withProfileController bot (mutating command) $ \_ cc -> validate >> P.profileAdmin cc reload op
     rows = T.intercalate "\n" . map line
     line (n, name) = T.pack (show n) <> "\t" <> printableName name
 

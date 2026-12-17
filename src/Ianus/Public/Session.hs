@@ -18,7 +18,7 @@ module Ianus.Public.Session where
 
 import Control.Concurrent.MVar
 import Control.Concurrent.STM
-import Control.Monad (unless)
+import Control.Monad (forM_, unless)
 import Data.ByteString qualified as B
 import Data.Int (Int64)
 import Data.Map.Strict qualified as M
@@ -44,7 +44,7 @@ data Ticket = Ticket !Word64 !Text !(IO () -> IO Outcome)
 data Cursor = Cursor !Text ![Int64] !(Maybe Int64)
 data Session = Session
     { serial :: MVar ()
-    , endpoint :: TVar (Maybe (Command -> IO Text))
+    , endpoint :: TVar (Maybe (IO () -> Command -> IO Text))
     , grants :: TVar (M.Map Int64 Grant)
     , languages :: TVar (M.Map Peer Language)
     , tickets :: TVar (M.Map Peer Ticket)
@@ -53,13 +53,78 @@ data Session = Session
     , recentGroups :: TVar (M.Map (Peer, Text) Word64)
     , sourceAttempts :: TVar (M.Map (Either Int64 Int64) Word64)
     , notices :: TVar (S.Set Permission)
+    , sourceQueued :: TVar Bool
+    , sourceBusy :: TVar Bool
+    , sourceDenied :: TVar Int64
+    , memberDenied :: TVar Int64
+    , personalRevokes :: TVar Int64
+    , personalFailures :: TVar Int64
     , audit :: TVar (M.Map (Permission, Bool) Int64)
     }
 
 newSession :: IO Session
 newSession = do
     lock <- newMVar ()
-    atomically $ Session lock <$> newTVar Nothing <*> newTVar M.empty <*> newTVar M.empty <*> newTVar M.empty <*> newTVar M.empty <*> newTVar M.empty <*> newTVar M.empty <*> newTVar M.empty <*> newTVar S.empty <*> newTVar M.empty
+    atomically $ do
+        handler <- newTVar Nothing
+        permissions <- newTVar M.empty
+        choices <- newTVar M.empty
+        challenges <- newTVar M.empty
+        pages <- newTVar M.empty
+        invitations <- newTVar M.empty
+        groups <- newTVar M.empty
+        downloads <- newTVar M.empty
+        events <- newTVar S.empty
+        queued <- newTVar False
+        busy <- newTVar False
+        denied <- newTVar 0
+        limited <- newTVar 0
+        revoked <- newTVar 0
+        failed <- newTVar 0
+        counts <- newTVar M.empty
+        pure
+            Session
+                { serial = lock
+                , endpoint = handler
+                , grants = permissions
+                , languages = choices
+                , tickets = challenges
+                , cursors = pages
+                , owned = invitations
+                , recentGroups = groups
+                , sourceAttempts = downloads
+                , notices = events
+                , sourceQueued = queued
+                , sourceBusy = busy
+                , sourceDenied = denied
+                , memberDenied = limited
+                , personalRevokes = revoked
+                , personalFailures = failed
+                , audit = counts
+                }
+
+incrementCount :: TVar Int64 -> STM ()
+incrementCount counter = modifyTVar' counter $ \n -> if n == maxBound then n else n + 1
+
+-- Fetch one extra live reference to decide whether to offer a next page.
+-- Recheck ownership in STM before pruning a stale ID that may have been reused.
+invitationPage :: Session -> Peer -> ([Int64] -> IO (M.Map Int64 AgentConnId)) -> [(Int64, Text, AgentConnId)] -> IO [Text]
+invitationPage s peer lookupOrigins = collect 33
+  where
+    collect :: Int -> [(Int64, Text, AgentConnId)] -> IO [Text]
+    collect 0 _ = pure []
+    collect _ [] = pure []
+    collect count candidates = do
+        let (batch, rest) = splitAt 128 candidates
+        pending <- lookupOrigins [n | (n, _, _) <- batch]
+        visible <- atomically $ do
+            refs <- readTVar (owned s)
+            let current (n, ref, agent) = M.lookup n refs == Just (peer, ref, agent)
+                live (n, _, agent) = M.lookup n pending == Just agent
+                rows = filter current batch
+            forM_ (filter (not . live) rows) $ \(n, _, _) -> modifyTVar' (owned s) (M.delete n)
+            pure $ take count [ref | row@(_, ref, _) <- rows, live row]
+        (visible ++) <$> collect (count - length visible) rest
 
 -- Use this gate across IO that must not race with local grant changes.
 -- STM protects individual state transitions, not a whole controller call.

@@ -19,6 +19,7 @@
 module Ianus.Profile (
     ProfileCommand (..),
     profileAdmin,
+    profileGuard,
     loadAvatar,
     desiredProfile,
     checkProfilePrivacy,
@@ -165,9 +166,19 @@ applyProfile controller User{userId, profile = local} target
                         <> "."
             _ -> reject "Profile update unconfirmed. Inspect the active profile before retrying."
 
--- Only UpdateProfile reads the configuration again. Individual changes
--- start from the active profile and leave the file untouched, so the next
--- declarative reconciliation can supersede them.
+profileGuard :: ChatController -> IO (IO ())
+profileGuard controller = do
+    -- Display output loses image bytes and normalizes some text. Compare
+    -- the actual profile and user ID without rendering either in a reply.
+    let readCurrent =
+            sendChatCmd controller ShowActiveUser >>= \case
+                Right (CRActiveUser User{userId, profile = local}) -> pure (userId, fromLocalProfile local)
+                _ -> reject "Cannot read the active profile."
+    before <- readCurrent
+    pure $ readCurrent >>= \actual -> unless (actual == before) $ reject "Profile changed."
+
+-- Only UpdateProfile reloads configuration. Individual changes leave the
+-- file untouched and can be superseded by later reconciliation.
 profileAdmin :: ChatController -> IO Config -> ProfileCommand -> IO T.Text
 profileAdmin controller reload command =
     sendChatCmd controller ShowActiveUser >>= \case

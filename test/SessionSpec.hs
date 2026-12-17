@@ -16,7 +16,7 @@
 
 module SessionSpec (sessionTests) where
 
-import Control.Concurrent.STM (atomically, modifyTVar')
+import Control.Concurrent.STM (atomically, modifyTVar', readTVarIO, writeTVar)
 import Control.Exception (try)
 import Control.Monad (forM_, unless)
 import Data.ByteString qualified as B
@@ -42,6 +42,24 @@ sessionTests = do
         changed = Direct 7 (AgentConnId "disposable-new-connection")
         group = Member 7 3 (AgentConnId "disposable-owner")
     s <- newSession
+    let origin = AgentConnId "disposable-invitation"
+        listing n = [(i, T.pack (show i), origin) | i <- reverse [1 .. n]]
+        populate rows = atomically $ writeTVar (owned s) $ M.fromList [(i, (owner, ref, agent)) | (i, ref, agent) <- rows]
+        live ids = pure $ M.fromList [(i, origin) | i <- ids]
+    forM_ [0, 32, 33, 100, 10000] $ \size -> do
+        let rows = listing size
+        populate rows
+        page <- invitationPage s owner live rows
+        check "Invitation page changed order or continuation." (page == take 33 [ref | (_, ref, _) <- rows])
+    batches <- newIORef (0 :: Int)
+    let stale ids = do
+            check "Oversized query." (length ids <= 128)
+            modifyIORef' batches (+ 1)
+            atomically $ modifyTVar' (owned s) $ M.insert 1 (changed, "new", origin)
+            pure M.empty
+    check "Stale invitations disclosed." . null =<< invitationPage s owner stale (listing 10000)
+    check "Unexpected number of queries." . (== 79) =<< readIORef batches
+    check "Concurrent replacement lost." . (== M.singleton 1 (changed, "new", origin)) =<< readTVarIO (owned s)
     let minute = 60000000000
         attempt t who = atomically $ reserveSource s t who
     check "First source request denied." =<< attempt 0 owner

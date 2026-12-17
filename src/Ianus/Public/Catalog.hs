@@ -119,6 +119,7 @@ catalog =
     , Spec GroupsRead "!group list --after" (Entity GroupsAfter)
     , Spec GroupsRead "!group invitations" (Fixed GroupInvitations)
     , Spec GroupsRead "!group invitations --after" (Entity GroupInvitationsAfter)
+    , Spec GroupsRead "!group link-info" (Entity GroupLinkInfo)
     , Spec GroupsRead "!group status" (Entity GroupStatus)
     , Spec GroupsManage "!group link" GroupLinkCommand
     , Spec GroupsManage "!group set-link-role" GroupSetLinkRoleCommand
@@ -355,13 +356,13 @@ directHelp lang grants topic = case topic of
     info = entry "/info" "about Ianus." "información sobre Ianus." "об Ianus." "了解 Ianus。"
     invite = entry "/invite" "create a single-use invitation." "crear una invitación de un solo uso." "создать одноразовое приглашение." "创建一次性邀请。"
     address = entry "/address" "get my permanent address." "obtener mi dirección permanente." "получить мой постоянный адрес." "获取我的长期地址。"
-    qr cmd = entry ("`" <> cmd <> " --qr`") "request a QR code." "solicitar un código QR." "получить QR-код." "获取二维码。"
+    qr cmd = entry ("`" <> cmd <> " --qr`") "request a QR code. Long links arrive as text. Omit --qr for text." "solicitar un código QR. Los enlaces largos se envían como texto. Omite --qr para texto." "получить QR-код. Длинные ссылки приходят текстом. Для текста опустите --qr." "获取二维码。长链接以文本发送。如需文本，请省略 --qr。"
     pending = entry "/'invite list'" "see your pending invitations." "ver tus invitaciones pendientes." "ваши ожидающие приглашения." "查看待接受的邀请。"
     checkRef = entry "`/invite status <REF>`" "check an invitation." "consultar una invitación." "проверить приглашение." "查看邀请状态。"
     revoke = entry "`/invite revoke <REF>`" "request revocation." "solicitar la revocación." "запросить отзыв приглашения." "请求撤销邀请。"
     privacy = entry "/privacy" "how I handle your data." "cómo trato tus datos." "обработка данных." "数据处理方式。"
     status = entry "/status" "check availability." "consultar la disponibilidad." "проверить доступность." "查看可用状态。"
     ping = entry "/ping" "check the connection." "comprobar la conexión." "проверить соединение." "检查连接。"
-    source = entry "/source" "get the source archive (.tar.gz)." "recibir el código fuente (.tar.gz)." "получить архив исходного кода (.tar.gz)." "获取源码压缩包 (.tar.gz)。"
+    source = entry "/source" "get current GitHub main (.tar.gz), which may differ from this build." "recibir main de GitHub (.tar.gz), que puede diferir de esta versión." "получить main с GitHub (.tar.gz). Версия может отличаться." "获取 GitHub main 分支源码 (.tar.gz)，可能与此版本不同。"
     license = entry "/license" "read the license." "leer la licencia." "лицензия." "查看许可证。"
     operator = [entry "/admin" "see your operator commands." "ver tus comandos de administración." "ваши команды управления." "查看你的管理命令。" | not (null grants)]

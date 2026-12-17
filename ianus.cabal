@@ -78,7 +78,7 @@ library
     Ianus.Security
     Ianus.Simplex
     Ianus.Storage
-  other-modules: Paths_ianus, Ianus.Simplex.Command, Ianus.StoreOptions, Ianus.Public.Source
+  other-modules: Paths_ianus, Ianus.Diagnostic, Ianus.Group.Authorization, Ianus.Contact.Admission, Ianus.Simplex.Command, Ianus.StoreOptions, Ianus.Public.Source
   if flag(client_postgres)
     other-modules: Ianus.LinkRegistry.Postgres
   else

@@ -129,6 +129,7 @@ options json config runtime args = do
         ["config", "generate"] -> B.putStr $ TE.encodeUtf8 $ backendTemplate $ TE.decodeUtf8 $(embedFile "config/ianus.toml")
         ["init"] -> withConfig $ \conf -> initialize conf runtime
         ["run"] -> withConfig $ \conf -> runDaemonWithConfig conf runtime (readConfig config)
+        ["diagnostics"] -> call Control.Diagnostics
         ["health"] -> call Control.Health
         ["storage", "status"] -> call Control.StorageStatus
         ["limits", "status"] -> call Control.LimitsStatus
@@ -152,6 +153,7 @@ options json config runtime args = do
         ["group", "link", gid, role, "--qr"] -> roleLink (Just gid) role >>= groupQr
         ["group", "set-link-role", gid, role, "--yes"] -> (Control.GroupSetLinkRole <$> identifier gid <*> readRole role) >>= call
         ["group", "set-link-role", _, _] -> requireYes
+        ["group", "link-info", gid] -> byId Control.GroupLinkInfo gid
         ["group", op, gid] | op `elem` ["show", "status"] -> byId Control.GroupStatus gid
         ["group", "invitations"] -> call Control.GroupInvitations
         ["group", "invitations", "--after", gid] -> byId Control.GroupInvitationsAfter gid
@@ -221,6 +223,9 @@ options json config runtime args = do
 -- IDs stay decimal strings so JSON clients retain all 63 positive bits.
 jsonResult :: Control.Command -> T.Text -> IO Value
 jsonResult op answer = case op of
+    Control.Diagnostics -> do
+        unless ("version=1\n" `T.isPrefixOf` answer) $ reject invalidStatus
+        statusObject ["version", "regular_depth", "light_depth", "member_per_minute", "member_denied", "source_queued", "source_busy", "source_denied", "personal_revoked", "personal_unconfirmed", "postgres_probe_age_seconds"]
     Control.Health ->
         statusObject
             [ "public_queue_depth"
@@ -245,6 +250,17 @@ jsonResult op answer = case op of
     Control.GroupsAfter _ -> groupIds
     Control.GroupInvitations -> groupIds
     Control.GroupInvitationsAfter _ -> groupIds
+    Control.GroupLinkInfo gid -> case T.lines answer of
+        [a, b, c]
+            | Just kind <- T.stripPrefix "chat_type=" a
+            , kind `elem` ["group", "channel"]
+            , Just state <- T.stripPrefix "link_state=" b
+            , not (T.null state)
+            , T.all (\x -> x == '-' || x >= 'a' && x <= 'z') state
+            , Just role <- T.stripPrefix "join_role=" c
+            , role `elem` ["member", "observer", "unknown"] ->
+                pure $ object ["group_id" .= show gid, "chat_type" .= kind, "link_state" .= state, "join_role" .= role]
+        _ -> reject invalidStatus
     Control.GroupStatus gid -> pure $ object ["group_id" .= show gid, "state" .= answer]
     Control.Invitations -> invitations
     Control.InvitationsAfter _ -> invitations
@@ -305,7 +321,7 @@ jsonResult op answer = case op of
 whenJsonUnsupported :: Bool -> [String] -> IO ()
 whenJsonUnsupported True ("group" : rest) | "--qr" `notElem` rest = pure ()
 whenJsonUnsupported True (cmd : rest)
-    | cmd `elem` ["health", "storage", "limits", "status", "operators", "contacts", "message", "profile", "address", "invitation"] && rest `notElem` [["--qr"], ["create", "--qr"]] = pure ()
+    | cmd `elem` ["health", "diagnostics", "storage", "limits", "status", "operators", "contacts", "message", "profile", "address", "invitation"] && rest `notElem` [["--qr"], ["create", "--qr"]] = pure ()
 whenJsonUnsupported True _ = reject "--json requires an administrative command with text output."
 whenJsonUnsupported False _ = pure ()
 
@@ -330,6 +346,7 @@ help =
     unlines
         [ "ianus [--config FILE] [--runtime-dir DIR] [--json] COMMAND"
         , "  init | run                         Initialize identity or run the gateway"
+        , "  diagnostics                        Private queue and supervision metrics"
         , "  health                             Private aggregate counters since startup"
         , "  storage status | limits status     Inspect registry capacity or configured request limits"
         , "  status                             Query the running local daemon"
@@ -340,6 +357,7 @@ help =
         , "      No role includes messages.read or messages.send by default"
         , "  operators remove CONTACT --yes     Revoke remote administration"
         , "  group list [--after ID]            List eligible local group IDs"
+        , "  group link-info ID                 Inspect link state and join role without a URI"
         , "  group show ID | status ID          Inspect the current local group state"
         , "  group invitations [--after ID]     List pending local group invitation IDs"
         , "  group accept ID | reject ID --yes"

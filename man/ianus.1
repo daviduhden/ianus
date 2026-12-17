@@ -49,6 +49,9 @@ Query readiness over the local socket.
 The state
 .Cm public-commands-suspended
 indicates that reconnect tracking exceeded its bound.
+.It Cm diagnostics
+Report versioned queue depths, source worker state, member refusals,
+personal revocation totals and PostgreSQL probe age on the private socket.
 .It Cm health
 Report aggregate public request and invitation delivery counters for this
 daemon session over the private socket.
@@ -57,6 +60,9 @@ Use
 before the command for machine-readable output.
 .It Cm group list Op Fl Fl after Ar group-id
 List eligible local group IDs.
+.It Cm group link-info Ar group-id
+Inspect chat type, listener state and join role without disclosing the link.
+An unknown role means that no effective role could be verified.
 .It Cm group status Ar group-id
 Inspect the current lifecycle state of this local group.
 .Cm group show

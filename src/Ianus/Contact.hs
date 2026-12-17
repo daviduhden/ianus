@@ -24,6 +24,7 @@ module Ianus.Contact (
     gatewayStatus,
     addressEnabled,
     gatewayHealth,
+    gatewayDiagnostics,
     DeliveryOutcome (..),
     trackDelivery,
     gatewayPrefix,
@@ -32,6 +33,7 @@ module Ianus.Contact (
     gatewaySession,
     directOrigin,
     invitationOrigin,
+    invitationOrigins,
     requirePrivateLink,
     membershipIdentity,
     pendingIdentity,
@@ -55,6 +57,12 @@ module Ianus.Contact (
     listInvitationPage,
     reconcilePendingInvitations,
     revokeInvitation,
+    revokeInvitationChecked,
+    removeContactChecked,
+    decidePendingChecked,
+    addressGuard,
+    revokeAddressChecked,
+    rotateAddressChecked,
     configureExistingAddress,
     getAddress,
     revokeAddress,
@@ -97,14 +105,17 @@ import Data.List.NonEmpty (NonEmpty ((:|)))
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Set qualified as Set
+import Data.String (fromString)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding (decodeUtf8', encodeUtf8)
 import Data.Time.Clock (UTCTime, getCurrentTime)
 import GHC.Clock (getMonotonicTimeNSec)
 import Ianus.Config
-import Ianus.Database (Only (..), Query, invitationIdentity)
+import Ianus.Contact.Admission (activeFrom, issuedFrom, pendingFrom)
+import Ianus.Database (Only (..), invitationIdentity)
 import Ianus.LinkRegistry (LinkKind (ContactLink, GeneratedLink), LinkRegistry, recordLink, recordNewLink, requireRegistryWritable)
+import Ianus.LinkRegistry qualified as Registry
 import Ianus.Public.Catalog (Permission (ContactsRead, GroupsRead))
 import Ianus.Public.Command
 import Ianus.Public.Session qualified as S
@@ -223,8 +234,17 @@ revokeAddress :: Gateway -> IO ()
 revokeAddress gw = revokeAddressWith gw (pure ())
 
 revokeAddressWith :: Gateway -> IO () -> IO ()
-revokeAddressWith (Gateway _ cc _ uid mutex _ _) recordIntent =
-    withAddressChange mutex False $ recordIntent >> deleteCurrentAddress cc uid
+revokeAddressWith gw recordIntent = revokeAddressChecked id gw (pure ()) recordIntent
+
+addressGuard :: Gateway -> IO (IO ())
+addressGuard gw@(Gateway cfg cc _ uid mutex _ _) = withMVar mutex $ \_ -> do
+    let readCurrent = currentAddress cc uid >>= traverse (exportAddress (gatewayRegistry gw) cfg)
+    expected <- readCurrent
+    pure $ readCurrent >>= \actual -> unless (actual == expected) $ Security.reject "Address is revoked or unavailable."
+
+revokeAddressChecked :: (IO () -> IO ()) -> Gateway -> IO () -> IO () -> IO ()
+revokeAddressChecked recover (Gateway _ cc _ uid mutex _ _) validate recordIntent =
+    checkedAddressChange mutex False validate $ recover $ recordIntent >> deleteCurrentAddress cc uid
 
 deleteCurrentAddress :: ChatController -> UserId -> IO ()
 deleteCurrentAddress cc uid = currentAddress cc uid >>= mapM_ (const revoke)
@@ -246,8 +266,11 @@ rotateAddress = rotateAddressWithRecovery id
 -- A read-only preflight refusal preserves a working contact address. The
 -- daemon's restart-on-ambiguity handler applies once rotation actually starts.
 rotateAddressWithRecovery :: (IO Text -> IO Text) -> Gateway -> IO () -> IO () -> IO Text
-rotateAddressWithRecovery recover gw@(Gateway cfg cc _ uid mutex _ _) recordIntent clearIntent =
-    checkedAddressChange mutex True (requireRegistryWritable $ gatewayRegistry gw)
+rotateAddressWithRecovery recover gw = rotateAddressChecked recover gw (pure ())
+
+rotateAddressChecked :: (IO Text -> IO Text) -> Gateway -> IO () -> IO () -> IO () -> IO Text
+rotateAddressChecked recover gw@(Gateway cfg cc _ uid mutex _ _) validate recordIntent clearIntent =
+    checkedAddressChange mutex True (validate >> requireRegistryWritable (gatewayRegistry gw))
         $ recover
         $ recordIntent >> deleteCurrentAddress cc uid >> (ensureAddress (gatewayRegistry gw) cfg cc uid <* clearIntent)
 
@@ -293,14 +316,6 @@ configureAddress cfg cc uid UserContactLink{addressSettings = previous@AddressSe
         sendChatCmd cc (APISetAddressSettings uid Nothing settings) >>= \case
             Right (CRUserContactLinkUpdated User{userId = owner} _) | owner == uid -> pure ()
             _ -> fail "Cannot configure the contact address."
-
--- APIAddContact creates a direct connection before a contact exists. Count
--- its outstanding slot across restarts and release it when the same
--- connection is attached to a contact or deleted by the controller.
-issuedFrom :: Query
-issuedFrom =
-    " FROM connections WHERE user_id=? AND conn_type='contact' AND contact_id IS NULL \
-    \ AND conn_level=0 AND via_contact IS NULL AND contact_conn_initiated=1 AND conn_req_inv IS NOT NULL"
 
 createInvitation :: Gateway -> IO Text
 createInvitation gw@(Gateway _ _ _ _ mutex _ _) = withMVar mutex $ const (snd <$> issueInvitation gw)
@@ -372,7 +387,10 @@ listInvitationPage (Gateway _ ChatController{chatStore} _ uid mutex _ signals) c
     pure [(ident, label ident) | Only ident <- ids]
 
 revokeInvitation :: Gateway -> Int64 -> IO ()
-revokeInvitation (Gateway _ cc@ChatController{chatStore} _ uid mutex _ signals) ident = withMVar mutex $ \_ -> do
+revokeInvitation gw ident = revokeInvitationChecked gw ident (pure ())
+
+revokeInvitationChecked :: Gateway -> Int64 -> IO () -> IO ()
+revokeInvitationChecked (Gateway _ cc@ChatController{chatStore} _ uid mutex _ signals) ident validate = withMVar mutex $ \_ -> do
     issued <- withTransaction chatStore $ \db ->
         DB.query
             db
@@ -380,6 +398,7 @@ revokeInvitation (Gateway _ cc@ChatController{chatStore} _ uid mutex _ signals) 
             (uid, ident) ::
             IO [Only Int]
     unless (issued == [Only 1]) $ Security.reject "Outstanding invitation not found."
+    validate
     deleteInvitation cc uid ident
     atomically $ modifyTVar' (deliveryNotes signals) (Map.delete ident)
 
@@ -391,13 +410,6 @@ deleteInvitation cc uid ident =
         Right (CRContactConnectionDeleted User{userId = owner} PendingContactConnection{pccConnId})
             | owner == uid && pccConnId == ident -> pure ()
         _ -> Security.reject "Invitation revocation unconfirmed. Inspect pending invitations before retrying."
-
--- Upstream getUserContacts loads full profiles and images before filtering
--- provisional contacts. Only project the two public administration fields.
-activeFrom :: Query
-activeFrom =
-    " FROM contacts ct WHERE ct.user_id=? AND ct.deleted=0 AND EXISTS \
-    \ (SELECT 1 FROM connections c WHERE c.user_id=ct.user_id AND c.contact_id=ct.contact_id)"
 
 listContacts :: Gateway -> IO [(Int64, Text)]
 listContacts (Gateway _ ChatController{chatStore} _ uid mutex _ _) = withMVar mutex $ \_ ->
@@ -431,8 +443,12 @@ showContact (Gateway _ cc _ uid mutex _ _) ident =
     withMVar mutex $ const (activeContact cc uid ident)
 
 removeContact :: Gateway -> Int64 -> IO ()
-removeContact (Gateway _ cc _ uid mutex _ _) ident = withMVar mutex $ \_ -> do
+removeContact gw ident = removeContactChecked gw ident (pure ())
+
+removeContactChecked :: Gateway -> Int64 -> IO () -> IO ()
+removeContactChecked (Gateway _ cc _ uid mutex _ _) ident validate = withMVar mutex $ \_ -> do
     void $ activeContact cc uid ident
+    validate
     sendChatCmd cc (APIDeleteChat (ChatRef CTDirect ident Nothing) (CDMFull False) Nothing) >>= \case
         Right (CRContactDeleted User{userId = owner} ct) | owner == uid && contactId' ct == ident -> pure ()
         _ -> Security.reject "Could not remove the direct contact."
@@ -571,6 +587,31 @@ gatewayHealth (Gateway _ _ _ _ _ _ signals) = do
             (,) <$> ((+) <$> lengthTBQueue (publicRequests signals) <*> lengthTBQueue (lightRequests signals)) <*> readTVar (publicCounts signals)
     let fields = [counterName k <> "=" <> T.pack (show $ Map.findWithDefault 0 k counts) | k <- [minBound .. maxBound]]
     pure $ T.intercalate "\n" (("public_queue_depth=" <> T.pack (show depth)) : fields)
+
+-- Kept separate from the stable health response. Never block on a busy
+-- database session or expose a queue entry through this endpoint.
+gatewayDiagnostics :: Gateway -> IO Text
+gatewayDiagnostics gw@(Gateway cfg _ _ _ _ _ signals) = do
+    age <- Registry.probeAge (gatewayRegistry gw)
+    let session = chatSession signals
+        field :: Text -> Int64 -> Text
+        field name value = name <> "=" <> T.pack (show value)
+        flag name var = field name . fromIntegral . fromEnum <$> readTVar var
+    atomically $
+        T.intercalate "\n"
+            <$> sequence
+                [ pure "version=1"
+                , field "regular_depth" . fromIntegral <$> lengthTBQueue (publicRequests signals)
+                , field "light_depth" . fromIntegral <$> lengthTBQueue (lightRequests signals)
+                , pure $ field "member_per_minute" (fromIntegral $ cfgMemberLimit cfg)
+                , field "member_denied" <$> readTVar (S.memberDenied session)
+                , flag "source_queued" (S.sourceQueued session)
+                , flag "source_busy" (S.sourceBusy session)
+                , field "source_denied" <$> readTVar (S.sourceDenied session)
+                , field "personal_revoked" <$> readTVar (S.personalRevokes session)
+                , field "personal_unconfirmed" <$> readTVar (S.personalFailures session)
+                , pure $ field "postgres_probe_age_seconds" age
+                ]
 
 data DeliveryOutcome = Unsent | Uncertain | Submitted deriving (Eq, Show)
 
@@ -711,6 +752,17 @@ requirePrivateLink (Gateway cfg ChatController{chatStore} _ uid _ _ _) cid =
                 maybe True (== "unrestricted") restriction
                     && privateLinkAllowed role (mergeGroupPreferences $ groupPrefsFromRow encoded received)
         unless (length rows <= cap && all allowed rows) $ Security.reject "Address is revoked or unavailable."
+
+-- Both drivers accept the same bounded list of decimal Int64 literals.
+-- Never interpolate chat text or an opaque reference into this query.
+invitationOrigins :: Gateway -> [Int64] -> IO (Map.Map Int64 AgentConnId)
+invitationOrigins _ [] = pure Map.empty
+invitationOrigins (Gateway _ ChatController{chatStore} _ uid _ _ _) ids = do
+    unless (length ids <= 128 && all (> 0) ids) $ Security.reject "Invalid invitation batch."
+    let literals = T.intercalate "," (map (T.pack . show) ids)
+        selection = fromString $ " AND connection_id IN (" <> T.unpack literals <> ")"
+    withTransaction chatStore $ \db ->
+        Map.fromList <$> DB.query db ("SELECT connection_id,agent_conn_id" <> issuedFrom <> selection) (Only uid)
 
 invitationOrigin :: Gateway -> Int64 -> IO (Maybe AgentConnId)
 invitationOrigin (Gateway _ ChatController{chatStore} _ uid _ _ _) ident =
@@ -866,6 +918,7 @@ drainWorkerEventsWith selected perMember limit perSource ChatController{outputQ}
                                         result <- if permitted then tryEnqueuePublic limit perSource ticks source (publicWindow signals) (queue signals) request else pure RateLimited
                                         -- Commit both windows atomically. A group already over
                                         -- budget cannot evict other groups' member allowances.
+                                        unless permitted $ S.incrementCount $ S.memberDenied $ chatSession signals
                                         when (result /= RateLimited) chargeMember
                                         countPublic signals $ case result of
                                             Queued -> PublicQueued
@@ -896,16 +949,6 @@ drainWorkerEventsWith selected perMember limit perSource ChatController{outputQ}
         Right CEvtMemberRole{groupInfo, member}
             | groupMemberId' member == groupMemberId' (membership groupInfo) -> notify groupLinkWake
         _ -> pure ()
-
--- The pinned chat store creates a provisional contact for an inbound request.
--- Accepted requests can remain in contact_requests; a connection distinguishes
--- them. Scope admission to the current address (never approve revoked links).
-pendingFrom :: Query
-pendingFrom =
-    " FROM contact_requests r JOIN user_contact_links u ON u.user_contact_link_id=r.user_contact_link_id \
-    \ WHERE u.user_id=r.user_id AND r.user_id=? AND u.local_display_name='' AND u.group_id IS NULL \
-    \ AND r.business_group_id IS NULL AND NOT EXISTS \
-    \ (SELECT 1 FROM connections c WHERE c.user_id=r.user_id AND c.contact_id=r.contact_id)"
 
 -- Count only requests that still belong to the current address.
 pendingCount :: Gateway -> IO Int
@@ -942,13 +985,13 @@ listPendingPage (Gateway cfg ChatController{chatStore} _ uid mutex _ _) cursor =
                     (uid, cfgMaxPendingRequests cfg, cursor)
 
 acceptPending :: Gateway -> Int64 -> IO ()
-acceptPending = decidePending True
+acceptPending gw ident = decidePendingChecked True gw ident (pure ())
 
 rejectPending :: Gateway -> Int64 -> IO ()
-rejectPending = decidePending False
+rejectPending gw ident = decidePendingChecked False gw ident (pure ())
 
-decidePending :: Bool -> Gateway -> Int64 -> IO ()
-decidePending approve (Gateway cfg cc@ChatController{chatStore} _ uid mutex (limiter, _, _) _) ident =
+decidePendingChecked :: Bool -> Gateway -> Int64 -> IO () -> IO ()
+decidePendingChecked approve (Gateway cfg cc@ChatController{chatStore} _ uid mutex (limiter, _, _) _) ident validate =
     withMVar mutex $ \enabled -> do
         unless enabled $ Security.reject "Address is revoked or unavailable."
         -- Exclude overflow requests even when their upstream rows await cleanup.
@@ -962,6 +1005,7 @@ decidePending approve (Gateway cfg cc@ChatController{chatStore} _ uid mutex (lim
                 (uid, cfgMaxPendingRequests cfg, ident) ::
                 IO [Only Int]
         unless (eligible == [Only 1]) $ Security.reject "Pending request not found."
+        validate
         if approve
             then do
                 full <- withTransaction chatStore (atContactLimit cfg uid)

@@ -38,8 +38,10 @@ import GHC.Clock (getMonotonicTimeNSec)
 import Ianus.Config
 import Ianus.Contact
 import Ianus.Control (authorizedRequest)
+import Ianus.Diagnostic qualified as D
 import Ianus.Group
-import Ianus.InvitationRole (ChatKind (..), RoleError (..), privilegedRoleName, roleError)
+import Ianus.InvitationRole (ChatKind (..), RoleError (..), joinRole, privilegedRoleName, roleError)
+import Ianus.Profile (profileGuard)
 import Ianus.Protocol
 import Ianus.Public.Catalog
 import Ianus.Public.Command (DirectChannelRequest (..), GroupRequest (..), PublicOperation (..), directChannelRequest, directCommand, groupRequest)
@@ -191,7 +193,11 @@ handle sources cfg gw op quote origin stamp validate = do
                             validate >> case peer of
                                 Direct cid _ -> directCheck cid
                                 Member _ _ _ -> pure ()
-                    result <- confirmedAction check `catch` \(AdminError _) -> pure (Acknowledgement unavailable)
+                    result <-
+                        confirmedAction check `catch` \(AdminError why) -> pure $ Acknowledgement $ case D.classifyFailure (TE.encodeUtf8 $ T.pack why) of
+                            D.Unconfirmed -> L.translate lang "Result unconfirmed. Inspect the state before retrying." "Resultado sin confirmar. Comprueba el estado antes de reintentar." "Результат не подтверждён. Перед повтором проверьте состояние." "结果未确认。重试前请检查状态。"
+                            D.RoleFailure problem -> L.roleMessage lang problem
+                            _ -> unavailable
                     case (result, peer) of
                         (Acknowledgement response, _) -> reply check response
                         (NewAddress, Direct cid _) -> replyAddress gw cid (check >> rights cfg gw peer stamp >>= require . elem AddressManage) id
@@ -212,7 +218,10 @@ handle sources cfg gw op quote origin stamp validate = do
                         checkLink <- case command of
                             GroupLinkFor gid -> operatorLinkGuard gw cid gid Nothing
                             GroupLinkRole (Just gid) role -> operatorLinkGuard gw cid gid (Just role)
-                            GroupSetLinkRole gid _ -> roleChangeGuard gw cid gid
+                            GroupSetLinkRole gid role -> do
+                                guard <- roleChangeGuard gw cid gid
+                                void $ either (reject . roleError) pure (joinRole OrdinaryGroup (Just role))
+                                pure guard
                             _ -> pure (pure ())
                         let guardOp = do
                                 directCheck cid
@@ -220,6 +229,12 @@ handle sources cfg gw op quote origin stamp validate = do
                                 checkLink
                                 when (command == Regenerate) $ requirePrivateLink gw cid
                         serialized s $ executeChat gw peer lang input p command guardOp (reply guardOp)
+                    Nothing
+                        | GroupsManage `elem` visible
+                        , ["!group", action, gid, raw] <- T.splitOn " " input
+                        , action `elem` ["set-link-role", "link"]
+                        , Just _ <- parseContactId (TE.encodeUtf8 gid) ->
+                            answer $ L.roleMessage lang (if privilegedRoleName raw then PrivilegedRole else UnknownRole)
                     _ -> answer $ tr L.CommandUnavailable
             case body of
                 "!source" -> requestSource sources cfg gw peer lang (directCheck cid) answer
@@ -227,7 +242,7 @@ handle sources cfg gw op quote origin stamp validate = do
                 _
                     | Just (DirectChannelLink gid role qr) <- directChannelRequest body -> memberLink Channel gid role qr
                     | Just (DirectGroupLink gid role qr) <- directChannelRequest body -> memberLink OrdinaryGroup gid role qr
-                    | Just (DirectChannelInvalidRole _ raw) <- directChannelRequest body -> answer $ T.pack $ roleError (if privilegedRoleName raw then PrivilegedRole else UnknownRole)
+                    | Just (DirectChannelInvalidRole _ raw) <- directChannelRequest body -> answer $ L.roleMessage lang (if privilegedRoleName raw then PrivilegedRole else UnknownRole)
                     | Just code <- T.stripPrefix "!confirm " body -> confirm code
                     | body `elem` ["!invite", "!invite --qr", "!invitation create", "!invitation create --qr"] -> invite
                     | body `elem` ["!address", "!address --qr"] -> replyAddress gw cid (directCheck cid) (renderLink body)
@@ -270,13 +285,12 @@ handle sources cfg gw op quote origin stamp validate = do
             Direct cid _ -> direct cid
             Member gid mid _ -> group gid mid
     -- Do not retry failed sends. Never expose upstream exceptions in chat.
-    let failed (AdminError why)
-            | why `elem` map roleError [GroupRoles, ChannelRoles, ChannelReadOnly, NoContributorLink, DifferentRole, UnsupportedRole] = answer (T.pack why)
-            | why == "The configured group invitation is unavailable or violates relay policy." = answer unavailable
-            | why == "Outstanding invitation not found." = answer $ tr L.MissingInvitation
-            | why == "Address is revoked or unavailable." = answer $ tr L.AddressUnavailable
-            | why `elem` ["Pending request not found.", "Active direct contact not found.", "Direct contact administration is disabled in group invitation mode."] = answer unavailable
-            | otherwise = pure ()
+    let failed (AdminError why) = case D.classifyFailure (TE.encodeUtf8 $ T.pack why) of
+            D.RoleFailure problem -> answer $ L.roleMessage lang problem
+            D.InvitationMissing -> answer $ tr L.MissingInvitation
+            D.AddressMissing -> answer $ tr L.AddressUnavailable
+            D.TargetMissing -> answer unavailable
+            _ -> pure ()
     (run `catch` failed) `catch` ignoreIO
   where
     ignoreIO :: IOException -> IO ()
@@ -388,7 +402,7 @@ ownInvitations gw peer lang body validate answer = do
             [row] -> pure row
             _ -> reject "Outstanding invitation not found."
         listPage candidates = do
-            rows <- collect 33 candidates
+            rows <- invitationPage s peer (invitationOrigins gw) candidates
             let visible = take 32 rows
                 more = ["\n/'invite list --after " <> ref <> "'" | length rows > 32, ref <- take 1 (reverse visible)]
             answer $ if null rows then tr L.NoInvitations else T.intercalate "\n" (visible ++ more)
@@ -411,22 +425,15 @@ ownInvitations gw peer lang body validate answer = do
             guardOwner
             prompt s peer lang body answer $ \again -> do
                 let check = guardOwner >> again
-                result <- runAuthorized gw InvitationsManage (RevokeInvitation n) check
-                atomically $ modifyTVar' (owned s) (M.delete n)
+                execute <- readTVarIO (endpoint s) >>= maybe (reject "Control unavailable.") pure
+                result <- authorizedRequest (RevokeInvitation n) check (execute check) `onException` atomically (incrementCount $ personalFailures s)
+                atomically $ incrementCount (personalRevokes s)
+                atomically $ modifyTVar' (owned s) $ M.update (\entry -> if entry == (peer, ref, agent) then Nothing else Just entry) n
                 pure (Acknowledgement (L.statusText lang result))
         _ -> answer $ directHelp lang [] "invite"
   where
     tr = L.render lang
     s = gatewaySession gw
-    collect :: Int -> [(Int64, Text, AgentConnId)] -> IO [Text]
-    collect 0 _ = pure []
-    collect _ [] = pure []
-    collect count ((n, ref, agent) : rest) = do
-        pending <- invitationOrigin gw n
-        if pending == Just agent
-            then (ref :) <$> collect (count - 1) rest
-            else atomically (modifyTVar' (owned s) (M.delete n)) >> collect count rest
-
 prompt :: Session -> Peer -> Language -> Text -> (Text -> IO ()) -> (IO () -> IO Outcome) -> IO ()
 prompt s peer lang label answer action = do
     code <- challenge s peer action
@@ -440,53 +447,71 @@ prompt s peer lang label answer action = do
 -- Return a check to run at confirmation. A group ID can survive a change
 -- of membership or link. Revocation compares the actual URI, while
 -- reconciliation and membership actions compare membership and status.
-snapshot :: Gateway -> Command -> IO (IO ())
+-- Checks that read daemon state can take the gateway mutex. Run them
+-- after the handshake. Only lock-safe checks can run again inside Chat.
+data ConfirmationTarget = ConfirmationTarget {beforeDispatch :: IO (), insideGuard :: IO ()}
+
+snapshot :: Gateway -> Command -> IO ConfirmationTarget
 snapshot gw command = case command of
-    GroupRevokeLink gid -> unchanged ((,) <$> membershipIdentity gw gid <*> linkIdentity gw gid)
+    GroupRevokeLink gid -> do
+        listener <- revocationGuard gw gid
+        membership <- unchanged (membershipIdentity gw gid)
+        let check = listener >> insideGuard membership
+        pure $ ConfirmationTarget check check
     GroupSetLinkRole gid _ -> unchanged (membershipIdentity gw gid)
-    GroupReconcile gid -> unchanged ((,) <$> membershipIdentity gw gid <*> groupStatus gw gid)
-    GroupAccept gid -> unchanged ((,) <$> membershipIdentity gw gid <*> groupStatus gw gid)
-    GroupReject gid -> unchanged ((,) <$> membershipIdentity gw gid <*> groupStatus gw gid)
-    GroupLeave gid -> unchanged ((,) <$> membershipIdentity gw gid <*> groupStatus gw gid)
-    Revoke -> unchanged (getAddress gw)
-    Regenerate -> unchanged (getAddress gw)
+    GroupReconcile gid -> groupTarget gid
+    GroupAccept gid -> groupTarget gid
+    GroupReject gid -> groupTarget gid
+    GroupLeave gid -> groupTarget gid
+    Revoke -> locked (addressGuard gw)
+    Regenerate -> locked (addressGuard gw)
     Remove cid -> unchanged (directOrigin gw cid)
     SendText cid _ -> unchanged (directOrigin gw cid)
-    Accept n -> unchanged (pending n)
-    RejectRequest n -> unchanged (pending n)
+    Accept n -> pending n
+    RejectRequest n -> pending n
     RevokeInvitation n -> unchanged (invitationOrigin gw n >>= maybe (reject "Outstanding invitation not found.") pure)
-    ProfileSet{} -> unchanged profile
-    ProfileUpdate -> unchanged profile
+    ProfileSet{} -> profile
+    ProfileUpdate -> profile
     _ -> reject "No confirmation policy."
   where
-    unchanged :: (Eq a) => IO a -> IO (IO ())
+    groupTarget gid = do
+        target <- unchanged (membershipIdentity gw gid)
+        (state, missing) <- groupStateGuard gw gid
+        let allowCreation = case command of
+                GroupReconcile{} -> require missing
+                _ -> pure ()
+        pure $ ConfirmationTarget (beforeDispatch target >> state) (allowCreation >> insideGuard target)
+    unchanged :: (Eq a) => IO a -> IO ConfirmationTarget
     unchanged readState = do
         before <- readState
-        pure $ readState >>= require . (== before)
-    pending n =
+        let check = readState >>= require . (== before)
+        pure $ ConfirmationTarget check check
+    pending n = do
         listPendingPage gw (n - 1) >>= \case
-            (ident, _) : _ | ident == n -> pendingIdentity gw n
+            (ident, _) : _ | ident == n -> pure ()
             _ -> reject "Pending request not found."
-    profile = readTVarIO (endpoint $ gatewaySession gw) >>= maybe (reject "Control unavailable.") ($ ProfileShow)
+        unchanged (pendingIdentity gw n)
+    locked prepare = ConfirmationTarget (pure ()) <$> prepare
+    profile = locked $ withGatewayController gw $ \_ cc -> profileGuard cc
 
 -- The caller holds the session gate. The permission labels the audit
 -- counter. Authorization comes from the supplied check, which runs after
 -- the private socket handshake. The daemon endpoint dispatches directly
 -- because taking the same session gate again would deadlock.
 runAuthorized :: Gateway -> Permission -> Command -> IO () -> IO Text
-runAuthorized gw permission command validate = do
+runAuthorized gw permission command validate = runGuarded gw permission command validate validate
+
+runGuarded :: Gateway -> Permission -> Command -> IO () -> IO () -> IO Text
+runGuarded gw permission command authorize validate = do
     handleCommand <- readTVarIO (endpoint s) >>= maybe (reject "Control unavailable.") pure
     let dispatch cmd = case cmd of
-            GroupSetLinkRole gid role -> setLinkRoleChecked gw gid role validate
-            GroupRevokeLink gid -> revokeGroupChecked gw gid validate
-            GroupReconcile gid -> reconcileChecked gw gid validate
             SendText n text -> do
                 groupMode <- withGatewayController gw $ \cfg _ -> pure (cfgGroupEnabled cfg)
                 require (not groupMode)
                 expected <- directOrigin gw n
                 sendCheckedText gw n text (validate >> directOrigin gw n >>= require . (== expected))
-            _ -> handleCommand cmd
-    result <- authorizedRequest command validate dispatch `onException` record s permission False
+            _ -> handleCommand validate cmd
+    result <- authorizedRequest command authorize dispatch `onException` record s permission False
     record s permission True
     pure result
   where
@@ -506,7 +531,7 @@ executeChat gw peer lang body permission command validate answer = do
             -- Keep user-supplied message and profile text out of the prompt.
             -- The closure below still captures the full command.
             let label = case command of
-                    GroupSetLinkRole{} -> body <> " (affects all existing link holders)"
+                    GroupSetLinkRole{} -> body <> L.translate lang " (affects all existing link holders)" " (afecta a quienes ya tienen el enlace)" " (затронет всех владельцев ссылки)" "（影响所有已持有链接的人）"
                     SendText n _ -> "!message send " <> decimal n
                     ProfileSet{} -> T.takeWhile (/= ' ') (T.drop 9 body)
                     _ -> body
@@ -516,9 +541,8 @@ executeChat gw peer lang body permission command validate answer = do
                     SendText n _ -> protect n
                     Remove n -> protect n
                     _ -> pure ()
-                checkTarget
                 let recheck = validate >> again
-                result <- runAuthorized gw permission command recheck
+                result <- runGuarded gw permission command (recheck >> beforeDispatch checkTarget) (recheck >> insideGuard checkTarget)
                 pure $ if command == Regenerate then NewAddress else Acknowledgement (L.statusText lang result)
         else case (command, peer) of
             (CreateInvitation, Direct cid origin) -> do

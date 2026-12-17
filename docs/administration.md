@@ -34,6 +34,34 @@ The shell opens the file before running the client. Check the exit status
 and discard incomplete output after an error. Recheck the relevant listing
 before retrying a mutation.
 
+## Private inspection
+
+| Task | Local CLI after `ianus` | Direct message | Group |
+|---|---|---|---|
+| Inspect availability | `status` | `/status` | Silent |
+| Read queue metrics | `diagnostics` | Local only | Silent |
+| Inspect listener | `group link-info ID` | `/group link-info ID` with `groups.read` | Silent |
+| Request an invitation | `group link ID [ROLE]` | `/link ID [ROLE]` with linked membership | `/link [ROLE]` under audience policy |
+| Change all holders' role | `group set-link-role ID ROLE --yes` | `/group set-link-role ID ROLE` with `groups.manage`, linked manager and confirmation | Silent |
+| Revoke local listener | `group revoke-link ID --yes` | `/group revoke-link ID` with `groups.manage` and confirmation | Silent |
+
+`group link-info` requires Ianus to manage the selected chat. It returns
+`chat_type`, `link_state` and `join_role` without issuing or exporting a
+capability. JSON also includes `group_id` as a string. Treat `unknown` as
+insufficient evidence. A failed export inspection can coexist with a
+revocable listener. Revocation checks the configured listener, local user,
+membership, role and URI even if the full roster exceeds the export budget.
+
+Use `ianus --json diagnostics` for schema version 1. The regular and light
+queue depths count waiting jobs. `member_per_minute` is the configured
+ceiling and `member_denied` counts refusals at that gate. Source flags
+`source_queued` and `source_busy` are 0 or 1. `source_denied` counts cooldown
+and queue refusals. `personal_revoked` and `personal_unconfirmed` count
+personal revocation submissions separately from delegated operator audit.
+`postgres_probe_age_seconds` measures monotonic time since registry startup
+or the last successful probe and is always zero on SQLite. Counts reset at
+restart. The existing `health` and `limits status` schemas are unchanged.
+
 ## Profile ownership
 
 TOML defines the startup profile. The daemon applies the same managed fields

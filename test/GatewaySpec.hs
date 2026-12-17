@@ -36,7 +36,7 @@ import Ianus.Config
 import Ianus.Contact (gatewayRegistry, gatewaySession, requirePrivateLink)
 import Ianus.Control (authorizedRequest)
 import Ianus.Database (Only (..), postgres)
-import Ianus.Group (groupInvitationLinkAs, setLinkRoleChecked)
+import Ianus.Group (groupInvitationLinkAs, groupLinkInfo, revocationGuard, revokeGroupChecked, setLinkRoleChecked)
 import Ianus.GroupQueues (QueuePolicy (..), knownGroupQueues)
 import Ianus.InvitationRole (JoinRole (..), RoleError (DifferentRole), roleError)
 import Ianus.LinkRegistry (LinkKind (..), recordLink, recordNewLink, registryStatus, requireRegistryWritable)
@@ -91,6 +91,7 @@ runGatewayTests example root = do
         config =
             example
                 { cfgStorageDirectory = root
+                , cfgRequireExistingIdentity = False
                 , -- Never resolve deployment links-key in a disposable fixture.
                   cfgEncryptLinks = False
                 , cfgSourceEnabled = False
@@ -119,6 +120,18 @@ runGatewayTests example root = do
             withGateway cfg prefix key (not revoked) use
         peer :: Text -> FilePath -> (User -> ChatController -> IO a) -> IO a
         peer name peerPrefix use = withClient (config{cfgDisplayName = name}) (root </> peerPrefix) key use
+    unless postgres $ do
+        let tryStart cfg = expectRegistryFailure "identity preflight" $ server cfg (const $ pure ())
+            noArchive = do
+                present <- mapM (doesPathExist . (linkRegistryPath config <>)) ["", ".established"]
+                check "preflight cannot create a registry" (not $ or present)
+        tryStart config{cfgRequireExistingIdentity = True}
+        noArchive
+        forM_ [".postgres", "_chat.db"] $ \suffix -> do
+            B.writeFile (prefix <> suffix) "fixture"
+            tryStart config
+            noArchive
+            removeFile (prefix <> suffix)
     -- Provision the invitation outside the gateway. Reopening this prefix
     -- must distinguish an existing group identity from a fresh direct account.
     (fixtureGroup, expectedGroupLink) <- peer "ImportedGroupAccount" "imported-group" $ \User{userId = peerUid} cc -> do
@@ -273,6 +286,7 @@ runGatewayTests example root = do
             expectRoleMismatch gw localId
             restored <- groupInvitationLinkAs gw localId ObserverRole
             void $ setLinkRoleChecked gw localId ObserverRole (pure ())
+            check "observer metadata without bearer" . (== "chat_type=group\nlink_state=link-available\njoin_role=observer") =<< groupLinkInfo gw localId
             check "restart and repeated configuration preserve Observer" . (== restored) =<< groupInvitationLinkAs gw localId ObserverRole
             peer "ObserverLinkRequester" "observer-link-member" $ \reader@User{userId = readerId} client -> do
                 request restored reader client
@@ -284,7 +298,9 @@ runGatewayTests example root = do
         -- budget. Export remains denied while explicit revocation can proceed.
         withGateway (automatic{cfgMaxGroupConnections = 1}) botPrefix key True $ \gw -> do
             expectExportDenied gw localId
-            check "listener-only revocation" . (== "revoked") =<< revokeGroupLink gw localId
+            guardListener <- revocationGuard gw localId
+            check "listener-only revocation" . (== "revoked") =<< revokeGroupChecked gw localId guardListener
+            expectRegistryFailure "stale listener confirmation" guardListener
             expectExportDenied gw localId
         runAutomatic $ \gw -> do
             check "operator revocation suppresses automatic replacement" . (== "link-missing-after-issue") =<< groupStatus gw localId

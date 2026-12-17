@@ -150,7 +150,15 @@ timers reset on daemon restart. An outstanding agent upload prevents
 preparing another archive until it finishes or fails.
 
 The snapshot is independent of the installed binary and local checkout.
-GNU tar uses PAX and gzip level 9. The [exclusion list](../scripts/source-archive.py)
+GNU tar uses PAX and gzip level 9. Entries use numeric owner and group
+zero. Access and change timestamps are removed. Modification times can vary.
+For a modified deployment, retain the exact source, patches, build scripts
+and dependency inventory for each deployed version. Provide a prominent
+link to the corresponding source in the public profile and verify access
+from a clean client. The moving main archive alone cannot identify a
+deployed revision. See [the license](../LICENSE), section 13.
+
+The [exclusion list](../scripts/source-archive.py)
 omits documentation, repository metadata, editor files and build caches.
 It excludes `tests/` and `t/` but keeps the Ianus `test/` directory.
 The archive is a filtered snapshot. For the full project and build
@@ -234,7 +242,7 @@ the bot itself. Treat names, biographies and message history as untrusted.
 | `status.read` | `!admin status`, `!health` return service status only |
 | `contacts.read` | `!contacts list`, `!contacts pending`, `!contacts show ID` |
 | `contacts.manage` | `!contacts accept ID`, `!contacts reject ID`, `!contacts remove ID` |
-| `groups.read` | `!groups`, `!group list`, `!group invitations`, `!group status ID` |
+| `groups.read` | `!groups`, `!group list`, `!group invitations`, `!group status ID`, `!group link-info ID` |
 | `groups.manage` | `!group link ID [ROLE] [--qr]`, `!group set-link-role ID ROLE`, `!group accept ID`, `!group reject ID`, `!group revoke-link ID`, `!group reconcile ID`, `!group leave ID` |
 | `invitations.create` | `!admin invitation create` |
 | `invitations.manage` | `!invitation list`, `!invitation revoke ID` |

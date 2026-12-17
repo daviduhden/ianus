@@ -22,7 +22,7 @@ module Ianus.Public.Source (SourceQueue, withSourceWorker, requestSource) where
 
 import Control.Concurrent.Async (link, withAsync)
 import Control.Concurrent.STM
-import Control.Exception (Handler (..), IOException, catch, catches)
+import Control.Exception (Handler (..), IOException, catch, catches, finally)
 import Control.Monad (forM_, forever, unless, void, when)
 import Data.ByteString.Char8 qualified as B
 import Data.FileEmbed (embedFile)
@@ -35,6 +35,7 @@ import Ianus.Database (Only (..))
 import Ianus.Group (checkSourceGroup)
 import Ianus.Public.Language (Language, translate)
 import Ianus.Public.Session (Peer (..), reference, reserveSource)
+import Ianus.Public.Session qualified as S
 import Ianus.Security (AdminError, checkPrivateDirectory, ensurePrivateDirectory, reject)
 import Ianus.Simplex.Command (sendGuardedDirect, sendGuardedGroupCmd)
 import Ianus.Storage (fileStatus)
@@ -65,10 +66,16 @@ newtype SourceQueue = SourceQueue (TMVar (IO ()))
 withSourceWorker :: Gateway -> (SourceQueue -> IO a) -> IO a
 withSourceWorker gw use = do
     jobs <- newEmptyTMVarIO
-    let worker = forever $ do
-            next <- timeout 60000000 $ atomically $ takeTMVar jobs
+    let session = gatewaySession gw
+        worker = forever $ do
+            next <- timeout 60000000 $ atomically $ do
+                job <- takeTMVar jobs
+                writeTVar (S.sourceQueued session) False
+                writeTVar (S.sourceBusy session) True
+                pure job
             let action = maybe (void $ reap gw) id next
             void (timeout 40000000 action)
+                `finally` atomically (writeTVar (S.sourceBusy session) False)
                 `catches` [ Handler $ \(_ :: IOException) -> pure ()
                           , Handler $ \(_ :: AdminError) -> pure ()
                           ]
@@ -116,7 +123,10 @@ requestSource (SourceQueue jobs) cfg gw peer lang validate answer = do
             -- so an allowed attempt still spends the download budget.
             queued <- atomically $ do
                 allowed <- reserveSource (gatewaySession gw) now peer
-                if allowed then tryPutTMVar jobs run else pure False
+                accepted <- if allowed then tryPutTMVar jobs run else pure False
+                let session = gatewaySession gw
+                if accepted then writeTVar (S.sourceQueued session) True else S.incrementCount (S.sourceDenied session)
+                pure accepted
             unless queued busy
 
 -- The embedded helper owns endpoint selection and archive policy. Give it

@@ -19,6 +19,7 @@ module Ianus.Public.Language (
     parseLanguage,
     languageCommand,
     languageName,
+    roleMessage,
     translate,
     Phrase (..),
     render,
@@ -27,6 +28,7 @@ module Ianus.Public.Language (
 
 import Data.Text (Text)
 import Data.Text qualified as T
+import Ianus.InvitationRole (RoleError (..), roleError)
 
 -- Keep the original short codes valid for both configuration and direct chat.
 data Language = English | Spanish | Russian | SimplifiedChinese deriving (Eq, Show, Enum, Bounded)
@@ -59,6 +61,19 @@ translate English en _ _ _ = en
 translate Spanish _ es _ _ = es
 translate Russian _ _ ru _ = ru
 translate SimplifiedChinese _ _ _ zh = zh
+
+roleMessage :: Language -> RoleError -> Text
+roleMessage lang problem = case problem of
+    GroupRoles -> tr "En grupos usa member u observer." "В группах используйте member или observer." "群组请使用 member 或 observer。"
+    ChannelRoles -> tr "En canales usa observer. Member solo se admite en grupos." "В каналах используйте observer. Member доступен только в группах." "频道请使用 observer。member 仅适用于群组。"
+    ChannelReadOnly -> tr "SimpleX gestiona el canal. Solicita el enlace observer existente." "Каналом управляет SimpleX. Запросите существующую ссылку observer." "频道由 SimpleX 管理。请请求现有的 observer 链接。"
+    NoContributorLink -> tr "SimpleX Chat no garantiza el rol contributor. Usa observer." "SimpleX Chat не гарантирует роль contributor. Используйте observer." "SimpleX Chat 无法保证 contributor 身份。请使用 observer。"
+    DifferentRole -> tr "El enlace tiene otro rol. Pide a un administrador que lo cambie explícitamente." "У ссылки другая роль. Попросите администратора явно изменить её." "链接的角色不同。请管理员明确更改。"
+    UnsupportedRole -> tr "Ianus no admite este rol. El enlace sigue intacto." "Ianus не поддерживает эту роль. Ссылка не изменена." "Ianus 不支持此角色。链接未修改。"
+    PrivilegedRole -> tr "No se admiten roles privilegiados en los enlaces." "Ссылки не могут предоставлять привилегированные роли." "链接不能授予特权角色。"
+    UnknownRole -> tr "Rol desconocido. Usa member u observer en grupos y observer en canales." "Неизвестная роль. Для групп используйте member или observer, для каналов observer." "未知角色。群组请使用 member 或 observer，频道请使用 observer。"
+  where
+    tr = translate lang (T.pack $ roleError problem)
 
 data Phrase
     = Activity

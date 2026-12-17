@@ -36,8 +36,9 @@ Tail estimates from this small sample are exploratory. The table subset
 omits upstream secondary indexes, encryption, triggers and migrations.
 Use the actual migrated schema before drawing production conclusions.
 
-Check the predicates against `pendingFrom`, `activeFrom`, `issuedFrom`,
-`atContactLimit` and `admissions` in `src/Ianus/Contact.hs` after a change.
+Check the predicates against `pendingFrom`, `activeFrom` and `issuedFrom`
+in `src/Ianus/Contact/Admission.hs` and against `atContactLimit` and
+`admissions` in `src/Ianus/Contact.hs` after a change.
 The last-page cursor excludes its own row. Accepted requests remain in the
 fixture and each outstanding invitation reserves one slot.
 

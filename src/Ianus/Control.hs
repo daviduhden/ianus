@@ -35,7 +35,7 @@ import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Foreign.Marshal.Alloc (allocaBytes)
 import Foreign.Ptr (castPtr, plusPtr)
-import Ianus.InvitationRole (RoleError (..), roleError)
+import Ianus.Diagnostic (publicReason, redactedFailure)
 import Ianus.Protocol
 import Ianus.RateLimit (admit, newLimiter)
 import Ianus.Security (AdminError (..), checkControlSocket, reject)
@@ -237,72 +237,6 @@ readReply sock = do
         -- Only fixed, recognized diagnostics cross into the operator's terminal.
         Just (45, reason) -> pure (Left $ C.unpack $ publicReason reason)
         _ -> reject "Invalid response from the local service."
-
--- Only exact safe diagnostics may cross the socket. An unknown failure
--- after a mutation was sent is ambiguous, including a partial error frame.
-data ControlFailure = Unconfirmed | Refused | RateLimited | RecoveryRequired | Redacted
-
-redactedFailure :: B.ByteString
-redactedFailure = "The local service could not complete the request."
-
-publicReason :: B.ByteString -> B.ByteString
-publicReason reason = case classify reason of
-    Redacted -> redactedFailure
-    _ -> reason
-  where
-    classify msg
-        | msg `elem` uncertain = Unconfirmed
-        | msg `elem` ["Local control rate limit reached.", "Admission rate limit reached. Try later."] = RateLimited
-        | msg == "Link registry writes suspended. Check storage and restart." = RecoveryRequired
-        | msg `elem` map (C.pack . roleError) [GroupRoles, ChannelRoles, ChannelReadOnly, NoContributorLink, DifferentRole, UnsupportedRole] = Refused
-        | msg `elem` publicReasons = Refused
-        | otherwise = Redacted
-    uncertain =
-        [ "Invitation creation unconfirmed. Inspect pending invitations before retrying."
-        , "Invitation revocation unconfirmed. Inspect pending invitations before retrying."
-        , "Message submission unconfirmed. Do not retry automatically."
-        , "Profile update unconfirmed. Inspect the active profile before retrying."
-        , "Contact acceptance unconfirmed. Inspect contacts and pending requests."
-        , "Contact rejection unconfirmed. Inspect pending requests."
-        , "Group rejection unconfirmed. Inspect group status before retrying."
-        , "Link role update unconfirmed. Inspect the group before retrying."
-        , "Group link revocation unconfirmed. Inspect group status before retrying."
-        ]
-    publicReasons =
-        [ "Local control request timed out."
-        , "Invalid control request."
-        , "Remote administration is disabled."
-        , "Invalid operator permissions."
-        , "Operator not found."
-        , "Operator limit reached."
-        , "A single active direct connection is required."
-        , "This operation requires a current Ianus CLI."
-        , "The permanent address is revoked."
-        , "Active direct contact not found."
-        , "Group invitation mode is disabled."
-        , "Direct contact administration is disabled in group invitation mode."
-        , "Multiple eligible groups. Use 'ianus group link ID'."
-        , "The configured group invitation is unavailable or violates relay policy."
-        , "Permanent address relay is outside the configured SMP policy."
-        , "The outstanding invitation limit has been reached."
-        , "Outstanding invitation not found."
-        , "The invitation queues do not meet the configured relay policy."
-        , "Pending request not found."
-        , "The contact limit has been reached."
-        , "Address is revoked or unavailable."
-        , "Invalid message. Use up to 4096 UTF-8 bytes of plain text."
-        , "Invalid profile.display_name."
-        , "Invalid profile.full_name."
-        , "Invalid short description (maximum 160 characters)."
-        , "Invalid biography (maximum 2048 characters)."
-        , "The combined public profile exceeds the SimpleX connection-info limit."
-        , "Profile image dimensions must be in the range 1 to 2048 pixels per side."
-        , "Use a JPEG or PNG profile image."
-        , "Invalid profile image."
-        , "Input exceeds its size limit."
-        , "Use a current CLI to page through contacts."
-        , "The response exceeds the local control limit."
-        ]
 
 -- On Linux and BSD the kernel reports the credentials of the connected
 -- AF_UNIX peer. Refuse an unavailable UID before exchanging request data.

@@ -42,6 +42,7 @@ data ProfileField = Name | FullName | Description | Biography | Image deriving (
 data Command
     = Status
     | Health
+    | Diagnostics
     | StorageStatus
     | LimitsStatus
     | Operators
@@ -66,6 +67,7 @@ data Command
     | LegacyContacts
     | Remove Int64
     | GroupStatus Int64
+    | GroupLinkInfo Int64
     | GroupInvitations
     | GroupInvitationsAfter Int64
     | GroupAccept Int64
@@ -91,6 +93,7 @@ data Command
 allowedInGroupMode :: Command -> Bool
 allowedInGroupMode cmd = case cmd of
     Health -> True
+    Diagnostics -> True
     StorageStatus -> True
     LimitsStatus -> True
     OperatorAudit -> True
@@ -119,6 +122,7 @@ allowedInGroupMode cmd = case cmd of
     Groups -> True
     GroupsAfter _ -> True
     GroupStatus _ -> True
+    GroupLinkInfo _ -> True
     GroupInvitations -> True
     GroupInvitationsAfter _ -> True
     GroupAccept _ -> True
@@ -138,6 +142,7 @@ allowedInGroupMode cmd = case cmd of
 mutating :: Command -> Bool
 mutating cmd = case cmd of
     Health -> False
+    Diagnostics -> False
     StorageStatus -> False
     LimitsStatus -> False
     OperatorAudit -> False
@@ -149,6 +154,7 @@ mutating cmd = case cmd of
     Groups -> False
     GroupsAfter _ -> False
     GroupStatus _ -> False
+    GroupLinkInfo _ -> False
     GroupInvitations -> False
     GroupInvitationsAfter _ -> False
     GroupLink -> False
@@ -186,6 +192,7 @@ encodeRequest cmd = "IANUS/1 " <> decimal (B.length body) <> "\n" <> body
     decimal = C.pack . show
     body = case cmd of
         Health -> "health"
+        Diagnostics -> "diagnostics"
         StorageStatus -> "storage-status"
         LimitsStatus -> "limits-status"
         OperatorAudit -> "operator-audit"
@@ -196,6 +203,7 @@ encodeRequest cmd = "IANUS/1 " <> decimal (B.length body) <> "\n" <> body
         Status -> "status"
         Address -> "address"
         GroupStatus gid -> "group-status " <> decimal gid
+        GroupLinkInfo gid -> "group-link-info " <> decimal gid
         GroupInvitations -> "group-invitations"
         GroupInvitationsAfter gid -> "group-invitations-after " <> decimal gid
         GroupAccept gid -> "group-accept " <> decimal gid
@@ -247,6 +255,7 @@ parseCommand input = do
             guard (count == C.pack (show $ B.length body))
             case C.break (== ' ') body of
                 ("health", "") -> Just Health
+                ("diagnostics", "") -> Just Diagnostics
                 ("storage-status", "") -> Just StorageStatus
                 ("limits-status", "") -> Just LimitsStatus
                 ("operator-audit", "") -> Just OperatorAudit
@@ -258,6 +267,7 @@ parseCommand input = do
                     OperatorAdd <$> parseContactId key <*> utf8 role
                 ("operator-remove-confirmed", arg) -> OperatorRemove <$> ident arg
                 ("group-status", arg) -> GroupStatus <$> ident arg
+                ("group-link-info", arg) -> GroupLinkInfo <$> ident arg
                 ("group-invitations", "") -> Just GroupInvitations
                 ("group-invitations-after", arg) -> GroupInvitationsAfter <$> ident arg
                 ("group-accept", arg) -> GroupAccept <$> ident arg
