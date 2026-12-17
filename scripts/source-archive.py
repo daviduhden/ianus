@@ -184,6 +184,10 @@ def build(proxy, isolate):
             [
                 tar,
                 "--format=pax",
+                "--numeric-owner",
+                "--owner=0",
+                "--group=0",
+                "--pax-option=delete=atime,delete=ctime,exthdr.name=%d/PaxHeaders/%f",
                 *("--exclude=" + pattern for pattern in EXCLUDES),
                 "--use-compress-program=gzip -9",
                 "-cf",

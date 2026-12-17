@@ -70,7 +70,10 @@ class SourceTests(unittest.TestCase):
             self.assertEqual(
                 files, {"./ianus.cabal", "./src/Main.hs", "./test/Main.hs", "./LICENSE"}
             )
-            self.assertTrue(result.getmember("./src/Main.hs").pax_headers)
+            for item in result.getmembers():
+                self.assertEqual((item.uid, item.gid), (0, 0))
+                self.assertFalse(item.uname or item.gname)
+                self.assertFalse({"atime", "ctime"} & item.pax_headers.keys())
         self.assertEqual(list(Path.cwd().iterdir()), [Path.cwd() / "ianus.tar.gz"])
 
     def test_unsafe_members(self):
