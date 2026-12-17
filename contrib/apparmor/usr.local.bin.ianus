@@ -30,6 +30,8 @@ profile ianus /usr/local/bin/ianus {
   network unix stream,
   network unix dgram,
   /usr/local/bin/ianus mr,
+  # The runtime enumerates NUMA nodes at startup.
+  /sys/devices/system/node/ r,
   # The embedded /source helper and its subprocesses inherit this profile
   # via ix. These rules also apply to curl, tar and the gzip pipeline.
   /usr/bin/python3{,.[0-9]*} mrix,

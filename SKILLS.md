@@ -77,6 +77,10 @@ with AppArmor and nftables. A change to the proxy listener requires an equivalen
 firewall change. Operations under an untrusted or shared service UID are outside
 the security model.
 
+The Linux Ianus runtime enumerates NUMA nodes during startup. Keep the
+AppArmor read rule scoped to the exact `/sys/devices/system/node/`
+directory so enumeration does not grant access to descendant paths.
+
 ## Validation handoff
 
 The unit suite, real local-relay suite and manual network/failure matrix are
