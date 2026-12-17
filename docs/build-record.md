@@ -19,8 +19,31 @@ If not, see <https://www.gnu.org/licenses/>.
 
 Run these steps only after authorization, in a disposable, clean build
 checkout. Leave all workflows on manual dispatch. The inventory tool uses
-Python 3.9+ and the standard library. It does not invoke Cabal or the binary,
-download anything, upload a plan or read service configuration.
+Python 3.9+ and the standard library. Inventory and advisory review use
+local files. Only `compare-runs` reads GitHub through gh. The `guarded`
+subcommand executes the explicit command supplied by the builder.
+
+## Compare manual checks
+
+Use `python3 -B scripts/build-record.py guarded COMMAND ARG...` from
+the repository root after preparation. Keep compilation and tests inside
+one invocation. Publication of a new vendor/current and guarded builds
+share an exclusive directory lock. A conflicting operation fails. The
+wrapper rechecks the resolved directory, source record and patch hashes
+at exit. It cannot detect arbitrary edits inside an extracted tree.
+Use a trusted checkout and separate worktrees for parallel builds.
+
+The two manual checks each resolve both master branches independently.
+After both finish, run the following in the same repository.
+
+    python3 -B scripts/build-record.py compare-runs SQLITE_RUN_ID POSTGRES_RUN_ID
+
+The command checks the workflow names, manual trigger, conclusions,
+Ianus revision, GHC and Cabal versions, upstream commits and full source
+lock digest, including patches. It prints only the selected evidence.
+Missing evidence, a failed job or differing inputs prevent qualification.
+Keep historical results separate. Recheck both builds after upstream
+changes. A matching pair does not establish binary reproducibility.
 
 ## Build evidence
 

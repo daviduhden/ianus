@@ -57,26 +57,6 @@ echo "::endgroup::"
 
 echo "::group::Prepare current SimpleX sources"
 scripts/prepare-sources.sh
-cat vendor/current/sources.lock
-cabal update --project-file="$project"
 echo "::endgroup::"
 
-# Check the solver plan before compiling and the resulting plan afterwards.
-# The executable banner alone cannot identify both upstream store drivers.
-set -- --project-file="$project" --ghc-options=-Werror --builddir=dist-newstyle
-cabal build "$@" --dry-run ianus:exe:ianus ianus:test:ianus-unit ianus:test:ianus-integration
-python3 -B scripts/build-record.py check-backend "$backend"
-cabal build "$@" ianus:exe:ianus ianus:test:ianus-unit ianus:test:ianus-integration
-python3 -B scripts/build-record.py check-backend "$backend"
-binary=$(cabal list-bin "$@" ianus:exe:ianus)
-version=$("$binary" version)
-echo "$version"
-case "$version" in
-*"($backend)") ;;
-*)
-	echo "Unexpected compiled backend" >&2; exit 1
-	;;
-esac
-# The integration suite needs private relays and disposable stores. Compile
-# it above to catch API drift, then run only the unit suite on this runner.
-cabal test "$@" --test-show-details=direct ianus-unit
+exec python3 -B scripts/build-record.py guarded sh .github/build.sh "$backend" "$project"

@@ -135,4 +135,14 @@ snapshot="snapshot-${fingerprint%% *}"
 mv -T "$stage/snapshot" "$stage/$snapshot"
 publish "$snapshot"
 ln -s "$snapshot" "$stage/current"
-mv -Tf "$stage/current" vendor/current
+# Coordinate with build-record.py guarded. A running build keeps its
+# selection even if a second preparation finishes downloading first.
+python3 -B - "$stage/current" <<'PYTHON'
+import fcntl
+import os
+import sys
+
+fd = os.open("vendor", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+os.replace(sys.argv[1], "vendor/current")
+PYTHON

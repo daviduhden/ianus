@@ -63,7 +63,9 @@ the element delimiter and OID, and the original field for nested arrays.
 
 The helper switches `vendor/current` to a completed snapshot directory named
 from the SHA-256 digest of its source record. Earlier snapshots remain
-available. Use separate checkouts for concurrent builds. Preserve local
+available. The [guarded build](build-record.md#compare-manual-checks)
+locks publication and rechecks the selected source record at completion.
+Use separate checkouts for concurrent builds. Preserve local
 modifications outside generated trees and monitor disk use before preparing
 again. Review the resolved plan to confirm both local packages are selected.
 Record the Ianus revision with the [build inventory](build-record.md).

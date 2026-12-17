@@ -16,9 +16,12 @@
 """Generate a local CycloneDX build inventory or review it against offline OSV data."""
 
 import argparse
+import fcntl
 import hashlib
 import json
+import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -322,9 +325,74 @@ def review(args):
     return int(bool(findings))
 
 
+def guarded(command):
+    require(command, "Supply a build command")
+    fd = os.open(ROOT / "vendor", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        lock = CURRENT / "sources.lock"
+        before = (CURRENT.resolve(), digest(lock), read_lock())
+        result = subprocess.run(command, cwd=ROOT, pass_fds=(fd,), check=False)
+        require(
+            before == (CURRENT.resolve(), digest(lock), read_lock()),
+            "Source selection changed during build",
+        )
+        return result.returncode
+    finally:
+        os.close(fd)
+
+
+def evidence(args):
+    plan = json.loads(args.plan.read_bytes())
+    backend = check_backend(plan, args.backend)
+    sources = read_lock()
+    print(
+        "IANUS_EVIDENCE",
+        backend,
+        plan["compiler-id"],
+        plan["cabal-version"],
+        sources["simplex-chat"],
+        sources["simplexmq"],
+        digest(CURRENT / "sources.lock"),
+    )
+
+
+def run_evidence(run):
+    require(run.isdecimal() and run.isascii(), "Expected a numeric run ID")
+
+    def gh(*args):
+        return subprocess.check_output(["gh", "run", "view", run, *args], text=True)
+
+    metadata = json.loads(gh("--json", "headSha,conclusion,event,workflowName"))
+    require(metadata["event"] == "workflow_dispatch", "Expected manual dispatch")
+    pattern = (
+        r"\bIANUS_EVIDENCE (sqlite|postgresql) (ghc-[0-9.]+) ([0-9.]+) "
+        r"([a-f0-9]{40}) ([a-f0-9]{40}) ([a-f0-9]{64})\s*$"
+    )
+    matches = re.findall(pattern, gh("--log"), re.MULTILINE)
+    require(len(matches) == 1, "Expected exactly one build record")
+    backend, *inputs = matches[0]
+    names = {
+        "sqlite": "Build and test Ianus (SQLite3/SQLCipher)",
+        "postgresql": "Build and test Ianus (PostgreSQL)",
+    }
+    require(metadata["workflowName"] == names[backend], "Unexpected workflow")
+    print(run, metadata["conclusion"], metadata["headSha"], backend, *inputs)
+    return backend, (metadata["headSha"], *inputs), metadata["conclusion"]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    guard = commands.add_parser("guarded")
+    guard.add_argument("argv", nargs=argparse.REMAINDER)
+    compare = commands.add_parser("compare-runs")
+    compare.add_argument("runs", nargs=2)
+    report = commands.add_parser("evidence")
+    report.add_argument("backend", choices=("sqlite", "postgresql"))
+    report.add_argument(
+        "--plan", type=Path, default=ROOT / "dist-newstyle/cache/plan.json"
+    )
     check = commands.add_parser("check-backend")
     check.add_argument("backend", choices=("sqlite", "postgresql"))
     check.add_argument(
@@ -343,6 +411,18 @@ def main():
     audit.add_argument("record", type=Path)
     audit.add_argument("advisories", type=Path)
     args = parser.parse_args()
+    if args.command == "guarded":
+        return guarded(args.argv)
+    if args.command == "evidence":
+        evidence(args)
+        return 0
+    if args.command == "compare-runs":
+        left, right = map(run_evidence, args.runs)
+        require(left[0] != right[0], "Expected both backends")
+        require(left[1] == right[1], "Incomparable revisions, source locks or tools")
+        require(left[2] == right[2] == "success", "Unsuccessful run")
+        print("Both checks passed with matching inputs.")
+        return 0
     if args.command == "check-backend":
         plan = json.loads(args.plan.read_bytes())
         backend = check_backend(plan, args.backend)
@@ -369,6 +449,13 @@ def main():
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except (OSError, KeyError, ValueError, TypeError, AttributeError) as error:
+    except (
+        OSError,
+        subprocess.SubprocessError,
+        KeyError,
+        ValueError,
+        TypeError,
+        AttributeError,
+    ) as error:
         print(f"Build record input error: {error}", file=sys.stderr)
         sys.exit(2)
