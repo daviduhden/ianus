@@ -156,6 +156,14 @@ locks or the gateway mutex. Check the subscription boundary and the exact
 stored body after waits. Preserve uncertain reservations and avoid logging
 chat text. Test the transport separately from actor authorization.
 
+## Reviewing build diagnostics
+
+When collecting warnings across both manual builds, compare the SimpleX
+revisions in their source locks. Group shared diagnostics by file and
+location and check backend-specific CPP paths separately. Restore
+`--ghc-options=-Werror` in `.github/check.sh` before final validation.
+Require both backends to pass on the same Ianus commit.
+
 ## Reviewing knowledge changes
 
 Use Python 3 and Git. From inside the checkout, the following commands
