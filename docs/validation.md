@@ -21,6 +21,49 @@ Qualify the default SQLite build and the optional [PostgreSQL
 build](postgresql.md) separately. Use the private relay fixture for both.
 Record the backend flags, data store versions and exact source lock.
 
+## Release qualification
+
+Historical records below apply only to their recorded revisions. For each
+candidate keep a private report with the Ianus SHA, both source locks,
+tool versions, platform, backend, fixture size, observed results and
+unexecuted cases. Run the existing integration suite on disposable stores
+with the private numeric loopback relays described below. Keep all external
+egress blocked. Repeat separately for PostgreSQL with the
+[disposable cluster](postgresql.md#manual-validation).
+
+| Exercise | Required observation |
+|---|---|
+| Empty directory, partial restore and foreign backend | Strict startup refuses each, with no new registry file or marker. Explicit init works on fresh state. |
+| Change a grant, connection, membership or listener after a prompt | Confirmation fails without modifying a replacement. A second confirmation cannot replay it. |
+| Restrict the roster budget to one listener | Full export fails. Explicit revocation still checks the local listener and persists across restart. |
+| Private channel with Observer and linked administrator | Only verified Observer admission succeeds. No Contributor link or group error is sent. |
+| Stop the proxy with direct traffic blocked | No direct retry. Check capture and firewall counters in a separate proxy lab. |
+| Hold a registry lock, then disconnect the session in a disposable cluster | Observe statement refusal, write suspension on failed writes and controller shutdown on probe loss. |
+| Interrupt delivery or fill the quota | No automatic retry or loss of pending reservations. Recheck under the same identity after restart. |
+| Restore a sealed copy in isolation | Modified bytes, missing schemas and wrong keys fail verification or opening. Recheck identity, role and quota before enabling traffic. |
+
+Measure repeated existing-link requests and personal invitation listings
+with 0, 32, 33, 100 and 10,000 live or stale references. Record transaction
+counts and p50, p95 and p99 separately. A completely stale list of 10,000
+uses 79 batches of at most 128. Preserve newest-first cursors and compare
+against the same fixture before claiming any latency improvement.
+
+### Manual portability and accessibility
+
+The automated target is ubuntu-latest. On Linux ARM64 repeat the build,
+native codec and SQLCipher provider checks, Unix credential handshake,
+service readiness, file permissions and clean shutdown. On OpenBSD first
+verify compiler availability, rc.d and ksh syntax, directory locks and
+sync, socket credentials, GNU tar, gzip, Python and native crypto linkage.
+Record unsupported primitives explicitly. Neither platform inherits a
+pass from a different host. Keep these checks outside GitHub triggers.
+
+With disposable links only, compare CLI PBM and chat QR output using a
+separate offline decoder. Check quiet zones on mobile and desktop, both
+themes, scaled text and screen readers. Confirm that omitting `--qr`
+provides copyable text and that an oversized chat QR falls back to the
+unchanged URI. Never submit invitations to an online decoder.
+
 ## Source archive qualification
 
 After authorization, run `python3 -B scripts/test-source-archive.py` with

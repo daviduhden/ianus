@@ -161,7 +161,7 @@ chat text. Test the transport separately from actor authorization.
 When collecting warnings across both manual builds, compare the SimpleX
 revisions in their source locks. Group shared diagnostics by file and
 location and check backend-specific CPP paths separately. Restore
-`--ghc-options=-Werror` in `.github/check.sh` before final validation.
+`--ghc-options=-Werror` in `.github/build.sh` before final validation.
 Require both backends to pass on the same Ianus commit. Check the two
 backend verification lines in each log and the final unit suite result.
 The hosted runner compiles the private relay fixture without running it.
@@ -198,7 +198,7 @@ manifests, constructors, migrations and source records across both backend
 checks. Separate jobs can see different tips even on one Ianus revision.
 Keep all workflows on manual dispatch only. Use check.yml for SQLite3
 with SQLCipher and check-postgres.yml for PostgreSQL. Review the shared
-.github/check.sh with both callers. Verify that every
+`.github/check.sh` and `.github/build.sh` with both callers. Verify that every
 Cabal step uses the selected project and that the binary reports the
 expected backend before running unit tests.
 
@@ -321,6 +321,20 @@ with the database allocator and preserves the full name for validation.
 
 
 ## Recovery and operational checks
+
+Keep confirmation checks in two scopes. Recheck the initiating and
+confirming items after the Unix handshake. Under the gateway gate use
+only guards that never take it again. In particular compare the original
+listener under the native group lock, even if the export budget is exhausted.
+When editing admission SQL, inspect Contact.Admission and Group.Authorization
+alongside the read-only roster queries. Keep diagnostic counters local.
+
+Compare scripts/install.sh defaults against config generate for both builds.
+The manual checks enter .github/build.sh through build-record.py guarded.
+Review both source lock digests before treating the two runs as comparable.
+For PostgreSQL recovery review the offline audit query and the dump table
+list with both upstream suffixes and the registry DDL. Keep verification
+independent of pg_restore until the entire dump has been authenticated.
 
 For group rejection check the local member ID before dispatch and again
 under the group lock. An ordinary joined group must survive a stale

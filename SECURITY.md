@@ -86,7 +86,8 @@ The helper accepts up to 8 MiB of ZIP data, 4096 entries, 32 MiB of
 expanded file content and an 8 MiB output. It copies regular files into
 a private fresh tree, rejects traversal and links, and never executes the
 download. Reserve extra space for metadata and XFTP work. The PAX archive
-can include the service account's numeric and textual ownership metadata.
+uses numeric UID and GID zero, omits owner names and drops access and
+change times. File modification times can still reveal preparation time.
 The downloaded code is public and mutable. It has no build attestation.
 
 Ianus never accepts a chat-supplied URL, filename or archive option.
@@ -124,7 +125,10 @@ not established. On startup the established-state marker and any remaining SQLit
 files provide evidence of prior initialization. An issued-address marker also
 survives revocation and identifies a prefix that previously had an address. An incomplete pair requires
 a consistent restore. Loss of the entire directory, including markers, can
-still look like a first installation. Keep offline backups separately.
+still look like a first installation. For SQLite set
+`storage.require_existing_identity = true` to refuse a fresh directory
+during `run`. Only use `init` after verifying the intended storage mount.
+Keep offline backups separately.
 An encrypted startup checks the linked SQLite library for a SQLCipher
 version before opening either store. Ordinary SQLite silently accepts an
 unknown key pragma. This guard catches that build error.

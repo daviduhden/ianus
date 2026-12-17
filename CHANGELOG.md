@@ -19,6 +19,12 @@ If not, see <https://www.gnu.org/licenses/>.
 
 ## 0.1.0.0 (unreleased)
 
+Added optional existing-identity enforcement, private link inspection and
+queue diagnostics. Confirmation checks now follow the socket handshake.
+Personal invitation lists use bounded batches. PostgreSQL deployments can
+stage a matching service unit and authenticate a stopped backup together
+with its local binding. Manual checks compare generated and installed templates.
+
 Added rate-limited `/source` and `!source` archive delivery in private
 chats and managed groups. Review the new default GitHub endpoint and
 runtime requirements in INSTALL.md before upgrading.
@@ -27,8 +33,8 @@ Private chat now accepts slash commands alongside the existing exclamation
 mark syntax. The new guide, command menu and project information use
 SimpleX formatting. Short replies can quote the original command.
 
-Added an optional PostgreSQL build for both SimpleX identity stores.
-SQLite remains the default. The link archive stays local in both builds.
+Added an optional PostgreSQL build for both SimpleX identity stores and
+the link registry. SQLite remains the default.
 The version command identifies the compiled backend.
 
 Source preparation now resolves the current master commits of SimpleX

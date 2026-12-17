@@ -40,8 +40,10 @@ Generate it with `ianus config generate`; supply actual SMP and XFTP URIs
 from the chosen servers. The default configuration is /etc/ianus/ianus.toml.
 On a fresh identity, give the inviter the personal address from `ianus address`.
 See the [group setup instructions](docs/administration.md#group-invitation-links).
-In direct mode, the first `ianus run` initializes both stores and creates the address.
-An optional `ianus init` does the same setup and exits. Run init as the
+SQLite allows first-run initialization by default. Set
+`storage.require_existing_identity = true` to refuse a fresh directory
+during `run`. PostgreSQL always requires explicit initialization.
+`ianus init` initializes a new deployment and exits. Run init as the
 service user, with the same credentials and with the service stopped.
 
 Run these examples as the service user in a private directory. Substitute
@@ -50,12 +52,14 @@ files and refuses to overwrite an existing regular file.
 
     ianus status
     ianus --json health
+    ianus --json diagnostics
     ianus storage status
     ianus limits status
     ianus address
     ianus group invitations
     ianus group list
     ianus group status 42
+    ianus group link-info 42
     (umask 077; set -C; ianus group link 42 --qr > group-invitation.pbm)
 
 In a private chat, send `/help` to get started, `/help commands` for
@@ -121,6 +125,15 @@ For a one-time invitation reachable through both clearnet and Tor, configure
 `network.invitation_hosts = "dual"` and supply both aliases for the same SMP
 relay. The [invitation guide](docs/administration.md#one-time-invitations-and-relay-addresses)
 also covers clearnet-only and onion-only servers.
+
+## Operations guide
+
+- [Compare manual builds](docs/build-record.md#compare-manual-checks) and
+  [qualify a platform](docs/validation.md#release-qualification).
+- [Review command access](docs/administration.md#private-inspection) and
+  [chat permissions](docs/bot-config.md#operator-commands).
+- [Protect a SQLite recovery set](docs/recovery.md) or
+  [verify a PostgreSQL backup](docs/postgresql.md#backup-and-recovery).
 
 ## Architecture
 

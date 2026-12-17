@@ -47,9 +47,11 @@ From the repository root, after authorization:
     scripts/prepare-sources.sh
     cat vendor/current/sources.lock
     cabal update
-    cabal build exe:ianus --with-compiler=ghc-9.14.2
-    cabal test ianus-unit --with-compiler=ghc-9.14.2
-    cabal list-bin exe:ianus --with-compiler=ghc-9.14.2
+    python3 -B scripts/build-record.py guarded sh -ec '
+        cabal build exe:ianus --with-compiler=ghc-9.14.2
+        cabal test ianus-unit --with-compiler=ghc-9.14.2
+        cabal list-bin exe:ianus --with-compiler=ghc-9.14.2
+    '
 
 Use a trusted checkout and prepare sources **before every new build**.
 The helper uses Git to resolve the current `master` of both SimpleX Chat and
@@ -90,6 +92,19 @@ the outgoing file, the latter holds agent-managed encrypted work.
 Preserve both in stopped-state backups with the two stores. Wait for
 transfers to finish before changing the absolute state path. An in-flight
 transfer can reference its original path after restart.
+
+## Identity startup policy
+
+For a managed SQLite installation, add `require_existing_identity = true`
+under `[storage]` and provision with `ianus init` before enabling the unit.
+With this setting `run` refuses an empty state directory, including after
+loss of a storage mount. The default is false for compatibility. Complete
+legacy pairs still go through account and transfer checks. A partial pair
+or a PostgreSQL binding stops SQLite startup before the link registry opens.
+The setting cannot determine whether a complete but unrelated pair was
+restored. Verify the [offline inventory](docs/recovery.md) first.
+Use `scripts/install.sh --postgresql PATH-TO-IANUS` only with the matching
+[PostgreSQL build](docs/postgresql.md). Existing site files are preserved.
 
 ## Debian or Kicksecure installation
 
