@@ -15,7 +15,7 @@
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE OverloadedStrings #-}
 
--- Only the controller and agent use this dialect. The link archive is local.
+-- The controller, agent and link registry share the compiled backend.
 module Ianus.Database (
     Only (..),
     Query,
@@ -52,9 +52,20 @@ invitationIdentity = "hex(r.agent_invitation_id)"
 invitationBytes = "CAST(inv_queue_info AS BLOB)"
 #endif
 
--- The CLI embeds the SQLite template at compile time. The exact spelling
--- of its encryption assignment is also the PostgreSQL insertion point.
+-- Rewrite only storage keys in the embedded template. Comments, profile
+-- text and assignments in other sections must survive verbatim.
 backendTemplate :: Text -> Text
 backendTemplate
-    | postgres = T.replace "encrypted = true" "backend = \"postgresql\"\nencrypted = false"
+    | postgres = T.unlines . render False . T.lines
     | otherwise = id
+  where
+    render _ [] = []
+    render inside (line : rest)
+        | stripped == "[storage]" = line : render True rest
+        | "[" `T.isPrefixOf` stripped = line : render False rest
+        | inside && key == "encrypted" = "backend = \"postgresql\"" : "encrypted = false" : render True rest
+        | inside && key == "backend" = render True rest
+        | otherwise = line : render inside rest
+      where
+        stripped = T.strip line
+        key = T.strip (T.takeWhile (/= '=') line)

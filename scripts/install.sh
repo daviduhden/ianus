@@ -15,8 +15,13 @@
 # If not, see <https://www.gnu.org/licenses/>.
 # Stage or install files only. No account creation, policy load or service actions.
 set -eu
+backend=sqlite
+if test "${1:-}" = --postgresql; then
+	backend=postgresql
+	shift
+fi
 test "$#" -eq 1 || {
-	echo "usage: scripts/install.sh PATH-TO-IANUS" >&2; exit 2
+	echo "usage: scripts/install.sh [--postgresql] PATH-TO-IANUS" >&2; exit 2
 }
 test -f "$1"
 test -x "$1"
@@ -45,6 +50,11 @@ install_default() {
 	if test ! -e "$site" && test ! -L "$site"; then
 		staged=$(mktemp "$root/etc/ianus/.ianus.XXXXXXXX")
 		install -m 0644 -- "$source_dir/config/$1" "$staged"
+		if test "$backend" = postgresql && test "$1" = ianus.toml; then
+			# Never execute a supplied binary as the installing user.
+			sed '/^\[storage\]$/,/^\[limits\]$/s/^encrypted *=.*/backend = "postgresql"\nencrypted = false/' "$source_dir/config/$1" >"$staged"
+			grep -qx 'backend = "postgresql"' "$staged"
+		fi
 		ln -T -- "$staged" "$site" || test -f "$site"
 		rm -f -- "$staged"
 		staged=''
@@ -61,6 +71,10 @@ install_default ianus.toml
 install_asset() {
 	staged=$(mktemp "${2%/*}/.ianus.XXXXXXXX")
 	install -m 0644 -- "$source_dir/$1" "$staged"
+	if test "$backend" = postgresql && test "$1" = contrib/systemd/ianus.service; then
+		sed '/^# This mapping assumes/,/^# it with postgres-dsn/d;s|^LoadCredential=db-key:.*|LoadCredential=postgres-dsn:/etc/ianus/postgres-dsn|' "$source_dir/$1" >"$staged"
+		grep -qx 'LoadCredential=postgres-dsn:/etc/ianus/postgres-dsn' "$staged"
+	fi
 	mv -T -- "$staged" "$2"
 	staged=''
 }
