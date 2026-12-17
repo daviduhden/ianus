@@ -17,7 +17,8 @@ If not, see <https://www.gnu.org/licenses/>.
 
 # Authenticating an offline recovery set
 
-This procedure covers a cleanly stopped, established Ianus installation.
+This procedure covers a cleanly stopped, established SQLite installation.
+For PostgreSQL use the [three-schema recovery procedure](postgresql.md#backup-and-recovery).
 Preserve the complete original first, including recovery files. Work on
 a separate, private, encrypted volume under the dedicated service account.
 Keep the source and every other copy fenced from the network and from
@@ -40,7 +41,11 @@ after authorization. Keep the key securely for later verification.
 
 After clean shutdown, seal the original before copying it. Keep the manifest
 outside the state directory and protect it like the backup. The command
-refuses an existing manifest. Preserve the manifest and build record with
+refuses an existing manifest. It synchronizes a private temporary file,
+publishes it by hard link and synchronizes its parent directory. Use a
+filesystem supporting these operations. After an interrupted publication,
+inspect the directory for a leftover `.ianus-manifest-*` file or an
+already published record. Verify before relying on either copy. Preserve the manifest and build record with
 the encrypted backup. Keep an independent record of which snapshot is
 current to prevent rollback to an older valid set.
 

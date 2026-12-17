@@ -43,10 +43,12 @@ support, such as the documented cabal-install 3.16.1.0.
 ```sh
 scripts/prepare-sources.sh
 cat vendor/current/sources.lock
-cabal update
+cabal update --project-file=cabal.project.postgres
+python3 -B scripts/build-record.py guarded sh -ec '
 cabal build --project-file=cabal.project.postgres --builddir=dist-newstyle/postgres exe:ianus
 python3 -B scripts/build-record.py check-backend postgresql --plan dist-newstyle/postgres/cache/plan.json
 cabal list-bin --project-file=cabal.project.postgres --builddir=dist-newstyle/postgres exe:ianus
+'
 ```
 
 The [project file](../cabal.project.postgres) imports the normal dependency
@@ -69,7 +71,10 @@ build and SQLite deployment scripts select SQLite by default.
    across servers and simultaneous active replicas are unsupported.
 2. Use a new private state directory and a separate private runtime
    directory, owned by the daemon account, mode 0700. Install the binary
-   reported above. The installer ships a SQLite template. Generate a fresh
+   reported above with `scripts/install.sh --postgresql PATH-TO-IANUS`.
+   Use the same switch on upgrades. It selects the postgres-dsn unit
+   and seeds a missing configuration. Existing files are preserved.
+   For a manual installation generate a fresh
    configuration with the PostgreSQL binary's `ianus config generate`,
    review the relay settings, profile and paths, and install it without
    overwriting any previous deployment. Keep the other storage settings
@@ -105,8 +110,8 @@ build and SQLite deployment scripts select SQLite by default.
    sslmode=verify-full and a trusted CA. The SimpleX proxy does not route
    database traffic. Review egress rules and AppArmor local overrides for
    the intended socket or certificates.
-4. For systemd, keep the source credential root-owned, mode 0600. Replace
-   the packaged db-key mapping with this service drop-in. The empty
+4. For systemd, keep the source credential root-owned, mode 0600. If the unit
+   still uses db-key, replace that mapping with this service drop-in. The empty
    LoadCredential resets all mappings. Remove any SQLite links-key mapping.
 
    ```ini
@@ -133,9 +138,17 @@ build and SQLite deployment scripts select SQLite by default.
    ianus_TOKEN_links_schema. TOKEN is the
    32-character lowercase hex value in the binding. The daemon requires
    initialized state. On reopen it checks all three schema owners and core
-   tables before migrations. A monitor probes the lock session every
-   five seconds and stops the controller on a detected disconnect.
-   This cannot guarantee fencing during network partitions.
+   tables before migrations. The monitor stops the controller on a
+   detected disconnect.
+
+## Lock supervision
+
+The lock and registry session uses a three-second lock timeout and an
+eight-second statement timeout. After each five-second pause the probe has
+a twelve-second budget including contention on the connection. Failure
+reaches controller supervision. Blocking native calls and shutdown can
+delay cancellation. This mechanism cannot fence another primary or provide
+a hard deadline. Keep a single active writer and a libpq connection timeout.
 
 ## Backup and recovery
 
@@ -143,9 +156,45 @@ Stop all writers before upgrades or backups. Take one consistent dump of
 the dedicated database including all three schemas, sequences and migration
 history. Back up the entire state directory at the same stop, including
 ianus.postgres, markers, revocations and group history.
-Keep credentials and configuration protected separately. The SQLite
-snapshot script does not capture PostgreSQL. Never rely on a local file
-backup alone or on automatic migration backups.
+Keep credentials and configuration protected separately. Use the same
+trusted login as the daemon, a local socket with peer authentication,
+a matching PostgreSQL client toolset and a private empty backup directory.
+Set PGHOST to the socket directory and PGDATABASE to the dedicated database.
+Keep secrets out of the environment. Use the [independent backup key and
+build record](recovery.md#seal-and-compare). As the service user, with all
+writers stopped, choose fresh absolute paths outside the state directory.
+
+```sh
+set -eu
+umask 077
+python3 -B scripts/check-postgres.py "$STOPPED_STATE"
+(set -C; pg_dump -w -Fc > "$DUMP")
+python3 -B scripts/snapshot.py seal "$STOPPED_STATE" "$MANIFEST" \
+    --postgres-dump "$DUMP" --key "$BACKUP_KEY" --build-record "$BUILD_RECORD"
+```
+
+The offline check takes the directory lock and a transaction advisory
+lock. It scans the archive in a read-only transaction for column, ownership,
+primary key, digest and total byte mismatches. It prints no rows and never
+repairs the registry. Allow time and I/O for a full scan. A failed check
+requires investigation even if the daemon's cheaper startup check passes.
+
+The version 2 manifest covers the private tree, binding, build record
+and SHA-256 digest of the entire custom dump. At seal time pg_restore
+lists the trusted dump so the tool can check for required table data
+entries in the three bound schemas. This cannot prove a common backup
+time, complete migration history or successful restoration. Protect the
+dump and manifest with encryption and independent rollback protection.
+Verify the restored private tree and original dump **before** pg_restore.
+
+```sh
+python3 -B scripts/snapshot.py verify "$RESTORED_STATE" "$MANIFEST" \
+    --postgres-dump "$DUMP" --key "$BACKUP_KEY" --build-record "$BUILD_RECORD"
+```
+
+After restoring into an isolated empty database, repeat check-postgres.py
+against the restored tree with PGDATABASE selecting that database. Never
+start two copies of a live identity.
 
 Restore all three schemas with their original names and owner, the matching
 private state tree and credentials before running the matching binary.
