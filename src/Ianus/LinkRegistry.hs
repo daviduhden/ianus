@@ -16,7 +16,7 @@
 {-# LANGUAGE OverloadedStrings #-}
 
 #if defined(dbPostgres)
-module Ianus.LinkRegistry (LinkRegistry, LinkKind (..), recordLink, recordNewLink, requireRegistryWritable, registryStatus) where
+module Ianus.LinkRegistry (LinkRegistry, LinkKind (..), recordLink, recordNewLink, requireRegistryWritable, registryStatus, probeAge) where
 import Ianus.LinkRegistry.Postgres
 #else
 module Ianus.LinkRegistry (
@@ -31,6 +31,7 @@ module Ianus.LinkRegistry (
     recordNewLink,
     requireRegistryWritable,
     registryStatus,
+    probeAge,
     hasRegisteredLinks,
 ) where
 
@@ -223,8 +224,11 @@ insertLink (LinkRegistry conn writable) writeQuery lookupQuery uri = withMVar co
                 existing <- SQL.query db sql (SQL.Only uri) :: IO [SQL.Only Int]
                 unless (existing == [SQL.Only 1]) writesSuspended
 
--- These pager counters avoid scanning the link tables or disclosing values.
--- The connection mutex keeps the counters consistent with our own writes.
+-- SQLite has no remote session to supervise.
+probeAge :: LinkRegistry -> IO Int64
+probeAge _ = pure 0
+
+-- The connection mutex keeps these pager counters consistent with our writes.
 registryStatus :: LinkRegistry -> IO Text
 registryStatus (LinkRegistry conn writable) = withMVar conn $ \db -> registrySQL $ do
     let readCounter sql = do

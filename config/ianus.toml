@@ -97,6 +97,8 @@ fail_closed = true
 [storage]
 directory = "/var/lib/ianus"
 encrypted = true
+# Set true after init to refuse an empty SQLite identity directory on run.
+require_existing_identity = false
 # SQLite only. Choose before initialization and supply a separate links-key.
 # PostgreSQL requires encrypted and encrypt_links to be false.
 encrypt_links = false

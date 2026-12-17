@@ -165,7 +165,8 @@ withController isGateway operation cfg prefix key use = do
     defaults <-
         maybe (fail "Cannot initialize upstream options.") pure $
             getParseResult (execParserPure defaultPrefs (info (chatOptsP (takeDirectory prefix) (takeFileName prefix)) mempty) [])
-    withStoreOptions cfg prefix isGateway key (dbOptions $ coreOptions defaults) $ \state db registry ->
+    let requireExisting = isGateway && operation == ServeGateway && cfgRequireExistingIdentity cfg
+    withStoreOptions cfg prefix isGateway requireExisting key (dbOptions $ coreOptions defaults) $ \state db registry ->
         startController registry operation cfg prefix profile defaults state db (use registry)
 
 startController :: Maybe LinkRegistry -> GatewayOperation -> Config -> FilePath -> Profile -> ChatOpts -> StoreState -> ChatDbOpts -> (StoreState -> User -> ChatController -> WorkerSignals -> IO () -> IO a) -> IO a

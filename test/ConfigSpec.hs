@@ -293,6 +293,9 @@ run = do
     check "legacy registry limit defaults to decimal 1 GB" . (== 1000000000) . cfgLinkRegistryMaxBytes =<< parse (T.replace registrySetting "" valid)
     check "custom registry limit" . (== 65536) . cfgLinkRegistryMaxBytes =<< parse (registrySettingWith "65536")
     check "large registry limit" . (== 4398046507008) . cfgLinkRegistryMaxBytes =<< parse (registrySettingWith "4398046507008")
+    check "strict startup opt-in" . cfgRequireExistingIdentity =<< parse (T.replace "require_existing_identity = false" "require_existing_identity = true" valid)
+    check "legacy startup" . not . cfgRequireExistingIdentity =<< parse (T.replace "require_existing_identity = false" "" valid)
+    check "invalid startup option" $ invalid $ T.replace "require_existing_identity = false" "require_existing_identity = 1" valid
     check "registry follows configured state directory" . (== "/var/db/ianus/links.sqlite3") . linkRegistryPath =<< parse (T.replace "/var/lib/ianus" "/var/db/ianus" valid)
     forM_ ["-1", "65535", "4398046507009", "'1000000000'", "100000.5"] $ \value ->
         check "invalid registry limit" $ invalid $ registrySettingWith value

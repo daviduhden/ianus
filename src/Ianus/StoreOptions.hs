@@ -36,6 +36,7 @@ import Ianus.Security (readTrustedInput)
 import Simplex.Chat.Options.DB (agentSuffix, chatSuffix)
 import System.FilePath (takeDirectory)
 import System.IO (hClose)
+import System.Timeout (timeout)
 import System.Posix.IO (OpenFileFlags (..), OpenMode (ReadOnly, WriteOnly), closeFd, defaultFileFlags, dup, fdToHandle, openFd)
 import System.Posix.Unistd (fileSynchronise)
 #else
@@ -46,19 +47,24 @@ import Simplex.Messaging.Agent.Store.SQLite.DB (TrackQueries (TQOff))
 #endif
 
 -- Supply the controller options and any gateway registry for this scope.
--- The Bool distinguishes a gateway from a fixture peer. A peer can later
--- reopen as a gateway, so PostgreSQL still initializes its links schema.
+-- The flags select a gateway registry and require a prior identity.
+-- A fixture peer may reopen as a gateway, so PostgreSQL still initializes
+-- its links schema.
 -- SQLite peers skip the shared configuration directory's registry entirely.
-withStoreOptions :: Config -> FilePath -> Bool -> B.ByteString -> ChatDbOpts -> (StoreState -> ChatDbOpts -> Maybe LinkRegistry -> IO a) -> IO a
+withStoreOptions :: Config -> FilePath -> Bool -> Bool -> B.ByteString -> ChatDbOpts -> (StoreState -> ChatDbOpts -> Maybe LinkRegistry -> IO a) -> IO a
 #if defined(dbPostgres)
-withStoreOptions cfg prefix gateway dsn defaults use = do
+withStoreOptions cfg prefix gateway requireExisting dsn defaults use = do
     when (cfgEncrypted cfg || B.null dsn) $ reject "PostgreSQL requires a connection credential and no SQLCipher identity key."
     bound <- inspectPostgresDirectory prefix
+    when (requireExisting && not bound) $ reject "PostgreSQL requires an initialized identity."
     when gateway $ forM_ ["", ".established", "-journal", "-wal", "-shm", ".bak"] $ \suffix -> do
         legacy <- fileStatus (linkRegistryPath cfg <> suffix)
         unless (null legacy) $ reject "Local SQLite link archive detected. Restore the matching build and migrate the full archive before upgrading."
     let path = prefix <> ".postgres"
     bracket (PG.connectPostgreSQL dsn) PG.close $ \guardDB -> do
+        -- Limit waits on this session only. Controller migrations use their own pool.
+        _ <- PG.execute_ guardDB "SET lock_timeout = '3s'"
+        _ <- PG.execute_ guardDB "SET statement_timeout = '8s'"
         token <- if bound then readTrustedInput path 32 else newToken guardDB
         -- Upstream interpolates schema names directly into SET search_path.
         unless (B.length token == 32 && BC.all (\c -> c >= '0' && c <= '9' || c >= 'a' && c <= 'f') token) $
@@ -85,7 +91,10 @@ withStoreOptions cfg prefix gateway dsn defaults use = do
         unless bound $ saveToken path token
         registry <- openRegistry guardDB (name <> "_links_schema") (not bound) (cfgLinkRegistryMaxBytes cfg)
         -- A lost session also releases its advisory lock. Stop the controller.
-        let monitor = forever $ threadDelay 5000000 >> probeRegistry registry
+        let monitor = forever $ do
+                threadDelay 5000000
+                -- Include time waiting for the registry mutex.
+                timeout 12000000 (probeRegistry registry) >>= maybe (reject "PostgreSQL session probe timed out.") pure
         -- Link the probe to the owner of the controller scope. The guard session
         -- outlives both workers and stores. Polling can only report a disconnect
         -- after a probe fails.
@@ -110,11 +119,13 @@ saveToken path token = do
         fileSynchronise fd
     bracket (openFd (takeDirectory path) ReadOnly defaultFileFlags{directory = True, cloexec = True}) closeFd fileSynchronise
 #else
-withStoreOptions cfg prefix gateway key defaults use = do
+withStoreOptions cfg prefix gateway requireExisting key defaults use = do
     unless (cfgEncrypted cfg == not (B.null key)) $ reject "Database credential and encryption setting disagree."
     when (cfgEncrypted cfg) requireEncryptionBackend
+    state <- inspectStores prefix
+    when (requireExisting && state == FreshStores) $
+        reject "No existing SQLite identity. Restore the state or run init for a new deployment."
     let open registry = do
-            state <- inspectStores prefix
             when (state == FreshStores) $ do
                 remembered <- maybe (pure False) hasRegisteredLinks registry
                 when remembered $ reject "Link history exists for a missing identity. Restore the matching offline backup."

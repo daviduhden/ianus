@@ -29,6 +29,7 @@ module Ianus.Config (
     cfgRemoteEnabled,
     cfgAutoAccept,
     cfgEncrypted,
+    cfgRequireExistingIdentity,
     cfgEncryptLinks,
     cfgStrictServers,
     cfgStorageDirectory,
@@ -108,7 +109,7 @@ import Toml qualified
 -- but callers can update exported fields on a decoded record.
 data Config = Config
     { cfgDisplayName, cfgFullName, cfgDescription, cfgBiography, cfgImage, cfgWelcomeMessage :: Text
-    , cfgAutoAccept, cfgEncrypted, cfgEncryptLinks, cfgStrictServers, cfgGroupEnabled, cfgGroupAutoAccept :: Bool
+    , cfgAutoAccept, cfgEncrypted, cfgRequireExistingIdentity, cfgEncryptLinks, cfgStrictServers, cfgGroupEnabled, cfgGroupAutoAccept :: Bool
     , cfgBotLanguage :: Language
     , cfgRemoteEnabled, cfgSourceEnabled :: Bool
     , cfgMemberLimit :: Int
@@ -590,7 +591,7 @@ decodeConfig creds t = do
         hasClearnetHost server = matchesInvitationHosts ClearnetHosts (host $ protoServer server)
     require (enabled || (all hasClearnetHost cfgSmp && all hasClearnetHost cfgXftp)) "An onion-only server requires a SOCKS5 proxy."
 
-    store <- section t "storage" ["backend", "directory", "encrypted", "encrypt_links", "retention_seconds", "link_registry_max_bytes"]
+    store <- section t "storage" ["backend", "directory", "encrypted", "require_existing_identity", "encrypt_links", "retention_seconds", "link_registry_max_bytes"]
     backend <- if M.member "backend" (snd store) then string store "backend" else pure "sqlite"
     require (backend == identityBackend) "storage.backend does not match the compiled identity backend."
     storage <- string store "directory"
@@ -604,6 +605,7 @@ decodeConfig creds t = do
                 Toml.Integer x | x >= 65536 && x <= 4398046507008 -> Just (fromInteger x)
                 _ -> Nothing
             else pure 1000000000
+    cfgRequireExistingIdentity <- if M.member "require_existing_identity" (snd store) then bool store "require_existing_identity" else pure False
     cfgEncrypted <- bool store "encrypted"
     require (not (postgres && cfgEncrypted)) "PostgreSQL requires storage.encrypted = false. Configure database encryption separately."
     cfgEncryptLinks <- if M.member "encrypt_links" (snd store) then bool store "encrypt_links" else pure False

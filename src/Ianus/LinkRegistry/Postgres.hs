@@ -19,6 +19,7 @@ module Ianus.LinkRegistry.Postgres (
     LinkKind (..),
     openRegistry,
     probeRegistry,
+    probeAge,
     recordLink,
     recordNewLink,
     requireRegistryWritable,
@@ -34,15 +35,17 @@ import Data.Int (Int64)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
+import Data.Word (Word64)
 import Database.PostgreSQL.Simple qualified as PG
 import Database.PostgreSQL.Simple.Types (Binary (..), Identifier (..))
+import GHC.Clock (getMonotonicTimeNSec)
 import Ianus.Security (reject)
 
 data LinkKind = ContactLink | GeneratedLink deriving (Eq, Show)
 
 -- Share the advisory-lock session with the monitor. Never reconnect a
 -- failed session or let a probe interleave with a registry transaction.
-data LinkRegistry = LinkRegistry !(MVar PG.Connection) !(IORef Bool) !Int64
+data LinkRegistry = LinkRegistry !(MVar PG.Connection) !(IORef Bool) !Int64 !(IORef Word64)
 
 -- Driver exceptions can carry SQL, parameters and server diagnostics.
 registrySQL :: IO () -> IO a -> IO a
@@ -86,12 +89,19 @@ openRegistry db name fresh limit = registrySQL (pure ()) $ PG.withTransaction db
     present <- PG.query_ db "SELECT EXISTS(SELECT uri, contact, digest FROM links)"
     unless (present == [PG.Only (used > 0)] && used >= 0 && used <= limit) $
         reject "Inconsistent PostgreSQL link registry or configured limit below current usage."
-    LinkRegistry <$> newMVar db <*> newIORef True <*> pure limit
+    LinkRegistry <$> newMVar db <*> newIORef True <*> pure limit <*> (getMonotonicTimeNSec >>= newIORef)
 
 probeRegistry :: LinkRegistry -> IO ()
-probeRegistry (LinkRegistry conn _ _) = withMVar conn $ \db -> registrySQL (pure ()) $ do
+probeRegistry (LinkRegistry conn _ _ stamp) = withMVar conn $ \db -> registrySQL (pure ()) $ do
     alive <- PG.query_ db "SELECT 1" :: IO [PG.Only Int]
     unless (alive == [PG.Only 1]) $ reject "PostgreSQL lock session unavailable."
+    getMonotonicTimeNSec >>= writeIORef stamp
+
+probeAge :: LinkRegistry -> IO Int64
+probeAge (LinkRegistry _ _ _ stamp) = do
+    lastSuccess <- readIORef stamp
+    now <- getMonotonicTimeNSec
+    pure $ fromIntegral ((now - lastSuccess) `div` 1000000000)
 
 usage :: PG.Connection -> IO Int64
 usage db = do
@@ -101,7 +111,7 @@ usage db = do
         _ -> reject "Unrecognized PostgreSQL link registry."
 
 requireRegistryWritable :: LinkRegistry -> IO ()
-requireRegistryWritable (LinkRegistry _ writable _) =
+requireRegistryWritable (LinkRegistry _ writable _ _) =
     readIORef writable >>= flip unless writesSuspended
 
 writesSuspended :: IO a
@@ -114,7 +124,7 @@ recordNewLink :: LinkRegistry -> Text -> IO ()
 recordNewLink registry = insertLink registry True GeneratedLink
 
 insertLink :: LinkRegistry -> Bool -> LinkKind -> Text -> IO ()
-insertLink archive@(LinkRegistry conn writable limit) unique kind uri = withMVar conn $ \db -> do
+insertLink archive@(LinkRegistry conn writable limit _) unique kind uri = withMVar conn $ \db -> do
     let bytes = TE.encodeUtf8 uri
         payload = Binary bytes
         contact = kind == ContactLink
@@ -142,7 +152,7 @@ insertLink archive@(LinkRegistry conn writable limit) unique kind uri = withMVar
 -- The PostgreSQL quota counts UTF-8 bytes, independent of server pages,
 -- indexes, TOAST, vacuum and WAL. Preserve the private socket fields.
 registryStatus :: LinkRegistry -> IO Text
-registryStatus (LinkRegistry conn writable limit) = withMVar conn $ \db -> registrySQL (pure ()) $ do
+registryStatus (LinkRegistry conn writable limit _) = withMVar conn $ \db -> registrySQL (pure ()) $ do
     used <- usage db
     enabled <- readIORef writable
     pure $
