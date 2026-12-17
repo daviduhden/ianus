@@ -63,7 +63,7 @@ echo "::endgroup::"
 
 # Check the solver plan before compiling and the resulting plan afterwards.
 # The executable banner alone cannot identify both upstream store drivers.
-set -- --project-file="$project" --builddir=dist-newstyle
+set -- --project-file="$project" --ghc-options=-Werror --builddir=dist-newstyle
 cabal build "$@" --dry-run ianus:exe:ianus ianus:test:ianus-unit ianus:test:ianus-integration
 python3 -B scripts/build-record.py check-backend "$backend"
 cabal build "$@" ianus:exe:ianus ianus:test:ianus-unit ianus:test:ianus-integration

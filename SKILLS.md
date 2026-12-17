@@ -162,7 +162,9 @@ When collecting warnings across both manual builds, compare the SimpleX
 revisions in their source locks. Group shared diagnostics by file and
 location and check backend-specific CPP paths separately. Restore
 `--ghc-options=-Werror` in `.github/check.sh` before final validation.
-Require both backends to pass on the same Ianus commit.
+Require both backends to pass on the same Ianus commit. Check the two
+backend verification lines in each log and the final unit suite result.
+The hosted runner compiles the private relay fixture without running it.
 
 ## Reviewing knowledge changes
 
