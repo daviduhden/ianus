@@ -1,0 +1,6 @@
+---
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security vulnerability privately
+    url: https://github.com/daviduhden/ianus/security/advisories/new
+    about: Keep security details out of public issues.

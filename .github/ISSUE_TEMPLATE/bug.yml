@@ -1,0 +1,26 @@
+---
+name: Bug report
+description: Report a non-sensitive problem with Ianus.
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This issue is public.** For suspected vulnerabilities, use
+        [private reporting][security].
+
+        [security]: https://github.com/daviduhden/ianus/security/advisories/new
+
+        Omit logs, credentials, addresses, messages, links, QR codes and stores.
+  - type: input
+    id: environment
+    attributes:
+      label: Ianus commit, platform and database backend
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Expected and observed behavior
+      description: Include sanitized steps using disposable state if possible.
+    validations:
+      required: true
