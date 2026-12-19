@@ -45,7 +45,8 @@ echo "::endgroup::"
 echo "::group::Select pinned Haskell tools"
 export GHCUP_SKIP_UPDATE_CHECK=1 GHCUP_INSTALL_BASE_PREFIX="$RUNNER_TEMP"
 ghcup="$RUNNER_TEMP/ghcup"
-curl -fsSL https://downloads.haskell.org/~ghcup/0.2.6.2/x86_64-linux-ghcup-0.2.6.2 -o "$ghcup"
+curl -q -fsSL --connect-timeout 30 --max-time 900 --proto '=https' --proto-redir '=https' \
+	https://downloads.haskell.org/~ghcup/0.2.6.2/x86_64-linux-ghcup-0.2.6.2 -o "$ghcup"
 echo "9ed5da5449b48043a0d17e767c05d2ef585e25a639bb934329496c6d2fad9cf8  $ghcup" | sha256sum -c -
 chmod 0755 "$ghcup"
 "$ghcup" install ghc --set 9.14.2
