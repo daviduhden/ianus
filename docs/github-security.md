@@ -27,3 +27,14 @@
    fix revision, recovery impact and links against each other. Remove
    sensitive details. Only with explicit approval, use **Publish advisory**
    and verify the [published entry](https://github.com/daviduhden/ianus/security/advisories).
+
+## Review dependency changes
+
+GitHub reads [Dependabot configuration](../.github/dependabot.yml) from
+the default branch. Version updates check Actions weekly, with two open
+version PRs at most. Allow seven days for newly published versions to age
+before proposing routine updates. Minor and patch updates can share a PR. Review major
+updates separately. Keep the default imperative commit messages and avoid
+requiring custom labels. Alerts identify known vulnerable graph entries.
+Security updates can propose fixes for eligible alerts independently of
+the version schedule and limit.
