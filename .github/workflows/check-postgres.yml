@@ -17,10 +17,14 @@ name: Build and test Ianus (PostgreSQL)
 'on': workflow_dispatch
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.sha }}
+  cancel-in-progress: false
 jobs:
   check:
     name: PostgreSQL
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
       - name: Check out Ianus
         env:

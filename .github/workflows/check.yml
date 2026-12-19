@@ -17,10 +17,14 @@ name: Build and test Ianus (SQLite3/SQLCipher)
 'on': workflow_dispatch
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.sha }}
+  cancel-in-progress: false
 jobs:
   check:
     name: SQLite3 and SQLCipher
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
       - name: Check out Ianus
         env:

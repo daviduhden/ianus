@@ -25,10 +25,14 @@ name: Check agent knowledge
         required: false
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.sha }}-${{ inputs.base }}
+  cancel-in-progress: false
 jobs:
   knowledge:
     name: Validate agent guidance
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Check out Ianus
         env:
