@@ -32,6 +32,9 @@ SQLite with SQLCipher is the default identity backend. An optional
 [PostgreSQL build](docs/postgresql.md) stores the Ianus link registry, SimpleX Chat
 and the SimpleXMQ client in three schemas in one database.
 
+[Report security vulnerabilities privately](SECURITY.md#report-a-vulnerability).
+Keep sensitive details out of public issues.
+
 ## Operate
 
 See [INSTALL.md](INSTALL.md) for private relay configuration, credentials and

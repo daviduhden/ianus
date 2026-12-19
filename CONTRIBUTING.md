@@ -8,6 +8,13 @@ All changes must be appropriately tested and verified before submission, regardl
 
 Contributors are responsible for ensuring that their changes work as intended and do not introduce regressions.
 
+## Security reports
+
+Use [GitHub private reporting](https://github.com/daviduhden/ianus/security/advisories/new)
+for suspected vulnerabilities, including proposed fixes. Follow the
+[security policy](SECURITY.md#report-a-vulnerability). Use public issues for
+ordinary bugs with sanitized examples.
+
 ## Plan the change
 
 Read [AGENTS.md](AGENTS.md), [SKILLS.md](SKILLS.md) and

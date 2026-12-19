@@ -17,6 +17,42 @@ If not, see <https://www.gnu.org/licenses/>.
 
 # Security and privacy model
 
+## Report a vulnerability
+
+[Report a vulnerability privately](https://github.com/daviduhden/ianus/security/advisories/new)
+through GitHub Private Vulnerability Reporting. From the repository, open
+**Security and quality → Advisories → Report a vulnerability**. If the form is unavailable,
+ask the maintainer for a private channel without describing the issue.
+Keep details and fixes out of public issues, discussions, pull requests,
+CI logs and artifacts until disclosure is coordinated. Report incidents
+specific to an installation privately to its operator as well.
+
+Include the Ianus commit, platform, storage backend, affected operation,
+required privileges, expected behavior, observed impact and minimal steps
+using disposable state and private relays. Include the Chat and MQ commit
+IDs if known. Omit real identities, addresses, messages, invitation links,
+QR codes, credentials, database files, connection strings and raw logs.
+Share any proposed mitigation and disclosure constraints privately.
+
+### Scope and coordination
+
+[0.1.0.0 is unreleased](CHANGELOG.md). No supported release series has
+been announced. Identify the exact revision even for reports against
+`main`. Relevant areas include the controller integration, local patches,
+authorization, storage, recovery, packaging and build workflows.
+
+For triage, maintainers should confirm impact privately, identify affected
+revisions and deployments, evaluate workarounds and verify a fix on the
+affected backends. Coordinate timing and attribution with the reporter.
+For upstream defects, use the dependency maintainer's private process
+and coordinate any Ianus mitigation before disclosure. Include the exact
+upstream revisions and account for local patches.
+
+See [published advisories](https://github.com/daviduhden/ianus/security/advisories)
+and the [maintainer procedure](docs/github-security.md).
+
+## Deployment trust
+
 The service trusts its host kernel, dedicated account, deployment administrator,
 selected client libraries, configured credential source, and directory parents.
 The TOML file must belong to root or the effective service user and must
@@ -202,9 +238,7 @@ analytics, public admin listener or external QR service is configured.
 
 The initial source is a static candidate. Connection capture, relay outage,
 DNS behavior, crash recovery and end-to-end cryptographic interoperability
-require an isolated, authorized test. See docs/validation.md. Report a suspected
-vulnerability privately to the deployment maintainer without sending secrets,
-message content, real addresses or live databases.
+require an isolated, authorized test. See [validation](docs/validation.md).
 
 
 ## Group invitation links
