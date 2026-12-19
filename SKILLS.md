@@ -200,7 +200,14 @@ Git IDs and native gitlinks before publishing the pair. Do not silently
 reuse a stale tree after a failed fetch or patch. Compare upstream Cabal
 manifests, constructors, migrations and source records across both backend
 checks. Separate jobs can see different tips even on one Ianus revision.
-Keep all workflows on manual dispatch only. Use check.yml for SQLite3
+Keep both builds and the knowledge check on manual dispatch. Review workflow
+dependency changes with read-only graph access and no PR checkout. Verify each
+action SHA against its publisher's release and check advisories manually.
+GitHub does not generate Dependabot alerts for SHA references. Check the
+[repository security settings](docs/github-security.md) before adding any
+CodeQL workflow to avoid conflicting with default setup.
+
+Use check.yml for SQLite3
 with SQLCipher and check-postgres.yml for PostgreSQL. Review the shared
 `.github/check.sh` and `.github/build.sh` with both callers. Verify that every
 Cabal step uses the selected project and that the binary reports the

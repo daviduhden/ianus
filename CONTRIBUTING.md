@@ -42,8 +42,8 @@ static review alone cannot qualify a build for deployment.
 Use the [build instructions](INSTALL.md) and [manual validation matrix](docs/validation.md)
 for authorized checks. Each preparation resolves both upstream branches
 again. Retain the source record with the solver plan and identify which
-inputs each result covers. The hosted workflows are manual only. A hosted
-integration build still requires a separate private-relay run.
+inputs each result covers. The hosted builds and knowledge check require manual dispatch.
+A hosted integration build still requires a separate private-relay run.
 
 ## Prepare review evidence
 

@@ -38,3 +38,30 @@ updates separately. Keep the default imperative commit messages and avoid
 requiring custom labels. Alerts identify known vulnerable graph entries.
 Security updates can propose fixes for eligible alerts independently of
 the version schedule and limit.
+
+For each workflow PR, inspect added, changed and removed actions in
+**Files changed → Dependency review** and review the YAML diff directly.
+The [PR check](../.github/workflows/dependency-review.yml) reads graph
+changes without checking out the contributor's tree. It fails on reported
+vulnerabilities at any severity across runtime, development and unknown
+scopes. Review transitive changes where reported and inspect licenses and
+redistribution terms manually. No license allowlist is defined. Keep this
+path-filtered check optional. A skipped or empty comparison gives no
+assurance about the proposed dependencies.
+
+GitHub [does not generate alerts for SHA-pinned actions](https://docs.github.com/en/code-security/reference/supply-chain-security/dependency-graph-supported-package-ecosystems).
+Review urgent fixes immediately, independent of the routine cooldown.
+Retain full SHAs. Compare each pin and version comment with the publisher's
+release commit, inspect the intervening changes, bundled code and runtime
+requirements, and check the publisher's advisories. Verify the weekly update
+job under **Insights → Dependency graph → Dependabot** and inspect the first
+workflow PR's check and job summary after merge of this configuration.
+
+The GitHub SPDX export covers detected workflow dependencies. Cabal plans,
+local forks, native libraries and patches require the [private CycloneDX
+inventory and offline advisory review](build-record.md) for each build.
+Compare both plans against their source locks. A single graph submission
+would conflate backend selections and expose build metadata. Keep raw plans
+private. Revisit artifact attestations and narrowly scoped OIDC permissions
+if a trusted release job starts distributing binaries. Bind provenance to
+the distributed digest and verify it before installation.

@@ -79,7 +79,9 @@ attachments are ignored.
 
 ## Manual qualification by target
 
-All Actions workflows start only by manual dispatch. The two hosted builds
+The builds and knowledge check require manual dispatch.
+[Automated security checks](github-security.md) do not qualify a build.
+The two hosted builds
 cover Linux amd64 compilation and unit tests on `ubuntu-latest`. Use the private laboratory
 for native and deployment checks. No target below is qualified by this
 document. For every run, record the Ianus commit, `vendor/current/sources.lock`,

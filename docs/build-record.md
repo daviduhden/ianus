@@ -18,7 +18,7 @@ If not, see <https://www.gnu.org/licenses/>.
 # Manual build inventory and advisory review
 
 Run these steps only after authorization, in a disposable, clean build
-checkout. Leave all workflows on manual dispatch. The inventory tool uses
+checkout. Keep both builds manual. The inventory tool uses
 Python 3.9+ and the standard library. Inventory and advisory review use
 local files. Only `compare-runs` reads GitHub through gh. The `guarded`
 subcommand executes the explicit command supplied by the builder.

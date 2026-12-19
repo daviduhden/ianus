@@ -1,0 +1,31 @@
+---
+name: Review workflow dependencies
+'on':
+  pull_request:
+    paths:
+      - '.github/workflows/*.yml'
+      - '.github/workflows/*.yaml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependency-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    name: Review GitHub Actions
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check dependency graph changes
+        # Keep the full immutable reference and version on one line.
+        # yamllint disable-line rule:line-length
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec  # v5.0.1
+        with:
+          fail-on-severity: low
+          fail-on-scopes: 'runtime, development, unknown'
+          # Review licenses manually, including unresolved SPDX expressions.
+          license-check: false
+          show-openssf-scorecard: false
