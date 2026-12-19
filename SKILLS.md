@@ -173,7 +173,9 @@ The hosted runner compiles the private relay fixture without running it.
 Compare the hosted inventory with the final solver plan before unit tests
 replace it. Keep the report and OSV matches in the private staging directory.
 Check feed revisions separately from source lock equality. Treat advisory
-warnings as a request for private range and backport review.
+warnings as a request for private range and backport review. When dispatching
+dependency review, compare the pre-change commit with the selected head.
+Verify that PR runs still use both SHAs from the event.
 
 ## Reviewing knowledge changes
 

@@ -1,6 +1,12 @@
 ---
 name: Review workflow dependencies
 'on':
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Earlier commit to compare with the dispatched revision
+        required: true
+        type: string
   pull_request:
     paths:
       - '.github/workflows/*.yml'
@@ -10,7 +16,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: dependency-review-${{ github.event.pull_request.number }}
+  group: review-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 jobs:
@@ -24,6 +30,8 @@ jobs:
         # yamllint disable-line rule:line-length
         uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec  # v5.0.1
         with:
+          base-ref: ${{ inputs.base || github.event.pull_request.base.sha }}
+          head-ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fail-on-severity: low
           fail-on-scopes: 'runtime, development, unknown'
           # Review licenses manually, including unresolved SPDX expressions.

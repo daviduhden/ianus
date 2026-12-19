@@ -49,6 +49,17 @@ redistribution terms manually. No license allowlist is defined. Keep this
 path-filtered check optional. A skipped or empty comparison gives no
 assurance about the proposed dependencies.
 
+To inspect an already merged range, dispatch the same workflow with a
+full base commit. The selected revision supplies the head. For example,
+after setting BASE to the commit before the changes, run the following.
+
+```sh
+gh workflow run dependency-review.yml --ref main -f base="${BASE:?}"
+```
+
+Open the run summary and compare the results with the actual diff.
+Manual runs have separate concurrency groups from pull requests.
+
 GitHub [does not generate alerts for SHA-pinned actions](https://docs.github.com/en/code-security/reference/supply-chain-security/dependency-graph-supported-package-ecosystems).
 Review urgent fixes immediately, independent of the routine cooldown.
 Retain full SHAs. Compare each pin and version comment with the publisher's
