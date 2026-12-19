@@ -20,6 +20,7 @@ module ConfigSpec (run) where
 import Control.Exception (IOException, bracket, bracket_, try)
 import Control.Monad (forM_, unless, when)
 import Data.ByteString qualified as B
+import Data.ByteString.Short qualified as SB
 import Data.List.NonEmpty qualified as NE
 import Data.Maybe (isJust, isNothing)
 import Data.Text qualified as T
@@ -205,12 +206,12 @@ run = do
     check "separate XFTP aliases preserve host order and normalize the default port" $ cfgXftp splitFileConfig == cfgXftp combinedFileConfig
     let ProtoServerWithAuth dualServer _ = NE.head $ cfgSmp dualConfig
     check "dual policy preserves the complete official alias list" $
-        NE.toList (host dualServer) == [THDomainName "smp.example.org", THOnionHost (TEncoding.encodeUtf8 onionHost)]
+        NE.toList (host dualServer) == [THDomainName "smp.example.org", THOnionHost (SB.toShort $ TEncoding.encodeUtf8 onionHost)]
     dualTor <- parse $ enableTor $ policyText "dual" dual
     let select conf hosts =
             either (const Nothing) Just $
                 N.chooseTransportHost (C.netCfg $ C.presetServers $ networkConfig conf defaultChatConfig) hosts
-        onion = THOnionHost (TEncoding.encodeUtf8 onionHost)
+        onion = THOnionHost (SB.toShort $ TEncoding.encodeUtf8 onionHost)
         public = THDomainName "smp.example.org"
     forM_ [host dualServer, NE.reverse (host dualServer)] $ \aliases -> do
         check "direct transport selects clearnet regardless of alias order" $ select dualConfig aliases == Just public

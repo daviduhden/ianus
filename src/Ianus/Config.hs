@@ -71,6 +71,7 @@ import Control.Monad (foldM, unless, when)
 import Data.ByteArray.Encoding (Base (Base32), convertFromBase)
 import Data.ByteString qualified as B
 import Data.ByteString.Char8 qualified as BC
+import Data.ByteString.Short qualified as SB
 import Data.Char (isAscii, isAsciiLower, isAsciiUpper, isControl, isDigit, toLower, toUpper)
 import Data.Foldable (traverse_)
 import Data.Int (Int64)
@@ -292,7 +293,7 @@ serverList creds strict s k defaultPort = do
         server@(ProtoServerWithAuth srv auth) <- either (const $ Left $ "Invalid server URI in servers." ++ k ++ ".") Right (strDecode uri)
         require (private || not (isJust auth)) "Keep server passwords outside TOML using credential:server-NAME."
         let ProtocolServer{host, port, keyHash = KeyHash fp} = srv
-        require (B.length fp == 32) "Expected a SHA-256 server CA fingerprint."
+        require (SB.length fp == 32) "Expected a SHA-256 server CA fingerprint."
         require (null port || maybe False (\p -> p >= 1 && p <= 65535) (readMaybe port :: Maybe Integer)) "Invalid server port."
         -- Reject overflowed/sanitized ports and wrapped IPv4 octets accepted
         -- by the upstream permissive parser, as well as duplicate host aliases.
@@ -380,7 +381,7 @@ configuredSmpServer cfg ProtocolServer{host = advertised, port = advertisedPort,
 checkHost :: TransportHost -> Checked ()
 checkHost h = case h of
     THDomainName name -> require (length name <= 253 && not (".onion" `isSuffixOf` map toLower name) && all label (T.splitOn "." $ T.pack name)) "Invalid DNS server name."
-    THOnionHost n -> require (validOnionV3 n) "Invalid v3 onion service address."
+    THOnionHost n -> require (validOnionV3 $ SB.fromShort n) "Invalid v3 onion service address."
     _ -> Right ()
   where
     label x =

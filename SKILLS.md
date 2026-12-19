@@ -168,6 +168,9 @@ and the required NATIVE set in build-record.py in sync. Recheck both
 Client.hs import blocks when refreshing the Dict warning patch.
 Verify one ShortByteString encoder and decoder in each driver and the
 extra Binary pair in PostgreSQL. Remove the matching MQ instances together.
+Check the upstream KeyHash and THOnionHost payload types in both server
+validation and relay fixtures. Convert onion bytes without re-encoding them
+and keep the fingerprint length check in bytes.
 
 When collecting warnings across both manual builds, compare the SimpleX
 revisions in their source locks. Group shared diagnostics by file and

@@ -26,6 +26,7 @@ import Control.Exception (throwIO, try)
 import Control.Monad (forM_, unless, void, when)
 import Control.Monad.Reader (runReaderT)
 import Data.ByteString qualified as B
+import Data.ByteString.Short qualified as SB
 import Data.IORef (newIORef, readIORef, writeIORef)
 import Data.Int (Int64)
 import Data.List (find, sort)
@@ -218,7 +219,8 @@ runGatewayTests example root = do
             withGatewayController gw $ \cfg bot -> do
                 let rekey (ProtoServerWithAuth srv auth) =
                         let original = keyHash srv
-                            alternate = KeyHash $ B.replicate 32 (if original == KeyHash (B.replicate 32 0) then 1 else 0)
+                            fixturePin n = KeyHash $ SB.toShort $ B.replicate 32 n
+                            alternate = fixturePin (if original == fixturePin 0 then 1 else 0)
                          in ProtoServerWithAuth (srv{keyHash = alternate}) auth
                     changed = cfg{cfgSmp = fmap rekey (cfgSmp cfg)}
                 check "local group topology agrees with the private relay" . (== QueuesAllowed) =<< knownGroupQueues cfg bot localId
@@ -568,7 +570,7 @@ runGatewayTests example root = do
     -- Keep the exact private loopback endpoints, but simulate an operator
     -- replacing the SMP CA pin. No old queue may be advertised or admitted.
     let previousPins = fmap (keyHash . protoServer) (cfgSmp config)
-        candidates = [KeyHash (B.replicate 32 n) | n <- [0 .. 32]]
+        candidates = [KeyHash (SB.toShort $ B.replicate 32 n) | n <- [0 .. 32]]
     changedPin <- maybe (fail "Expected an unused fixture pin.") pure (find (`notElem` previousPins) candidates)
     let rekey (ProtoServerWithAuth srv auth) = ProtoServerWithAuth (srv{keyHash = changedPin}) auth
         newName = "Deferred until the relay is authorized"
