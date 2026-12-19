@@ -34,6 +34,15 @@ cabal build "$@" ianus:exe:ianus ianus:test:ianus-unit ianus:test:ianus-integrat
 python3 -B scripts/build-record.py check-backend "$backend"
 python3 -B scripts/build-record.py evidence "$backend"
 binary=$(cabal list-bin "$@" ianus:exe:ianus)
+# Capture the selected plan before another Cabal invocation can replace it.
+stage=$(mktemp -d)
+trap 'rm -rf -- "${stage:?}"' EXIT
+record="$stage/build.cdx.json"
+dpkg-query -W -f='${db:Status-Status} ${binary:Package} ${Version}\n' > "$stage/packages"
+awk '$1 == "installed" {print $2, $3}' "$stage/packages" > "$stage/native.txt"
+python3 -B scripts/build-record.py inventory --revision "$GITHUB_SHA" \
+	--environment "${ImageOS:?}-${ImageVersion:?}" --native "$stage/native.txt" \
+	--binary "$binary" > "$record"
 version=$("$binary" version)
 echo "$version"
 case "$version" in
@@ -42,17 +51,37 @@ case "$version" in
 	echo "Unexpected compiled backend" >&2; exit 1
 	;;
 esac
-stage=$(mktemp -d)
-trap 'rm -rf -- "${stage:?}"' EXIT
-export DESTDIR="$stage"
+export DESTDIR="$stage/install"
+mkdir "$DESTDIR"
 if test "$backend" = postgresql; then
 	sh scripts/install.sh --postgresql "$binary"
-	grep -qx 'LoadCredential=postgres-dsn:/etc/ianus/postgres-dsn' "$stage/usr/local/lib/systemd/system/ianus.service"
+	grep -qx 'LoadCredential=postgres-dsn:/etc/ianus/postgres-dsn' "$DESTDIR/usr/local/lib/systemd/system/ianus.service"
 else
 	sh scripts/install.sh "$binary"
 fi
 "$binary" config generate >"$stage/generated"
-cmp "$stage/generated" "$stage/etc/ianus/ianus.toml"
+cmp "$stage/generated" "$DESTDIR/etc/ianus/ianus.toml"
 # The integration suite needs private relays and disposable stores. Compile
 # it above to catch API drift, then run only the unit suite on this runner.
 cabal test "$@" --test-show-details=direct ianus-unit
+
+# Read the advisory export as data only. Keep the inventory and matches local.
+feed="$stage/advisories"
+git clone --quiet --depth 1 --single-branch --no-tags --branch generated/osv-export \
+	https://github.com/haskell/security-advisories.git "$feed"
+git -C "$feed" log -1 --format='Haskell OSV revision %H (%cI)'
+if test -n "$(find "$feed" -type l -print -quit)"; then
+	echo "Unexpected symbolic link in the advisory export" >&2
+	exit 1
+fi
+status=0
+python3 -B scripts/build-record.py review "$record" "$feed" > "$stage/review" || status=$?
+case "$status" in
+0) echo "No package names matched the Haskell advisory export" ;;
+1)
+	# A Python startup failure may also return 1 without a completed review.
+	grep -q '^Reviewed [0-9][0-9]* affected-package records against ' "$stage/review"
+	echo "::warning::Haskell advisory candidates require private range and patch review"
+	;;
+*) exit "$status" ;;
+esac

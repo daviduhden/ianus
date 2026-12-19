@@ -45,6 +45,22 @@ Missing evidence, a failed job or differing inputs prevent qualification.
 Keep historical results separate. Recheck both builds after upstream
 changes. A matching pair does not establish binary reproducibility.
 
+## Hosted inventory and advisory checks
+
+Each manual build creates a temporary CycloneDX inventory from its selected
+plan, executable, source lock, installed Debian packages and runner image
+version. After unit tests, the job fetches the Haskell advisory database
+branch `generated/osv-export` as data and records the exact feed commit.
+The runner deletes the inventory and the detailed review on exit. Neither
+is uploaded. The hosted image version is useful for comparisons but does
+not supply the immutable image digest required for release qualification.
+
+An empty or invalid feed fails the check. A name match produces a warning
+because the package may fall outside affected ranges or contain a backport.
+For each warning, repeat the offline procedure below privately with the
+same inputs and recorded feed commit. Also review the current feed before
+deployment. Compare the source locks and feed commits across both jobs.
+
 ## Build evidence
 
 Use one preparation per build. Do not prepare again during resolution,

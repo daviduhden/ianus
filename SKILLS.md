@@ -170,6 +170,11 @@ Require both backends to pass on the same Ianus commit. Check the two
 backend verification lines in each log and the final unit suite result.
 The hosted runner compiles the private relay fixture without running it.
 
+Compare the hosted inventory with the final solver plan before unit tests
+replace it. Keep the report and OSV matches in the private staging directory.
+Check feed revisions separately from source lock equality. Treat advisory
+warnings as a request for private range and backport review.
+
 ## Reviewing knowledge changes
 
 Use Python 3 and Git. From inside the checkout, the following commands
