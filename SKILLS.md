@@ -162,6 +162,13 @@ chat text. Test the transport separately from actor authorization.
 
 ## Reviewing build diagnostics
 
+Compare every native directory in simplexmq.cabal with the gitlinks in
+the selected MQ tree. Keep the approved repositories in prepare-sources.sh
+and the required NATIVE set in build-record.py in sync. Recheck both
+Client.hs import blocks when refreshing the Dict warning patch.
+Verify one ShortByteString encoder and decoder in each driver and the
+extra Binary pair in PostgreSQL. Remove the matching MQ instances together.
+
 When collecting warnings across both manual builds, compare the SimpleX
 revisions in their source locks. Group shared diagnostics by file and
 location and check backend-specific CPP paths separately. Restore

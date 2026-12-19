@@ -43,6 +43,11 @@ applies only the Chat warning fixes, group command guard and quiet
 rejection patches. Prepare a fresh snapshot after updating Ianus so
 the source record reflects the smaller patch set.
 
+The MQ library builds native sources from blst, libbbs, libntruprime and
+libsecp256k1. Preparation fetches each exact gitlink from its approved
+repository. Check all four revisions in the source lock and the CycloneDX
+inventory. Older snapshots lacking libntruprime require a fresh preparation.
+
 MQ uses the client's TLS Finished bytes on both peers. The tls 2.6.4
 getTLSUnique helper returns Nothing for TLS 1.3 and can choose the server's
 bytes for resumed TLS 1.2. The private Transport.Finished module isolates
@@ -60,6 +65,11 @@ CopyBoth and SingleTuple statuses explicitly. Keep the two patches together
 when refreshing either dependency. The array parser extracts the element
 type in the Array branch and passes it to the private parser. Preserve
 the element delimiter and OID, and the original field for nested arrays.
+
+The ShortByteString patch keeps MQ field conversions with their SQLCipher
+and PostgreSQL class definitions. Apply it after both driver patches and
+the MQ PostgreSQL patch. Preserve strict conversion and the separate
+PostgreSQL Binary instances. No stored representation changes.
 
 The helper switches `vendor/current` to a completed snapshot directory named
 from the SHA-256 digest of its source record. Earlier snapshots remain

@@ -29,7 +29,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CURRENT = ROOT / "vendor/current"
 SIMPLEX = {"simplex-chat", "simplexmq"}
 SNAPSHOT_ARCHIVES = {"aeson", "direct-sqlcipher", "postgresql-simple", "yaml"}
-NATIVE = {"blst", "libbbs", "libsecp256k1"}
+NATIVE = {"blst", "libbbs", "libntruprime", "libsecp256k1"}
 
 
 def require(condition, message):

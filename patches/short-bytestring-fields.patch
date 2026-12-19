@@ -1,0 +1,110 @@
+# Copyright (c) 2026, David Uhden Collado <david@uhden.dev>
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License
+# as published by the Free Software Foundation, version 3.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+# See the GNU Affero General Public License for more details.
+#
+# You should have received a copy of the
+# GNU Affero General Public License along with this program.
+# If not, see <https://www.gnu.org/licenses/>.
+--- a/postgresql-simple/src/Database/PostgreSQL/Simple/FromField.hs
++++ b/postgresql-simple/src/Database/PostgreSQL/Simple/FromField.hs
+@@ -145,5 +145,7 @@
+ import qualified Data.ByteString as SB
+ import qualified Data.ByteString.Char8 as B8
++import           Control.Monad ((<$!>))
+ import qualified Data.ByteString.Lazy as LB
++import qualified Data.ByteString.Short as Short
+ import qualified Data.Text as ST
+ import qualified Data.Text.Encoding as ST
+@@ -416,4 +418,10 @@
+     fromField f dat = PQ.Oid <$> attoFieldParser (== TI.oidOid) decimal f dat
+
++instance FromField Short.ShortByteString where
++    fromField f dat = Short.toShort <$!> fromField f dat
++
++instance FromField (Binary Short.ShortByteString) where
++    fromField f dat = fmap Short.toShort <$!> fromField f dat
++
+ -- | bytea, name, text, \"char\", bpchar, varchar, unknown
+ instance FromField LB.ByteString where
+--- a/postgresql-simple/src/Database/PostgreSQL/Simple/ToField.hs
++++ b/postgresql-simple/src/Database/PostgreSQL/Simple/ToField.hs
+@@ -45,4 +45,5 @@
+ import qualified Data.ByteString as SB
+ import qualified Data.ByteString.Lazy as LB
++import qualified Data.ByteString.Short as Short
+ import           Data.CaseInsensitive (CI)
+ import qualified Data.CaseInsensitive as CI
+@@ -223,4 +224,10 @@
+     {-# INLINE toField #-}
+
++instance ToField Short.ShortByteString where
++    toField = toField . Short.fromShort
++
++instance ToField (Binary Short.ShortByteString) where
++    toField = toField . fmap Short.fromShort
++
+ instance ToField LB.ByteString where
+     toField = toField . SB.concat . LB.toChunks
+--- a/simplexmq/src/Simplex/Messaging/Agent/Store/SQLite/DB.hs
++++ b/simplexmq/src/Simplex/Messaging/Agent/Store/SQLite/DB.hs
+@@ -30,9 +30,7 @@
+ import Control.Concurrent.STM
+ import Control.Exception
+-import Control.Monad (when, (<$!>))
++import Control.Monad (when)
+ import qualified Data.Aeson.TH as J
+ import Data.ByteString (ByteString)
+-import Data.ByteString.Short (ShortByteString)
+-import qualified Data.ByteString.Short as SB
+ import Data.Int (Int64)
+ import Data.Map.Strict (Map)
+@@ -58,8 +56,4 @@
+ newtype Binary a = Binary {fromBinary :: a}
+   deriving newtype (FromField, ToField)
+-
+-instance ToField ShortByteString where toField = toField . SB.fromShort
+-
+-instance FromField ShortByteString where fromField f = SB.toShort <$!> fromField f
+
+ data Connection = Connection
+--- a/sqlcipher-simple/Database/SQLite/Simple/FromField.hs
++++ b/sqlcipher-simple/Database/SQLite/Simple/FromField.hs
+@@ -38,5 +38,7 @@
+ import           Data.ByteString (ByteString)
+ import qualified Data.ByteString.Char8 as B
++import           Control.Monad ((<$!>))
+ import qualified Data.ByteString.Lazy as LB
++import qualified Data.ByteString.Short as Short
+ import           Data.Int (Int8, Int16, Int32, Int64)
+ import           Data.Time (UTCTime, Day)
+@@ -175,4 +177,7 @@
+   fromField f                       = returnError ConversionFailed f "expecting SQLBlob column type"
+
++instance FromField Short.ShortByteString where
++    fromField f = Short.toShort <$!> fromField f
++
+ instance FromField LB.ByteString where
+   fromField (Field (SQLBlob blb) _) = Ok . LB.fromChunks $ [blb]
+--- a/sqlcipher-simple/Database/SQLite/Simple/ToField.hs
++++ b/sqlcipher-simple/Database/SQLite/Simple/ToField.hs
+@@ -21,4 +21,5 @@
+ import qualified Data.ByteString as SB
+ import qualified Data.ByteString.Lazy as LB
++import qualified Data.ByteString.Short as Short
+ import           Data.Int (Int8, Int16, Int32, Int64)
+ import qualified Data.Text as T
+@@ -112,4 +113,7 @@
+     {-# INLINE toField #-}
+
++instance ToField Short.ShortByteString where
++    toField = toField . Short.fromShort
++
+ instance ToField LB.ByteString where
+     toField = toField . SB.concat . LB.toChunks

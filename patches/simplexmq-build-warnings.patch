@@ -38,8 +38,8 @@ diff --git a/src/Simplex/Messaging/Agent/Client.hs b/src/Simplex/Messaging/Agent
 index 0570525..2e9d917 100644
 --- a/src/Simplex/Messaging/Agent/Client.hs
 +++ b/src/Simplex/Messaging/Agent/Client.hs
-@@ -216,4 +216,5 @@ import Data.ByteString.Char8 (ByteString)
- import qualified Data.ByteString.Char8 as B
+@@ -219,4 +219,5 @@ import Data.ByteString.Short (ShortByteString)
+ import qualified Data.ByteString.Short as SB
  import Data.Composition ((.:), (.:.))
 +import Data.Constraint (Dict (..))
  import Data.Containers.ListUtils (nubOrd)
@@ -137,9 +137,9 @@ diff --git a/src/Simplex/Messaging/Client.hs b/src/Simplex/Messaging/Client.hs
 index 4b008ec..6bfcd9f 100644
 --- a/src/Simplex/Messaging/Client.hs
 +++ b/src/Simplex/Messaging/Client.hs
-@@ -152,4 +152,5 @@ import Data.ByteString.Char8 (ByteString)
- import qualified Data.ByteString.Char8 as B
- import qualified Data.ByteString.Base64 as B64
+@@ -154,4 +154,5 @@ import qualified Data.ByteString.Base64 as B64
+ import Data.ByteString.Short (ShortByteString)
+ import qualified Data.ByteString.Short as SB
 +import Data.Constraint (Dict (..))
  import Data.Functor (($>))
  import Data.Int (Int64)

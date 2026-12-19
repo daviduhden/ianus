@@ -14,9 +14,19 @@
 # If not, see <https://www.gnu.org/licenses/>.
 --- a/src/Simplex/Messaging/Agent/Store/Postgres/DB.hs
 +++ b/src/Simplex/Messaging/Agent/Store/Postgres/DB.hs
-@@ -26,9 +26,7 @@
+@@ -1,3 +1,2 @@
+-{-# LANGUAGE FlexibleInstances #-}
+ {-# LANGUAGE OverloadedStrings #-}
+ {-# LANGUAGE ScopedTypeVariables #-}
+@@ -24,14 +23,10 @@
+
+ import qualified Control.Exception as E
+-import Control.Monad (void, (<$!>))
++import Control.Monad (void)
  import qualified Data.ByteString as B
  import Data.ByteString.Char8 (ByteString)
+-import Data.ByteString.Short (ShortByteString)
+-import qualified Data.ByteString.Short as SB
 -import Data.Int (Int64)
  import Data.Text (Text)
  import Data.Text.Encoding (decodeUtf8)
@@ -24,7 +34,7 @@
 -import Data.Word (Word16, Word32)
  import Database.PostgreSQL.Simple (Connection, ResultError (..), SqlError (..), FromRow, ToRow)
  import qualified Database.PostgreSQL.Simple as PSQL
-@@ -78,22 +76,4 @@
+@@ -81,30 +76,4 @@
    E.throwIO e {sqlErrorHint = if B.null hint then fromQuery q else hint <> ", " <> fromQuery q}
 
 --- orphan instances
@@ -44,6 +54,14 @@
 -    if i >= 0 && i <= fromIntegral (maxBound :: Word16)
 -      then pure (fromIntegral i :: Word16)
 -      else returnError ConversionFailed field "Negative value can't be converted to Word16"
+-
+-instance ToField ShortByteString where toField = toField . SB.fromShort
+-
+-instance FromField ShortByteString where fromField f dat = SB.toShort <$!> fromField f dat
+-
+-instance ToField (PSQL.Binary ShortByteString) where toField = toField . fmap SB.fromShort
+-
+-instance FromField (PSQL.Binary ShortByteString) where fromField f dat = fmap SB.toShort <$!> fromField f dat
 -
  blobFieldDecoder :: Typeable k => (ByteString -> Either String k) -> FieldParser k
  blobFieldDecoder dec f val = do

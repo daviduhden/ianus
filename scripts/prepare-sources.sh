@@ -82,6 +82,7 @@ native_source() {
 }
 native_source blst supranational/blst
 native_source libbbs simplex-chat/libbbs
+native_source libntruprime simplex-chat/libntruprime
 native_source libsecp256k1 bitcoin-core/secp256k1
 # Preserve non-executable stack flags on x86-64 ELF.
 sed -i 's/^\([.]section[[:space:]][[:space:]]*[.]note[.]GNU-stack,""\),@progbits$/\1/' "$mq"/cbits/blst/build/elf/*-x86_64.s
@@ -118,6 +119,7 @@ publish text-iso8601
 
 snapshot_repo simplex-chat/sqlcipher-simple 6bf2796de625dca678c70e98560010c6ec7ed635 sqlcipher-simple "$stage/snapshot/sqlcipher-simple"
 git apply --directory="$stage/snapshot/sqlcipher-simple" patches/sqlcipher-simple-ghc914.patch
+git apply --directory="$stage/snapshot" patches/short-bytestring-fields.patch
 
 # The Cabal build uses the checked-in amalgamation, not the upstream gitlink.
 unpack "$github/simplex-chat/direct-sqlcipher/tar.gz/2330df3dc8c4b660674d3c02d76bb86f66c2abee" 3fd469a49cef7e71ec4c4239e1aea2e6ecc14fd55009bd7ea68fd1245f3c79a6 "$stage/snapshot/direct-sqlcipher"
