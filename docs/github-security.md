@@ -65,3 +65,69 @@ would conflate backend selections and expose build metadata. Keep raw plans
 private. Revisit artifact attestations and narrowly scoped OIDC permissions
 if a trusted release job starts distributing binaries. Bind provenance to
 the distributed digest and verify it before installation.
+
+## Check repository settings
+
+Use **Settings → Advanced Security** to verify or enable private vulnerability
+reporting, the dependency graph, Dependabot alerts and security updates,
+secret scanning and push protection. Under **CodeQL analysis**, use
+**Set up → Default** if unconfigured. Select Python and GitHub Actions,
+the default suite and standard runners. Verify both languages under
+**Security and quality → Code scanning** after changes. Keep advanced
+CodeQL workflows out while default setup is active. Haskell, POSIX shell
+and ksh need separate review. Preserve both manual builds with warnings
+as errors, ShellCheck for POSIX scripts and native OpenBSD validation.
+
+Keep deployment TOML, relay passwords, keys, QR exports, backup manifests
+and dumps outside the checkout and CI. Ignore rules only help with
+untracked paths. Review staged names and contents locally. Never rely on
+provider patterns to recognize SimpleX capabilities. If exposed, revoke
+tokens or links at the issuer and replace credentials through the operator.
+Preserve database access for a controlled migration and test recovery
+before retiring encryption keys. Report the location privately without
+copying values. Generic scanning can help with DSNs and private keys where
+available. Review false positives before enabling additional push blocks.
+
+Under **Settings → Actions → General**, select read-only workflow permissions,
+leave PR creation and approval disabled, require full commit SHAs and
+consider requiring approval for all outside contributors. Inspect workflow
+changes before approval. Review any action allowlist against GitHub-managed
+CodeQL and Dependabot jobs. Recheck those jobs after policy changes.
+
+Under **Settings → Rules → Rulesets → New ruleset → New branch ruleset**,
+target the default branch, select **Restrict deletions** and **Block force
+pushes**, set enforcement to **Active** and create the rule. Verify effective
+rules on `main`. For one maintainer, avoid requiring another review or
+manual checks on every push. Verify signing and recovery for every merge
+path before requiring signed commits. Once release tag naming is defined,
+use a tag ruleset for that pattern to restrict updates and deletions.
+Review protected environments before adding publishing credentials.
+
+### GitHub CLI
+
+Read-only checks for the canonical repository follow. A successful
+vulnerability alerts check returns HTTP 204.
+
+```sh
+repo=daviduhden/ianus
+gh api "repos/$repo" --jq .security_and_analysis
+gh api -i "repos/$repo/vulnerability-alerts"
+for setting in private-vulnerability-reporting automated-security-fixes \
+    code-scanning/default-setup actions/permissions actions/permissions/workflow \
+    actions/permissions/fork-pr-contributor-approval rules/branches/main rulesets
+do
+    gh api "repos/$repo/$setting"
+done
+```
+
+The following commands **change repository settings**. Use only after
+explicit approval and a fresh review of current permissions. The first
+command assumes Actions is already enabled. Preserve existing restrictions.
+
+```sh
+repo=daviduhden/ianus
+gh api --method PUT "repos/$repo/actions/permissions" \
+    -F enabled=true -F sha_pinning_required=true
+gh api --method PUT "repos/$repo/actions/permissions/fork-pr-contributor-approval" \
+    -f approval_policy=all_external_contributors
+```
