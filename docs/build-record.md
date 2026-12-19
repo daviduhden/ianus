@@ -18,7 +18,7 @@ If not, see <https://www.gnu.org/licenses/>.
 # Manual build inventory and advisory review
 
 Run these steps only after authorization, in a disposable, clean build
-checkout. Keep both builds manual. The inventory tool uses
+checkout. The inventory tool uses
 Python 3.9+ and the standard library. Inventory and advisory review use
 local files. Only `compare-runs` reads GitHub through gh. The `guarded`
 subcommand executes the explicit command supplied by the builder.
@@ -33,7 +33,7 @@ wrapper rechecks the resolved directory, source record and patch hashes
 at exit. It cannot detect arbitrary edits inside an extracted tree.
 Use a trusted checkout and separate worktrees for parallel builds.
 
-The two manual checks each resolve both master branches independently.
+Both standalone dispatches use the committed `simplex.lock` at their revision.
 After both finish, run the following in the same repository.
 
     python3 -B scripts/build-record.py compare-runs SQLITE_RUN_ID POSTGRES_RUN_ID
@@ -47,7 +47,7 @@ changes. A matching pair does not establish binary reproducibility.
 
 ## Hosted inventory and advisory checks
 
-Each manual build creates a temporary CycloneDX inventory from its selected
+Each hosted build creates a temporary CycloneDX inventory from its selected
 plan, executable, source lock, installed Debian packages and runner image
 version. After unit tests, the job fetches the Haskell advisory database
 branch `generated/osv-export` as data and records the exact feed commit.
@@ -107,7 +107,7 @@ or the completeness of the host inventory.
 Keep the selected snapshot, other prepared vendor trees and package cache
 with the private build record. Reproduce in a separate clean checkout at the
 same revision with the same prepared inputs, original vendor layout and
-offline Cabal cache. Resolving master again can select new commits. Run the
+offline Cabal cache. A newer `simplex.lock` may select different commits. Run the
 inventory command with `--compare /private/previous/build.cdx.json` and
 redirect to a new file. Exit 1 means the new inventory differs. Compare both
 JSON files with `diff -u` to locate the changed input or executable digest.

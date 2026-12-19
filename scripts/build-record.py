@@ -67,6 +67,11 @@ def read_lock():
         )
         require(name not in records, "Duplicate source name")
         records[name] = sha
+    require(
+        (ROOT / "simplex.lock").read_bytes()
+        == "".join(f"{records[name]} {name}\n" for name in ("simplex-chat", "simplexmq")).encode(),
+        "Prepared SimpleX revisions differ from simplex.lock",
+    )
     for name in SIMPLEX | NATIVE | {"sqlcipher-simple"}:
         require(len(records[name]) == 40, "Expected a git commit for " + name)
     for name in SNAPSHOT_ARCHIVES | {"text-iso8601"}:

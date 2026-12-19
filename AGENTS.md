@@ -23,9 +23,11 @@ type-checking, executing project or dependency code, running tests, starting
 services, or changing the host. Manual workflows are provided for future use.
 Do not commit, push, publish or send project source outside this checkout.
 
-Resolve both SimpleX Chat and SimpleXMQ master branches independently on
-each source preparation. Review the exact pair in vendor/current/sources.lock
-and use that snapshot throughout the build. Keep both backend checks and the knowledge workflow manual. Treat both stores as one identity. For PostgreSQL preserve the Chat, MQ and link registry schemas together with the private local binding and markers.
+Resolve both SimpleX master branches independently in the daily updater.
+Build the exact pair in simplex.lock and check vendor/current/sources.lock.
+Keep manual dispatch for both backends and the knowledge workflow. Only the
+daily updater may publish a changed pair after both reusable checks pass
+with identical source locks. Treat both stores as one identity. For PostgreSQL preserve the Chat, MQ and link registry schemas together with the private local binding and markers.
 Do not substitute the terminal executable, WebSocket server or a parser for
 the typed controller. Keep upstream diagnostics and stored contact text out
 of logs. Keep destructive operations explicit and serialized. Test examples

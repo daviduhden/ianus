@@ -26,7 +26,7 @@ extra-source-files:
   config/ianus.toml
   config/profile.png
   README.md CODE_OF_CONDUCT.md INSTALL.md SECURITY.md CONTRIBUTING.md AGENTS.md SKILLS.md CHANGELOG.md
-  cabal.project cabal.project.postgres docs/*.md man/ianus.1 patches/*.patch
+  cabal.project cabal.project.postgres simplex.lock docs/*.md man/ianus.1 patches/*.patch
   scripts/*.sh scripts/*.py
   contrib/systemd/ianus.service contrib/systemd/tor-only.conf contrib/sysusers.d/ianus.conf
   contrib/apparmor/usr.local.bin.ianus contrib/nftables/ianus-tor.nft

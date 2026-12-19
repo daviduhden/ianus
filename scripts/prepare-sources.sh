@@ -23,6 +23,20 @@ if test -L vendor; then
 	echo "vendor must be a directory inside the checkout." >&2
 	exit 1
 fi
+# Only accept the two canonical rows published by the daily workflow.
+{
+	read -r chat_rev chat_name
+	read -r mq_rev mq_name
+} < simplex.lock
+test "$chat_name" = simplex-chat && test "$mq_name" = simplexmq || exit 1
+for pin in "$chat_rev" "$mq_rev"; do
+	case "$pin" in
+		*[!0123456789abcdef]*) exit 1 ;;
+	esac
+	test "${#pin}" = 40
+done
+printf '%s simplex-chat\n%s simplexmq\n' "$chat_rev" "$mq_rev" | cmp - simplex.lock
+
 mkdir -p vendor
 stage=$(mktemp -d vendor/.prepare.XXXXXXXX)
 trap 'rm -rf "$stage"' EXIT
@@ -52,8 +66,7 @@ publish() {
 	fi
 }
 
-# Resolve a branch exactly once, in a fresh object database. Archive that
-# commit even if master moves during preparation. Native dependencies follow
+# Fetch each exact commit in a fresh object database. Native dependencies follow
 # MQ's gitlinks, with repository URLs controlled here rather than by submodules.
 mkdir "$stage/snapshot"
 snapshot_repo() {
@@ -62,7 +75,7 @@ snapshot_repo() {
 	git init --quiet --bare "$objects"
 	git -C "$objects" fetch --quiet --no-tags --depth=1 "https://github.com/$repo.git" "$ref"
 	revision=$(git -C "$objects" rev-parse --verify 'FETCH_HEAD^{commit}')
-	if test "$ref" != refs/heads/master; then test "$revision" = "$ref"; fi
+	test "$revision" = "$ref"
 	printf '%s %s\n' "$revision" "$name" >>"$stage/snapshot/sources.lock"
 	printf 'Selected %s at %s\n' "$name" "$revision"
 	git -C "$objects" archive --format=tar --output=tree.tar "$revision"
@@ -72,8 +85,9 @@ snapshot_repo() {
 
 chat="$stage/snapshot/simplex-chat"
 mq="$stage/snapshot/simplexmq"
-snapshot_repo simplex-chat/simplex-chat refs/heads/master simplex-chat "$chat"
-snapshot_repo simplex-chat/simplexmq refs/heads/master simplexmq "$mq"
+snapshot_repo simplex-chat/simplex-chat "$chat_rev" simplex-chat "$chat"
+snapshot_repo simplex-chat/simplexmq "$mq_rev" simplexmq "$mq"
+cmp simplex.lock "$stage/snapshot/sources.lock"
 native_source() {
 	link=$(git -C "$stage/simplexmq.git" rev-parse --verify "FETCH_HEAD:cbits/$1")
 	test "$(git -C "$stage/simplexmq.git" ls-tree FETCH_HEAD -- "cbits/$1" | cut -d' ' -f1)" = 160000
