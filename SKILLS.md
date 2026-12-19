@@ -172,7 +172,7 @@ Check the upstream KeyHash and THOnionHost payload types in both server
 validation and relay fixtures. Convert onion bytes without re-encoding them
 and keep the fingerprint length check in bytes.
 
-When collecting warnings across both manual builds, compare the SimpleX
+When collecting warnings across both backend builds, compare the SimpleX
 revisions in their source locks. Group shared diagnostics by file and
 location and check backend-specific CPP paths separately. Restore
 `--ghc-options=-Werror` in `.github/build.sh` before final validation.
@@ -212,12 +212,17 @@ Leaving it empty checks only the dispatched commit against its first parent.
 Inspect the same range locally before dispatch. If the range lacks guidance,
 record the maintenance decision alongside the change.
 
-Resolve master once per repository on every new preparation. Capture both
-Git IDs and native gitlinks before publishing the pair. Do not silently
-reuse a stale tree after a failed fetch or patch. Compare upstream Cabal
-manifests, constructors, migrations and source records across both backend
-checks. Separate jobs can see different tips even on one Ianus revision.
-Keep both builds and the knowledge check on manual dispatch. Review workflow
+Resolve master once per upstream in the daily job. Check that the two
+reusable workflows use the same candidate pair and distinct concurrency
+groups. Compare both source lock digests before allowing publication.
+Keep the writer isolated from checkout, build code and artifacts. Require
+the tested main head for the atomic update. Check that unchanged revisions
+still run both builds and skip the commit. Compare upstream manifests,
+constructors, migrations and gitlinks when reviewing an automated update.
+Keep standalone dispatch for both builds and the manual knowledge check.
+When checking a range ending in an automatic pin update, include the
+associated maintenance guidance in the range. A pin file alone carries
+no guidance. Review workflow
 dependency changes with read-only graph access and no PR checkout. Verify each
 action SHA against its publisher's release and check advisories manually.
 GitHub does not generate Dependabot alerts for SHA references. Check the
@@ -291,7 +296,7 @@ When removing an unused upstream parser, check the library and upstream
 test imports separately. Keep the original version bound on any dependency
 that moves from the library to the tests.
 
-Treat GHC warnings as errors in both manual builds. Compare diagnostics
+Treat GHC warnings as errors in both backend builds. Compare diagnostics
 by backend, package and source location. Run ShellCheck on the shared
 script, yamllint --strict and zizmor on all workflows, and actionlint on
 the callers. Keep the tool path and project selection local to the script.
@@ -358,7 +363,7 @@ When editing admission SQL, inspect Contact.Admission and Group.Authorization
 alongside the read-only roster queries. Keep diagnostic counters local.
 
 Compare scripts/install.sh defaults against config generate for both builds.
-The manual checks enter .github/build.sh through build-record.py guarded.
+The backend checks enter .github/build.sh through build-record.py guarded.
 Review both source lock digests before treating the two runs as comparable.
 For PostgreSQL recovery review the offline audit query and the dump table
 list with both upstream suffixes and the registry DDL. Keep verification

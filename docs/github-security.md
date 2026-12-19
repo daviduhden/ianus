@@ -86,7 +86,7 @@ secret scanning and push protection. Under **CodeQL analysis**, use
 the default suite and standard runners. Verify both languages under
 **Security and quality → Code scanning** after changes. Keep advanced
 CodeQL workflows out while default setup is active. Haskell, POSIX shell
-and ksh need separate review. Preserve both manual builds with warnings
+and ksh need separate review. Preserve both backend builds with warnings
 as errors, ShellCheck for POSIX scripts and native OpenBSD validation.
 
 Keep deployment TOML, relay passwords, keys, QR exports, backup manifests

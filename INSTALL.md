@@ -54,15 +54,15 @@ From the repository root, after authorization:
     '
 
 Use a trusted checkout and prepare sources **before every new build**.
-The helper uses Git to resolve the current `master` of both SimpleX Chat and
-SimpleXMQ independently. It prepares the two exact commits, their required
+The helper fetches the two commits in [simplex.lock](simplex.lock).
+After updating the checkout, rerun it to select those commits, their required
 native sources and local patches. Cabal reads `vendor/current/simplex-chat`
 and `vendor/current/simplexmq`. Direct Cabal commands reuse the prepared
 snapshot. A running daemon never fetches code.
 
 Inspect and retain `vendor/current/sources.lock` with the build plan. It
-records the revisions selected for that preparation. Each later invocation
-resolves both branches again. Upstream changes can break a patch, package
+records the revisions selected for that preparation. A guarded build
+rejects stale SimpleX revisions. Upstream changes can break a patch, package
 constraint, schema assumption or runtime behavior. Stop on failure, review
 the [dependency checklist](docs/dependencies.md) and repeat preparation
 after resolving incompatibilities. Avoid concurrent preparation and builds
@@ -346,7 +346,9 @@ authorized OpenBSD test before designing a small pre-thread OS-specific binding.
 
 ## Manual build checks
 
-Both build workflows run directly on GitHub's `ubuntu-latest` runner.
+The [daily updater](docs/dependencies.md#daily-updates) calls both build
+workflows on separate GitHub-hosted `ubuntu-latest` runners. To check the
+committed revisions manually, use the same workflows.
 Dispatch [check.yml](.github/workflows/check.yml) for the default SQLite3
 and SQLCipher build or [check-postgres.yml](.github/workflows/check-postgres.yml)
 for PostgreSQL with libpq. Each workflow verifies the storage driver for Ianus,

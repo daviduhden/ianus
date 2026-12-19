@@ -23,10 +23,10 @@ or owner, it maintains a reusable invitation link using the configured SMP
 relay. Group mode requires one pinned SMP relay and one pinned XFTP server.
 It uses the Haskell chat controller and messaging agent in the same process.
 The initial source has been reviewed statically. It has no published release
-or production verification. Each source preparation resolves the latest
-`master` commits of both SimpleX Chat and SimpleXMQ. Record
-`vendor/current/sources.lock` with the build. A later preparation can
-select incompatible changes even when Ianus itself is unchanged.
+or production verification. Builds use the SimpleX Chat and SimpleXMQ
+commits in [simplex.lock](simplex.lock). The [daily workflow](.github/workflows/update-simplex.yml)
+tests both upstream `master` tips together on SQLite and PostgreSQL before
+updating that file. Retain `vendor/current/sources.lock` with the build.
 
 SQLite with SQLCipher is the default identity backend. An optional
 [PostgreSQL build](docs/postgresql.md) stores the Ianus link registry, SimpleX Chat

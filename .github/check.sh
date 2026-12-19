@@ -14,7 +14,7 @@
 # GNU Affero General Public License along with this program.
 # If not, see <https://www.gnu.org/licenses/>.
 
-# Shared by the two manual builds on disposable GitHub-hosted Ubuntu runners.
+# Shared by both backend checks on disposable GitHub-hosted Ubuntu runners.
 set -eu
 : "${RUNNER_TEMP:?Missing runner temporary directory}"
 backend=$1
@@ -56,7 +56,11 @@ test "$(ghc --numeric-version)" = '9.14.2'
 test "$(cabal --numeric-version)" = '3.16.1.0'
 echo "::endgroup::"
 
-echo "::group::Prepare current SimpleX sources"
+echo "::group::Prepare selected SimpleX sources"
+# A reusable workflow tests the candidate in its own disposable checkout.
+if test -n "${CHAT_REV:-}${MQ_REV:-}"; then
+	printf '%s simplex-chat\n%s simplexmq\n' "${CHAT_REV:?}" "${MQ_REV:?}" > simplex.lock
+fi
 scripts/prepare-sources.sh
 echo "::endgroup::"
 

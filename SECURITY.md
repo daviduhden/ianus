@@ -372,8 +372,11 @@ remain deployment requirements for strict network and disk isolation.
 
 ## Upstream trust
 
-Each source preparation fetches the latest `master` commits of SimpleX Chat
-and SimpleXMQ independently. Retain `vendor/current/sources.lock` with the
+The [daily updater](docs/dependencies.md#daily-updates) tests upstream
+`master` commits on disposable runners with read-only repository access.
+A separate writer updates only `simplex.lock` after both builds pass.
+Passing tests cannot establish the trustworthiness of new upstream code.
+Retain `vendor/current/sources.lock` with the
 build. Review the selected code and native dependencies before deployment,
 including worker startup, queue bounds, public reply authorization, transport,
 credential handling and schema migrations. Earlier observations about these

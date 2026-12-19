@@ -37,11 +37,10 @@ Added an optional PostgreSQL build for both SimpleX identity stores and
 the link registry. SQLite remains the default.
 The version command identifies the compiled backend.
 
-Source preparation now resolves the current master commits of SimpleX
-Chat and SimpleXMQ independently. It records both revisions, the native
-MQ gitlinks, fixed archive digests and patch hashes in
-`vendor/current/sources.lock`. Each new preparation can change the selected
-code and require validation or compatibility fixes.
+A daily workflow tests current SimpleX Chat and SimpleXMQ master commits
+on both backends before updating `simplex.lock`. Source preparation uses
+that pair and records it alongside native MQ gitlinks, fixed archive digests
+and patch hashes in `vendor/current/sources.lock`.
 
 Relay policy distinguishes locally issued invitation listeners from
 peer-selected transport. Check host and proxy egress rules independently.

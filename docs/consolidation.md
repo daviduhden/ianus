@@ -75,10 +75,11 @@ outlive their distribution here.
 The [operator guide](administration.md#status-admission-and-recovery)
 describes the state labels, confirmation requirements and recovery procedure.
 
-### Resolve both upstream branches at preparation time
+### Select upstream revisions together
 
-Each preparation records the commits selected independently from both
-`master` branches, including the MQ native gitlinks and local patch hashes.
+The daily updater resolves both `master` branches independently and tests
+a single candidate pair. Each preparation records the selected revisions
+from `simplex.lock`, the MQ native gitlinks and local patch hashes.
 Cabal consumes the completed snapshot. New upstream APIs, database migrations
 and changes to the protocol can invalidate a previously working build.
 Keep the source record with the binary and repeat the checks below whenever

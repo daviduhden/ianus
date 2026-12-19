@@ -14,17 +14,31 @@
 # If not, see <https://www.gnu.org/licenses/>.
 ---
 name: Build and test Ianus (SQLite3/SQLCipher)
-'on': workflow_dispatch
+'on':
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      chat:
+        required: true
+        type: string
+      mq:
+        required: true
+        type: string
+    outputs:
+      digest:
+        value: ${{ jobs.check.outputs.digest }}
 permissions:
   contents: read
 concurrency:
-  group: ${{ github.workflow }}-${{ github.sha }}
+  group: sqlite-${{ github.workflow }}-${{ github.sha }}
   cancel-in-progress: false
 jobs:
   check:
     name: SQLite3 and SQLCipher
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    outputs:
+      digest: ${{ steps.lock.outputs.digest }}
     steps:
       - name: Check out Ianus
         env:
@@ -36,4 +50,12 @@ jobs:
           persist-credentials: false
       # Exercise the default project, including the SQLCipher provider check.
       - name: Build and test sqlite
+        env:
+          CHAT_REV: ${{ inputs.chat }}
+          MQ_REV: ${{ inputs.mq }}
         run: sh .github/check.sh sqlite
+      - name: Identify the tested snapshot
+        id: lock
+        run: |
+          digest=$(sha256sum vendor/current/sources.lock)
+          echo "digest=${digest%% *}" >> "$GITHUB_OUTPUT"

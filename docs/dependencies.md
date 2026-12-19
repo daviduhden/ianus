@@ -19,11 +19,34 @@ If not, see <https://www.gnu.org/licenses/>.
 
 ## Source selection for a new build
 
-Every `scripts/prepare-sources.sh` run resolves `refs/heads/master` with
-Git independently for [SimpleX Chat](https://github.com/simplex-chat/simplex-chat)
-and [SimpleXMQ](https://github.com/simplex-chat/simplexmq). The two tips
-may describe incompatible work. Neither a release tag nor the MQ revision
-in Chat's own Cabal project selects the Ianus MQ checkout.
+The [revision file](../simplex.lock) contains exactly two rows, each
+with a full lowercase Git commit ID followed by its source name.
+`scripts/prepare-sources.sh` fetches those commits and verifies the IDs
+before applying any patches. A stale local snapshot must be prepared again.
+
+## Daily updates
+
+At 04:23 UTC each day the [updater](../.github/workflows/update-simplex.yml)
+resolves `refs/heads/master` independently for
+[SimpleX Chat](https://github.com/simplex-chat/simplex-chat) and
+[SimpleXMQ](https://github.com/simplex-chat/simplexmq). To retry the whole
+selection on demand, use `gh workflow run update-simplex.yml --ref main`.
+
+Both reusable workflows receive the same pair in separate read-only jobs.
+They replace the revision file in their disposable checkouts and run the
+normal checks even when neither upstream changed. The publication job
+requires both successes and equal SHA-256 digests of the complete source
+locks. A private advisory review warning still requires operator triage.
+
+Only the isolated writer receives repository write access. It constructs
+the two rows from the resolver outputs without checking out or executing
+upstream files. It skips unchanged pairs. GitHub creates a single commit
+for a changed pair only if `main` still points at the tested Ianus revision.
+If a build fails or the branch advances, inspect the run and start a fresh
+dispatch after addressing the cause. The next daily run resolves both tips
+again. No personal token, release or deployment is involved.
+
+## Review a prepared snapshot
 
 Review `vendor/current/sources.lock` after a successful preparation. Each row
 records a digest or Git object ID and a source name. Compare it with the

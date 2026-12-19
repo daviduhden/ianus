@@ -79,7 +79,8 @@ attachments are ignored.
 
 ## Manual qualification by target
 
-The builds and knowledge check require manual dispatch.
+The daily updater calls both backend checks. Each also supports manual
+dispatch. The knowledge check remains manual.
 [Automated security checks](github-security.md) do not qualify a build.
 The two hosted builds
 cover Linux amd64 compilation and unit tests on `ubuntu-latest`. Use the private laboratory

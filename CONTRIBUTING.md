@@ -40,9 +40,10 @@ static review alone cannot qualify a build for deployment.
 | Packaging | Run the staged install test and review the service, AppArmor, nftables and OpenBSD paths on their targets. |
 
 Use the [build instructions](INSTALL.md) and [manual validation matrix](docs/validation.md)
-for authorized checks. Each preparation resolves both upstream branches
-again. Retain the source record with the solver plan and identify which
-inputs each result covers. The hosted builds and knowledge check require manual dispatch.
+for authorized checks. Retain the source record with the solver plan.
+Both hosted builds accept manual dispatch for the recorded revisions.
+The [daily updater](docs/dependencies.md#daily-updates) tests new candidates
+with the same workflows. The knowledge check remains manual.
 A hosted integration build still requires a separate private-relay run.
 
 ## Prepare review evidence

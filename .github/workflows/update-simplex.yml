@@ -1,0 +1,106 @@
+---
+name: Test and update SimpleX
+'on':
+  schedule:
+    - cron: '23 4 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: update-simplex
+  cancel-in-progress: false
+
+jobs:
+  resolve:
+    name: Select both master commits
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      chat: ${{ steps.select.outputs.chat }}
+      mq: ${{ steps.select.outputs.mq }}
+    steps:
+      - name: Resolve public branches independently
+        id: select
+        shell: bash
+        run: |
+          select_revision() {
+            local url="https://github.com/simplex-chat/$2.git"
+            local row sha
+            row=$(git ls-remote --exit-code "$url" refs/heads/master)
+            sha=${row%%$'\t'*}
+            [[ $sha =~ ^[0-9a-f]{40}$ ]]
+            echo "$1=$sha" >> "$GITHUB_OUTPUT"
+            echo "Selected $2 at $sha"
+          }
+          select_revision chat simplex-chat
+          select_revision mq simplexmq
+
+  sqlite:
+    needs: resolve
+    permissions:
+      contents: read
+    uses: ./.github/workflows/check.yml
+    with:
+      chat: ${{ needs.resolve.outputs.chat }}
+      mq: ${{ needs.resolve.outputs.mq }}
+
+  postgres:
+    needs: resolve
+    permissions:
+      contents: read
+    uses: ./.github/workflows/check-postgres.yml
+    with:
+      chat: ${{ needs.resolve.outputs.chat }}
+      mq: ${{ needs.resolve.outputs.mq }}
+
+  publish:
+    name: Record the tested revisions
+    needs: [resolve, sqlite, postgres]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write  # Update only simplex.lock after both checks pass.
+    steps:
+      - name: Require matching source locks
+        shell: bash
+        env:
+          SQLITE: ${{ needs.sqlite.outputs.digest }}
+          POSTGRES: ${{ needs.postgres.outputs.digest }}
+        run: |
+          [[ $SQLITE =~ ^[0-9a-f]{64}$ && $SQLITE == "$POSTGRES" ]]
+          echo "Both backends tested source lock $SQLITE"
+
+      # No checkout, build artifacts or dependency code in the writer.
+      - name: Commit only a changed pair on the tested main revision
+        shell: bash
+        env:
+          QUERY: |
+            mutation($repo: String!, $head: GitObjectID!,
+                     $data: Base64String!) {
+              createCommitOnBranch(input: {
+                branch: {repositoryNameWithOwner: $repo, branchName: "main"}
+                expectedHeadOid: $head
+                message: {headline: "Update tested SimpleX revisions"}
+                fileChanges: {additions: [
+                  {path: "simplex.lock", contents: $data}
+                ]}
+              }) { commit { url } }
+            }
+          GH_TOKEN: ${{ github.token }}
+          CHAT: ${{ needs.resolve.outputs.chat }}
+          MQ: ${{ needs.resolve.outputs.mq }}
+        run: |
+          [[ $CHAT =~ ^[0-9a-f]{40}$ && $MQ =~ ^[0-9a-f]{40}$ ]]
+          printf '%s simplex-chat\n%s simplexmq\n' "$CHAT" "$MQ" > candidate
+          path="repos/$GITHUB_REPOSITORY/contents/simplex.lock"
+          gh api "$path?ref=$GITHUB_SHA" --jq .content | base64 -d > current
+          if cmp -s current candidate; then
+            echo "Both tested revisions are already recorded."
+            exit 0
+          fi
+          gh api graphql -f query="$QUERY" \
+            -f repo="$GITHUB_REPOSITORY" -f head="$GITHUB_SHA" \
+            -f data="$(base64 -w0 candidate)" \
+            --jq .data.createCommitOnBranch.commit.url
