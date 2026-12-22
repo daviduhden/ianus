@@ -1,0 +1,13 @@
+--- a/src/Simplex/Messaging/Agent/Store/AgentStore.hs
++++ b/src/Simplex/Messaging/Agent/Store/AgentStore.hs
+@@ -2931,8 +2931,10 @@
+
++#if !defined(dbPostgres)
+ -- | returns all connection queue credentials, the first queue is the primary one
+ getRcvQueueSubsByConnId_ :: DB.Connection -> ConnId -> IO (Maybe (NonEmpty RcvQueueSub))
+ getRcvQueueSubsByConnId_ db connId =
+   L.nonEmpty . sortBy primaryFirst . map toRcvQueueSub
+     <$> DB.query db (rcvQueueSubQuery <> " WHERE q.conn_id = ? AND q.deleted = 0") (Only connId)
++#endif
+
+ rcvQueueSubQuery :: Query

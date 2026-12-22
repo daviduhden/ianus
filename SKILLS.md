@@ -314,10 +314,12 @@ imports. Verify dependency patches in preparation order against the
 exact commits in the job log or source lock and any fixed archives.
 For unused imports, search the full upstream module including conditional
 backend branches. Check line numbers after earlier patch hunks have shifted
-the diagnostic location. For SimpleXMQ subscription lookups, preprocess
-AgentStore.hs with and without dbPostgres. Check that getConnSubs uses
-the batch helper on PostgreSQL and the single-connection helper on SQLite.
-Keep rcvQueueSubQuery and toRcvQueueSub available to both backends.
+the diagnostic location. Compare the pinned and candidate AgentStore.hs
+before changing the MQ subscription patch. MQ at 8fb4e2f lacks getConnSubs
+and its queue helpers. On older trees check that the legacy patch guards
+only getRcvQueueSubsByConnId_ for SQLite and leaves the shared query and
+decoder available to PostgreSQL. Verify the common warnings patch applies
+to both trees even when the legacy patch is skipped.
 
 In controller startup and admission hooks, distinguish database options
 from transaction handles and group records from CLI parser combinators.

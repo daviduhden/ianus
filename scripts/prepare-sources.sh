@@ -107,6 +107,13 @@ git apply --directory="$chat" patches/simplex-chat-quiet-group-rejection.patch
 git apply --directory="$mq" patches/simplexmq-retry.patch
 git apply --directory="$mq" patches/simplexmq-ipv6.patch
 git apply --directory="$mq" patches/simplexmq-build-warnings.patch
+# Older MQ trees define a SQLite-only helper outside the backend guard.
+if grep -F 'getRcvQueueSubsByConnId_' "$mq/src/Simplex/Messaging/Agent/Store/AgentStore.hs" >/dev/null; then
+	git apply --directory="$mq" patches/simplexmq-legacy-subscriptions.patch
+else
+	# Only a missing symbol is expected. Fail on read errors.
+	test "$?" -eq 1
+fi
 
 # Keep the unsigned FromField instances with the class and publish both
 # halves together. Only cabal.project.postgres selects this local library.

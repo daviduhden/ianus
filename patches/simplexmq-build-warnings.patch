@@ -62,7 +62,6 @@ index 0570525..2e9d917 100644
    NonEmpty (Maybe OperatorId, ProtoServerWithAuth p) ->
    (Set (Maybe OperatorId), Set TransportHost) ->
 diff --git a/src/Simplex/Messaging/Agent/Store/AgentStore.hs b/src/Simplex/Messaging/Agent/Store/AgentStore.hs
-index cc4b42b..9c1305b 100644
 --- a/src/Simplex/Messaging/Agent/Store/AgentStore.hs
 +++ b/src/Simplex/Messaging/Agent/Store/AgentStore.hs
 @@ -2758,5 +2758,5 @@ handleDBError = pure . Left . SEInternal . bshow
@@ -93,19 +92,7 @@ index cc4b42b..9c1305b 100644
 +#endif
 
  rowToConnData :: (UserId, ConnId, ConnectionMode, VersionSMPA, Maybe BoolInt, PrevExternalSndId, BoolInt, RatchetSyncState, PQSupport, Maybe UTCTime) -> (ConnData, ConnectionMode)
-@@ -2926,4 +2928,5 @@ toRcvQueue
-    in RcvQueue {userId, connId, server, rcvId, rcvPrivateKey, rcvDhSecret, e2ePrivKey, e2eDhSecret, sndId, queueMode, shortLink, rcvServiceAssoc, status, enableNtfs, clientNoticeId, dbQueueId, primary, dbReplaceQueueId, rcvSwchStatus, smpClientVersion, clientNtfCreds, deleteErrors}
-
-+#if !defined(dbPostgres)
- -- | returns all connection queue credentials, the first queue is the primary one
- getRcvQueueSubsByConnId_ :: DB.Connection -> ConnId -> IO (Maybe (NonEmpty RcvQueueSub))
-@@ -2931,4 +2934,5 @@ getRcvQueueSubsByConnId_ db connId =
-   L.nonEmpty . sortBy primaryFirst . map toRcvQueueSub
-     <$> DB.query db (rcvQueueSubQuery <> " WHERE q.conn_id = ? AND q.deleted = 0") (Only connId)
-+#endif
-
- rcvQueueSubQuery :: Query
-@@ -3300,9 +3304,11 @@ getRcvFileRedirects db rcvFileId = do
+@@ -3300,9 +3302,11 @@ getRcvFileRedirects db rcvFileId = do
 
  lockRcvFileForUpdate :: DB.Connection -> DBRcvFileId -> IO ()
 -lockRcvFileForUpdate db rcvFileId = do
@@ -119,7 +106,7 @@ index cc4b42b..9c1305b 100644
 +#endif
 
  getRcvFile :: DB.Connection -> DBRcvFileId -> IO (Either StoreError RcvFile)
-@@ -3602,9 +3608,11 @@ getSndFileIdByEntityId_ db sndFileEntityId =
+@@ -3602,9 +3606,11 @@ getSndFileIdByEntityId_ db sndFileEntityId =
 
  lockSndFileForUpdate :: DB.Connection -> DBSndFileId -> IO ()
 -lockSndFileForUpdate db sndFileId = do
