@@ -29,8 +29,9 @@ Use `python3 -B scripts/build-record.py guarded COMMAND ARG...` from
 the repository root after preparation. Keep compilation and tests inside
 one invocation. Publication of a new vendor/current and guarded builds
 share an exclusive directory lock. A conflicting operation fails. The
-wrapper rechecks the resolved directory, source record and patch hashes
-at exit. It cannot detect arbitrary edits inside an extracted tree.
+wrapper checks the resolved directory, source record, preparation inputs
+and patched tree before and after the command. A change that is reverted
+between checks may escape detection. A digest cannot authenticate its author.
 Use a trusted checkout and separate worktrees for parallel builds.
 
 Both standalone dispatches use the committed `simplex.lock` at their revision.
@@ -63,7 +64,8 @@ deployment. Compare the source locks and feed commits across both jobs.
 
 ## Build evidence
 
-Use one preparation per build. Do not prepare again during resolution,
+Finish all preparation and repeatability checks before the build.
+Do not prepare again during resolution,
 compilation, testing or evidence collection. Record the Ianus commit, the
 resolved Chat and MQ commits, host architecture, image digest, compiler and
 linker versions. Use the same build targets and warning flags as the manual

@@ -13,7 +13,7 @@
 -- GNU Affero General Public License along with this program.
 -- If not, see <https://www.gnu.org/licenses/>.
 with-compiler: ghc-9.14.2
-packages: . vendor/current/simplex-chat vendor/current/simplexmq vendor/current/aeson vendor/text-iso8601
+packages: . vendor/current/simplex-chat vendor/current/simplexmq vendor/current/aeson vendor/current/text-iso8601
           vendor/current/direct-sqlcipher vendor/current/sqlcipher-simple
           vendor/current/aeson/attoparsec-aeson vendor/current/yaml
 

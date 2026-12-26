@@ -21,6 +21,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -28,7 +29,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 CURRENT = ROOT / "vendor/current"
 SIMPLEX = {"simplex-chat", "simplexmq"}
-SNAPSHOT_ARCHIVES = {"aeson", "direct-sqlcipher", "postgresql-simple", "yaml"}
+SNAPSHOT_ARCHIVES = {"aeson", "direct-sqlcipher", "postgresql-simple", "text-iso8601", "yaml"}
 NATIVE = {"blst", "libbbs", "libntruprime", "libsecp256k1"}
 
 
@@ -52,15 +53,44 @@ def properties(values):
     ]
 
 
-def read_lock():
-    # The lock records Git IDs and hashes of downloaded archives and patches.
-    # It cannot establish that extracted files remained unchanged afterwards.
+def tree_digest(root):
+    """Cover paths, file types, executable bits, link targets and file contents."""
+    result = hashlib.sha256()
+
+    def visit(directory):
+        for path in sorted(directory.iterdir(), key=lambda p: os.fsencode(p.name)):
+            if path == root / "sources.lock":
+                continue
+            name = path.relative_to(root)
+            require(not path.name.endswith((".rej", ".orig")), f"Patch residue at {name}")
+            mode = path.lstat().st_mode
+            if stat.S_ISLNK(mode):
+                value = b"link " + os.fsencode(os.readlink(path))
+            elif stat.S_ISREG(mode):
+                kind = b"exec " if mode & 0o111 else b"file "
+                value = kind + digest(path).encode()
+            else:
+                require(stat.S_ISDIR(mode), f"Unexpected file type at {name}")
+                value = b"dir"
+            result.update(os.fsencode(name) + b"\0" + value + b"\0")
+            if stat.S_ISDIR(mode):
+                visit(path)
+
+    visit(root)
+    return result.hexdigest()
+
+
+def read_lock(current=CURRENT):
+    if current == CURRENT:
+        require(current.is_symlink(), "Missing snapshot symlink")
+    require(current.resolve().parent == ROOT / "vendor", "Unexpected snapshot location")
+    require(not (current / "sources.lock").is_symlink(), "Unexpected source lock link")
     records = {}
     require(
-        CURRENT.resolve().name == "snapshot-" + digest(CURRENT / "sources.lock"),
+        current.resolve().name == "snapshot-" + digest(current / "sources.lock"),
         "Source record differs from snapshot name",
     )
-    for line in (CURRENT / "sources.lock").read_text().splitlines():
+    for line in (current / "sources.lock").read_text().splitlines():
         sha, name = line.split()
         require(
             re.fullmatch(r"[a-f0-9]{40}(?:[a-f0-9]{24})?", sha), "Invalid source digest"
@@ -74,17 +104,35 @@ def read_lock():
     )
     for name in SIMPLEX | NATIVE | {"sqlcipher-simple"}:
         require(len(records[name]) == 40, "Expected a git commit for " + name)
-    for name in SNAPSHOT_ARCHIVES | {"text-iso8601"}:
+    for name in SNAPSHOT_ARCHIVES:
         require(len(records[name]) == 64, "Expected an archive digest for " + name)
-    patches = {
-        str(p.relative_to(ROOT)): digest(p) for p in (ROOT / "patches").glob("*.patch")
+    inputs = {
+        "simplex.lock", "cabal.project", "cabal.project.postgres",
+        "scripts/prepare-sources.sh", "scripts/build-record.py",
     }
-    require(
-        patches
-        and patches == {k: v for k, v in records.items() if k.startswith("patches/")},
-        "Patch set differs from preparation",
-    )
+    inputs.update(str(p.relative_to(ROOT)) for p in (ROOT / "patches").glob("*.patch"))
+    expected = inputs | SIMPLEX | NATIVE | SNAPSHOT_ARCHIVES | {"sqlcipher-simple", "tree"}
+    require(records.keys() == expected, "Source or patch set differs from preparation")
+    for name in sorted(inputs):
+        require(digest(ROOT / name) == records[name], f"Preparation input changed: {name}")
+    require(tree_digest(current) == records["tree"], "Prepared source tree changed")
     return records
+
+
+def select_snapshot(link):
+    """Validate the published directory under the same lock used by guarded builds."""
+    fd = os.open(ROOT / "vendor", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        target = os.readlink(link)
+        require(re.fullmatch("snapshot-[0-9a-f]{64}", target), "Invalid selection")
+        # A relative link will resolve from vendor only after the rename.
+        directory = CURRENT.parent / target
+        require(not directory.is_symlink(), "Unexpected snapshot redirect")
+        read_lock(directory)
+        os.replace(link, CURRENT)
+    finally:
+        os.close(fd)
 
 
 def validate_local(unit):
@@ -92,10 +140,8 @@ def validate_local(unit):
     source = unit["pkg-src"]
     if name == "attoparsec-aeson":
         parent = CURRENT / "aeson"
-    elif name in SIMPLEX | SNAPSHOT_ARCHIVES | {"sqlcipher-simple"}:
-        parent = CURRENT
     else:
-        parent = ROOT / "vendor"
+        parent = CURRENT
     directory = ROOT if name == "ianus" else parent / name
     require(
         source["type"] == "local"
@@ -389,6 +435,10 @@ def run_evidence(run):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    select = commands.add_parser("select")
+    select.add_argument("link", type=Path)
+    tree = commands.add_parser("tree")
+    tree.add_argument("directory", type=Path)
     guard = commands.add_parser("guarded")
     guard.add_argument("argv", nargs=argparse.REMAINDER)
     compare = commands.add_parser("compare-runs")
@@ -416,6 +466,12 @@ def main():
     audit.add_argument("record", type=Path)
     audit.add_argument("advisories", type=Path)
     args = parser.parse_args()
+    if args.command == "select":
+        select_snapshot(args.link)
+        return 0
+    if args.command == "tree":
+        print(tree_digest(args.directory), "tree")
+        return 0
     if args.command == "guarded":
         return guarded(args.argv)
     if args.command == "evidence":
@@ -436,6 +492,11 @@ def main():
                 "ianus",
                 "postgresql-simple",
                 "sqlcipher-simple",
+                "direct-sqlcipher",
+                "aeson",
+                "attoparsec-aeson",
+                "text-iso8601",
+                "yaml",
             }:
                 validate_local(unit)
         print(f"Verified {backend} for ianus, simplex-chat and simplexmq")
