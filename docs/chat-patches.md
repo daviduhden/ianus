@@ -1,0 +1,147 @@
+<!--
+Copyright (c) 2026, David Uhden Collado <david@uhden.dev>
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License
+as published by the Free Software Foundation, version 3.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+See the GNU Affero General Public License for more details.
+
+You should have received a copy of the
+GNU Affero General Public License along with this program.
+If not, see <https://www.gnu.org/licenses/>.
+-->
+
+# Maintaining the SimpleX Chat patches
+
+The [preparation script](../scripts/prepare-sources.sh) applies the three
+independent patches below in order. It does not rewrite the Chat package
+description, generate Chat modules, or edit Chat with text substitutions.
+Ianus selects the upstream client library and backend through Cabal flags.
+
+## Why these changes remain
+
+The review compared Chat
+[`d7fcafd`](https://github.com/simplex-chat/simplex-chat/tree/d7fcafd7aa09856f018d840536016ce8015cb6da),
+the [failed run's candidate](https://github.com/simplex-chat/simplex-chat/tree/2ef04c67267e3f00e84218a8dbe421d46805d63d)
+and [`92ed366`](https://github.com/simplex-chat/simplex-chat/tree/92ed3662d6602166cb83943c86fb42907726d404).
+The library version and minimum remote control versions changed. The patched
+modules and the local typed controller interfaces were unchanged. All three
+changes remain necessary on all three trees. Clean application alone cannot
+verify GHC diagnostics or the runtime behavior of either backend.
+
+1. [Constraint evidence](../patches/simplex-chat-constraint-evidence.patch)
+   replaces the client warnings patch introduced in `945b69c` and revised in
+   `623a92e` and `0110051`. GHC can report constraints that enforce a public
+   type boundary as redundant in an implementation. The existing
+   `constraints` dependency provides `withDict` to use that evidence without
+   changing the protocol and chat direction cases. Check `UserProtocol` in
+   `Operators` and `Library.Commands`, `ChatTypeI` in
+   `Library.Internal.mkChatItem_`, and `ChatTypeQuotable` in
+   `Store.Messages.getChatItemQuote_`. Keep the latter's type variable
+   distinct from the local polymorphic quote helper. Removing a restriction
+   can widen the API or move the warning to its callers. An Ianus adapter
+   cannot change warnings inside Chat. Retire each change when the unmodified
+   definition builds with warnings as errors on both backends and retains
+   those constraints. Historical import and SQLite helper fixes were already
+   retired before this review.
+2. [Command guards](../patches/simplex-chat-command-guards.patch) replace
+   the group command patch introduced in `f7b5439` and extended in
+   `19fd16e` and `7192b86`. Ianus supplies a native `ChatRef` and a read-only
+   check through `Ianus.Simplex.Command`. In `Library.Commands` only the
+   approved send, link and invitation deletion forms can reach this path.
+   The interpreter runs the check under the destination lock. The ordinary
+   typed entry point bypasses `preCmdHook`, and the parsed entry point runs
+   that hook before acquiring the lock. A check in Ianus alone would allow
+   authorization to change while waiting. Review all six lock sites for
+   earlier side effects. In particular, deletion must exclude notices and
+   owners, and Ianus must reread the same invited member under the lock.
+   Neither `APIGroupInfo` nor `APIGetGroupLink` may reacquire that lock.
+   A stale local view of a remote permission change remains possible.
+   Replace the patch when upstream provides equivalent checks inside these
+   locks. Review `PublicCommandSpec` and the private `GatewaySpec` fixture.
+3. [Quiet group rejection](../patches/simplex-chat-quiet-group-rejection.patch)
+   retains the opt-in policy from `cd14b9c`. `Ianus.Simplex.groupHooks`
+   enables the new `Controller.ChatHooks` field. On refusal,
+   `Library.Subscriber` uses its own `dropRequest` with the agent invitation
+   ID. The official `acceptMember` hook does not receive that ID. Returning
+   a rejection alone can persist a member and queue a reply even after the
+   admission budget is spent. The requester may receive no reply with this
+   option. Check all positional hook constructors and preserve the default
+   behavior for other clients. Remove the patch when the hook can discard an
+   invitation without either side effect.
+
+## Regenerating a change
+
+Read the original intent with `git log --follow -p -- patches/FILE.patch`.
+Inspect both upstream revisions, the CPP branches, and every Ianus caller.
+If a native interface now suffices, migrate the callers, remove the patch and
+its preparation entry together, and retain regression coverage.
+
+For each remaining change, start in the Ianus checkout. Set `CHAT` to an
+absolute path to a clean upstream Git repository containing both revisions
+and `REV` to the full candidate commit. Use a fresh set of directories for
+each patch.
+
+```sh
+set -eu
+original=$(mktemp -d)
+reference=$(mktemp -d)
+modified=$(mktemp -d)
+generated=$(mktemp -d)
+cp patches/simplex-chat-*.patch "$reference/"
+test "$(git -C "$CHAT" rev-parse --verify "$REV^{commit}")" = "$REV"
+git -C "$CHAT" archive -o "$original/chat.tar" "$REV" src
+tar -xf "$original/chat.tar" -C "$original"
+cp -R "$original/src" "$modified/"
+git -C "$modified" init -q
+git -C "$modified" add src
+```
+
+Implement the behavior directly in `$modified/src`. Keep unrelated edits
+out of the diff. Set `PATCH` to the reviewed patch basename. Preserve
+the license header and normalize only empty context lines.
+
+```sh
+git -C "$modified" diff --check
+git -C "$modified" diff --no-color --no-ext-diff -U3 > "$generated/change.diff"
+test -s "$generated/change.diff"
+head -n 14 "$reference/$PATCH" > "$generated/$PATCH"
+sed 's/^ $//' "$generated/change.diff" >> "$generated/$PATCH"
+git -C "$original" apply --check --whitespace=error-all "$generated/$PATCH"
+```
+
+Review the generated file, replace the intended patch, and verify the
+complete series from the checkout. Compare each modified file against the
+reviewed implementation. Run the same review for a failed job's exact SHA
+if it differs from both commits.
+
+```sh
+pin=$(awk '$2 == "simplex-chat" {print $1}' simplex.lock)
+set -- "$PWD"/patches/simplex-chat-constraint-evidence.patch \
+       "$PWD"/patches/simplex-chat-command-guards.patch \
+       "$PWD"/patches/simplex-chat-quiet-group-rejection.patch
+for sha in "$pin" "$REV"; do
+    check=$(mktemp -d)
+    git -C "$CHAT" archive -o "$check/chat.tar" "$sha" src
+    tar -xf "$check/chat.tar" -C "$check"
+    for patch do
+        git -C "$check" apply --check --whitespace=error-all "$patch"
+    done
+    for patch do
+        git -C "$check" apply --check --whitespace=error-all "$patch"
+        git -C "$check" apply --whitespace=error-all "$patch"
+    done
+    for patch do
+        git -C "$check" apply --check --reverse "$patch"
+    done
+done
+```
+
+The reverse check only inspects the result. Never reverse a failed patch
+automatically. Remove the temporary trees after review. Dispatch both backend
+checks and the daily updater for the reviewed Ianus commit. Only the updater
+may advance [the lock](../simplex.lock).

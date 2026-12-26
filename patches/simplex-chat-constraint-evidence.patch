@@ -13,42 +13,50 @@
 # GNU Affero General Public License along with this program.
 # If not, see <https://www.gnu.org/licenses/>.
 diff --git a/src/Simplex/Chat/Library/Commands.hs b/src/Simplex/Chat/Library/Commands.hs
-index e8dfee4..b796f93 100644
+index d72e673..e77cc3f 100644
 --- a/src/Simplex/Chat/Library/Commands.hs
 +++ b/src/Simplex/Chat/Library/Commands.hs
-@@ -5440,14 +5440,14 @@ data ConnectViaContactResult
+@@ -34,7 +34,7 @@ import Data.ByteString.Char8 (ByteString)
+ import qualified Data.ByteString.Char8 as B
+ import qualified Data.ByteString.Lazy.Char8 as LB
+ import Data.Char
+-import Data.Constraint (Dict (..))
++import Data.Constraint (Dict (..), withDict)
+ import Data.Either (fromRight, partitionEithers, rights)
+ import Data.Foldable (foldr')
+ import Data.Functor (($>))
+@@ -5442,14 +5442,14 @@ data ConnectViaContactResult
+   = CVRConnectedContact Contact
    | CVRSentInvitation Connection (Maybe Profile)
 
 -onlyProtocolServers :: UserProtocol p => SProtocolType p -> ([Maybe ServerOperator], [UserServer 'PSMP], [UserServer 'PXFTP], [UserChatRelay]) -> ([Maybe ServerOperator], [UserServer 'PSMP], [UserServer 'PXFTP], [UserChatRelay])
 -onlyProtocolServers p (operators, smpServers, xftpServers, _chatRelays) = case p of
--  SPSMP -> (operators, smpServers, [], [])
--  SPXFTP -> (operators, [], xftpServers, [])
 +onlyProtocolServers :: forall p. UserProtocol p => SProtocolType p -> ([Maybe ServerOperator], [UserServer 'PSMP], [UserServer 'PXFTP], [UserChatRelay]) -> ([Maybe ServerOperator], [UserServer 'PSMP], [UserServer 'PXFTP], [UserChatRelay])
-+onlyProtocolServers p (operators, smpServers, xftpServers, _chatRelays) = case (Dict :: Dict (UserProtocol p), p) of
-+  (Dict, SPSMP) -> (operators, smpServers, [], [])
-+  (Dict, SPXFTP) -> (operators, [], xftpServers, [])
++onlyProtocolServers p (operators, smpServers, xftpServers, _chatRelays) = withDict (Dict :: Dict (UserProtocol p)) $ case p of
+   SPSMP -> (operators, smpServers, [], [])
+   SPXFTP -> (operators, [], xftpServers, [])
 
  -- disable preset and replace custom servers (groupByOperator always adds custom)
  updatedServers :: forall p. UserProtocol p => SProtocolType p -> [AUserServer p] -> UserOperatorServers -> UpdatedUserOperatorServers
 -updatedServers p' srvs UserOperatorServers {operator, smpServers, xftpServers, chatRelays} = case p' of
--  SPSMP -> u (updateSrvs smpServers, map (AUS SDBStored) xftpServers, map (AUCR SDBStored) chatRelays)
--  SPXFTP -> u (map (AUS SDBStored) smpServers, updateSrvs xftpServers, map (AUCR SDBStored) chatRelays)
-+updatedServers p' srvs UserOperatorServers {operator, smpServers, xftpServers, chatRelays} = case (Dict :: Dict (UserProtocol p), p') of
-+  (Dict, SPSMP) -> u (updateSrvs smpServers, map (AUS SDBStored) xftpServers, map (AUCR SDBStored) chatRelays)
-+  (Dict, SPXFTP) -> u (map (AUS SDBStored) smpServers, updateSrvs xftpServers, map (AUCR SDBStored) chatRelays)
++updatedServers p' srvs UserOperatorServers {operator, smpServers, xftpServers, chatRelays} = withDict (Dict :: Dict (UserProtocol p)) $ case p' of
+   SPSMP -> u (updateSrvs smpServers, map (AUS SDBStored) xftpServers, map (AUCR SDBStored) chatRelays)
+   SPXFTP -> u (map (AUS SDBStored) smpServers, updateSrvs xftpServers, map (AUCR SDBStored) chatRelays)
    where
-     u = uncurry3 $ UpdatedUserOperatorServers operator
 diff --git a/src/Simplex/Chat/Library/Internal.hs b/src/Simplex/Chat/Library/Internal.hs
-index 6477634..9512f87 100644
+index 01fa9fe..80e09de 100644
 --- a/src/Simplex/Chat/Library/Internal.hs
 +++ b/src/Simplex/Chat/Library/Internal.hs
-@@ -35,4 +35,5 @@ import qualified Data.ByteString.Char8 as B
+@@ -34,6 +34,7 @@ import Data.ByteString.Char8 (ByteString)
+ import qualified Data.ByteString.Char8 as B
  import qualified Data.ByteString.Lazy.Char8 as LB
  import Data.Char (isDigit)
 +import Data.Constraint (Dict (..), withDict)
  import Data.Containers.ListUtils (nubOrd)
  import Data.Either (partitionEithers, rights)
-@@ -3171,6 +3172,6 @@ mkChatItem cd showGroupAsSender ciId content file quotedItem sharedMsgId itemFor
+ import Data.Fixed (div')
+@@ -3173,8 +3174,8 @@ mkChatItem cd showGroupAsSender ciId content file quotedItem sharedMsgId itemFor
+       hasLink_ = ciContentHasLink content ft_
     in mkChatItem_ cd showGroupAsSender ciId content ts file quotedItem sharedMsgId itemForwarded itemTimed live userMention MPNormal hasLink_ itemTs forwardedByMember msgVerified currentTs
 
 -mkChatItem_ :: (ChatTypeI c, MsgDirectionI d) => ChatDirection c d -> ShowGroupAsSender -> ChatItemId -> CIContent d -> (Text, ParsedMarkdown) -> Maybe (CIFile d) -> Maybe (CIQuote c) -> Maybe SharedMsgId -> Maybe CIForwardedFrom -> Maybe CITimed -> Bool -> Bool -> MsgPriority -> Bool -> ChatItemTs -> Maybe GroupMemberId -> Maybe MsgVerified -> UTCTime -> ChatItem c d
@@ -57,80 +65,68 @@ index 6477634..9512f87 100644
 +mkChatItem_ cd showGroupAsSender ciId content (itemText, ParsedMarkdown formattedText markdownBlocks) file quotedItem sharedMsgId itemForwarded itemTimed live userMention priority hasLink_ itemTs forwardedByMember msgVerified currentTs = withDict (Dict :: Dict (ChatTypeI c)) $
    let itemStatus = ciCreateStatus content
        editTimeLimit = userEditTimeLimit $ toChatInfo cd
+       meta = mkCIMeta ciId content itemText itemStatus Nothing sharedMsgId itemForwarded Nothing False itemTimed (justTrue live) userMention priority hasLink_ editTimeLimit currentTs itemTs forwardedByMember showGroupAsSender msgVerified currentTs currentTs
 diff --git a/src/Simplex/Chat/Operators.hs b/src/Simplex/Chat/Operators.hs
-index 8eebd4d..e93ef11 100644
+index 8eebd4d..cc1f2c9 100644
 --- a/src/Simplex/Chat/Operators.hs
 +++ b/src/Simplex/Chat/Operators.hs
-@@ -27,4 +27,5 @@ import qualified Data.Aeson as J
+@@ -26,6 +26,7 @@ import Data.Aeson (FromJSON (..), ToJSON (..))
+ import qualified Data.Aeson as J
  import qualified Data.Aeson.Encoding as JE
  import qualified Data.Aeson.TH as JQ
-+import Data.Constraint (Dict (..))
++import Data.Constraint (Dict (..), withDict)
  import Data.FileEmbed
  import Data.Foldable (foldMap')
-@@ -170,8 +171,8 @@ data ServerOperatorRoles = ServerOperatorRoles
+ import Data.Functor.Identity
+@@ -169,8 +170,8 @@ data ServerOperatorRoles = ServerOperatorRoles
+   }
    deriving (Show)
 
 -operatorRoles :: UserProtocol p => SProtocolType p -> ServerOperator -> ServerRoles
 -operatorRoles p op = case p of
--  SPSMP -> smpRoles op
--  SPXFTP -> xftpRoles op
 +operatorRoles :: forall p. UserProtocol p => SProtocolType p -> ServerOperator -> ServerRoles
-+operatorRoles p op = case (Dict :: Dict (UserProtocol p), p) of
-+  (Dict, SPSMP) -> smpRoles op
-+  (Dict, SPXFTP) -> xftpRoles op
++operatorRoles p op = withDict (Dict :: Dict (UserProtocol p)) $ case p of
+   SPSMP -> smpRoles op
+   SPXFTP -> xftpRoles op
 
- data ServerRolesOverride = ServerRolesOverride
-@@ -322,13 +323,13 @@ pOperator :: PresetOperator -> Maybe NewServerOperator
+@@ -321,13 +322,13 @@ data PresetOperator = PresetOperator
+ pOperator :: PresetOperator -> Maybe NewServerOperator
  pOperator PresetOperator {operator} = operator
 
 -pServers :: UserProtocol p => SProtocolType p -> PresetOperator -> [NewUserServer p]
 -pServers p PresetOperator {smp, xftp} = case p of
--  SPSMP -> smp
--  SPXFTP -> xftp
 +pServers :: forall p. UserProtocol p => SProtocolType p -> PresetOperator -> [NewUserServer p]
-+pServers p PresetOperator {smp, xftp} = case (Dict :: Dict (UserProtocol p), p) of
-+  (Dict, SPSMP) -> smp
-+  (Dict, SPXFTP) -> xftp
++pServers p PresetOperator {smp, xftp} = withDict (Dict :: Dict (UserProtocol p)) $ case p of
+   SPSMP -> smp
+   SPXFTP -> xftp
 
 -operatorServersToUse :: UserProtocol p => SProtocolType p -> PresetOperator -> Int
 -operatorServersToUse p PresetOperator {useSMP, useXFTP} = case p of
--  SPSMP -> useSMP
--  SPXFTP -> useXFTP
 +operatorServersToUse :: forall p. UserProtocol p => SProtocolType p -> PresetOperator -> Int
-+operatorServersToUse p PresetOperator {useSMP, useXFTP} = case (Dict :: Dict (UserProtocol p), p) of
-+  (Dict, SPSMP) -> useSMP
-+  (Dict, SPXFTP) -> useXFTP
++operatorServersToUse p PresetOperator {useSMP, useXFTP} = withDict (Dict :: Dict (UserProtocol p)) $ case p of
+   SPSMP -> useSMP
+   SPXFTP -> useXFTP
 
- presetServer' :: Bool -> ProtocolServer p -> NewUserServer p
 diff --git a/src/Simplex/Chat/Store/Messages.hs b/src/Simplex/Chat/Store/Messages.hs
-index 0789b55..6c27045 100644
+index 0789b55..bda1c9b 100644
 --- a/src/Simplex/Chat/Store/Messages.hs
 +++ b/src/Simplex/Chat/Store/Messages.hs
-@@ -156,4 +156,5 @@ import Control.Monad.IO.Class
- import Crypto.Random (ChaChaDRG)
+@@ -157,6 +157,7 @@ import Crypto.Random (ChaChaDRG)
  import Data.Bifunctor (first)
-+import Data.Constraint (Dict (..))
  import Data.ByteString.Char8 (ByteString)
  import Data.Char (toLower)
-@@ -681,10 +682,10 @@ insertChatItemMessage_ :: DB.Connection -> ChatItemId -> MessageId -> UTCTime ->
++import Data.Constraint (Dict (..), withDict)
+ import Data.Either (fromRight, rights)
+ import Data.Int (Int64)
+ import Data.List (sortBy)
+@@ -680,8 +681,8 @@ ciTimedRow _ = (Nothing, Nothing)
+ insertChatItemMessage_ :: DB.Connection -> ChatItemId -> MessageId -> UTCTime -> IO ()
  insertChatItemMessage_ db ciId msgId ts = DB.execute db "INSERT INTO chat_item_messages (chat_item_id, message_id, created_at, updated_at) VALUES (?,?,?,?)" (ciId, msgId, ts, ts)
 
 -getChatItemQuote_ :: ChatTypeQuotable c => DB.Connection -> User -> ChatDirection c 'MDRcv -> QuotedMsg -> IO (CIQuote c)
-+getChatItemQuote_ :: forall chat. ChatTypeQuotable chat => DB.Connection -> User -> ChatDirection chat 'MDRcv -> QuotedMsg -> IO (CIQuote chat)
- getChatItemQuote_ db User {userId, userContactId} chatDirection QuotedMsg {msgRef = MsgRef {msgId, sentAt, sent, memberId}, content} = do
+-getChatItemQuote_ db User {userId, userContactId} chatDirection QuotedMsg {msgRef = MsgRef {msgId, sentAt, sent, memberId}, content} = do
++getChatItemQuote_ :: forall quoted. ChatTypeQuotable quoted => DB.Connection -> User -> ChatDirection quoted 'MDRcv -> QuotedMsg -> IO (CIQuote quoted)
++getChatItemQuote_ db User {userId, userContactId} chatDirection QuotedMsg {msgRef = MsgRef {msgId, sentAt, sent, memberId}, content} = withDict (Dict :: Dict (ChatTypeQuotable quoted)) $ do
    currentTs <- getCurrentTime
--  case chatDirection of
--    CDDirectRcv Contact {contactId} -> getDirectChatItemQuote_ contactId (not sent)
--    CDGroupRcv GroupInfo {groupId, membership = GroupMember {memberId = userMemberId}} _s sender@GroupMember {groupMemberId = senderGMId, memberId = senderMemberId} ->
-+  case (Dict :: Dict (ChatTypeQuotable chat), chatDirection) of
-+    (Dict, CDDirectRcv Contact {contactId}) -> getDirectChatItemQuote_ contactId (not sent)
-+    (Dict, CDGroupRcv GroupInfo {groupId, membership = GroupMember {memberId = userMemberId}} _s sender@GroupMember {groupMemberId = senderGMId, memberId = senderMemberId}) ->
-       case memberId of
-         Just mId
-@@ -693,5 +694,5 @@ getChatItemQuote_ db User {userId, userContactId} chatDirection QuotedMsg {msgRe
-           | otherwise -> getGroupChatItemQuote_ currentTs groupId mId
-         _ -> pure . ciQuote Nothing $ CIQGroupRcv Nothing
--    CDChannelRcv GroupInfo {groupId, membership = GroupMember {memberId = userMemberId}} _s ->
-+    (Dict, CDChannelRcv GroupInfo {groupId, membership = GroupMember {memberId = userMemberId}} _s) ->
-       case memberId of
-         Just mId
+   case chatDirection of
+     CDDirectRcv Contact {contactId} -> getDirectChatItemQuote_ contactId (not sent)

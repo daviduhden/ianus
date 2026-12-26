@@ -51,7 +51,7 @@ import Ianus.Simplex
 import Ianus.Storage (addressRevoked, clearRevocation, databasePrefix, recordRevocation)
 import ProfileIntegration (profileIntegration)
 import Simplex.Chat.Controller (ChatCommand (APIAddMember, APIConnect, APICreateGroupLink, APIDeleteChat, APIDeleteGroupLink, APIListGroups, APIListMembers, APIMembersRole, APINewGroup, APISendMessages, APISetChatItemTTL, APISetChatTTL, APIShowMyAddress, APIUpdateChatItem, ListContacts, ShowActiveUser), ChatController (chatStore), ChatDeleteMode (CDMFull), ChatResponse (CRActiveUser, CRChatItemUpdated, CRCmdOk, CRContactsList, CRGroupCreated, CRGroupLinkCreated, CRGroupLinkDeleted, CRGroupMembers, CRGroupsList, CRMembersRoleUser, CRNewChatItems, CRSentConfirmation, CRSentGroupInvitation, CRSentInvitation, CRUserContactLink), ComposedMessage (ComposedMessage), SendRef (SRDirect, SRGroup), UpdatedMessage (UpdatedMessage))
-import Simplex.Chat.Library.Commands (execGuardedGroupCommand)
+import Simplex.Chat.Library.Commands (execGuardedChatCommand)
 import Simplex.Chat.Messages (ChatRef (ChatRef), ChatType (CTDirect, CTGroup), aChatItemId)
 import Simplex.Chat.Protocol (MsgContent (MCText), MsgPriority (MPNormal))
 import Simplex.Chat.Store (AddressSettings (AddressSettings, autoReply), UserContactLink (UserContactLink, addressSettings), withTransaction)
@@ -334,10 +334,16 @@ runGatewayTests example root = do
             -- Simulate a stale observation at the last possible guard.
             -- A refusal must run before any local deletion side effects.
             called <- newIORef False
-            let decline = APIDeleteChat (ChatRef CTGroup first Nothing) (CDMFull False) Nothing
+            let destination = ChatRef CTGroup first Nothing
+                decline = APIDeleteChat destination (CDMFull False) Nothing
                 changed = writeIORef called True >> throwIO (AdminError "Membership changed.")
+            forM_ [ChatRef CTDirect first Nothing, ChatRef CTGroup (first + 1) Nothing] $ \other -> do
+                rejected <- withGatewayController gw $ \_ controller ->
+                    runReaderT (execGuardedChatCommand other changed decline) controller
+                check "wrong destination rejected" $ either (const True) (const False) rejected
+                check "wrong destination never entered the guard" . not =<< readIORef called
             refusal <- try $ withGatewayController gw $ \_ controller ->
-                runReaderT (execGuardedGroupCommand first changed decline) controller
+                runReaderT (execGuardedChatCommand destination changed decline) controller
             readIORef called >>= check "controller entered the final invitation guard"
             check "guard prevented deletion" $ case refusal of
                 Left (AdminError _) -> True

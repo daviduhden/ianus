@@ -101,8 +101,8 @@ native_source libsecp256k1 bitcoin-core/secp256k1
 # Preserve non-executable stack flags on x86-64 ELF.
 sed -i 's/^\([.]section[[:space:]][[:space:]]*[.]note[.]GNU-stack,""\),@progbits$/\1/' "$mq"/cbits/blst/build/elf/*-x86_64.s
 
-git apply --directory="$chat" patches/simplex-chat-client-warnings.patch
-git apply --directory="$chat" patches/simplex-chat-group-command-guard.patch
+git apply --directory="$chat" patches/simplex-chat-constraint-evidence.patch
+git apply --directory="$chat" patches/simplex-chat-command-guards.patch
 git apply --directory="$chat" patches/simplex-chat-quiet-group-rejection.patch
 git apply --directory="$mq" patches/simplexmq-retry.patch
 git apply --directory="$mq" patches/simplexmq-ipv6.patch

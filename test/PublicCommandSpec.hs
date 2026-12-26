@@ -22,6 +22,7 @@ import Control.Exception (IOException, try)
 import Control.Monad (unless)
 import Data.Either (isLeft)
 import Data.IORef (modifyIORef', newIORef, readIORef)
+import Data.List.NonEmpty (NonEmpty ((:|)))
 import Data.Set qualified as Set
 import Data.Text qualified as T
 import Data.Time.Clock (addUTCTime)
@@ -30,7 +31,10 @@ import Ianus.Contact (DeliveryOutcome (..), admissionAttempt, trackDelivery)
 import Ianus.InvitationRole
 import Ianus.Public.Command (DirectChannelRequest (..), directChannelRequest, directCommand, emptySubscriptionGate, expiredByOtherSubscription, freshPublicTimestamp, matchesPublicCommand, privateLinkAllowed, quoteDirectCommand, subscriptionAvailable, updateSubscriptions)
 import Ianus.RateLimit (QueueResult (..), emptyWindow, tryEnqueuePublic)
-import Simplex.Chat.Messages (ChatType (CTDirect, CTGroup, CTLocal))
+import Simplex.Chat.Controller (ChatCommand (APICreateGroupLink, APIDeleteChat, APIDeleteGroupLink, APIGroupLinkMemberRole, APISendMessages, ShowActiveUser), ChatDeleteMode (CDMFull), ComposedMessage (ComposedMessage), SendRef (SRDirect, SRGroup), defaultChatHooks, dropRejectedGroupRequests)
+import Simplex.Chat.Library.Commands (guardedChatRef)
+import Simplex.Chat.Messages (ChatRef (ChatRef), ChatType (CTDirect, CTGroup, CTLocal), GroupChatScope (GCSMemberSupport))
+import Simplex.Chat.Protocol (MsgContent (MCText), MsgPriority (MPNormal))
 import Simplex.Chat.Types (GroupType (..))
 import Simplex.Chat.Types.Preferences (DirectMessagesGroupPreference (DirectMessagesGroupPreference), FullGroupPreferences (directMessages), GroupFeatureEnabled (FEOff, FEOn), defaultGroupPrefs)
 import Simplex.Chat.Types.Shared (GroupMemberRole (GRAdmin, GRMember, GRModerator, GRObserver, GROwner, GRRelay, GRUnknown))
@@ -41,6 +45,34 @@ publicCommandTests = do
     let check label value = unless value $ fail label
         group = matchesPublicCommand CTGroup
         direct = matchesPublicCommand CTDirect
+        destination = ChatRef CTGroup 7 Nothing
+        body = ComposedMessage Nothing Nothing (MCText "/link") mempty MPNormal :| []
+        send target = APISendMessages target False Nothing False body
+    check "quiet rejection requires explicit opt-in" $ not (dropRejectedGroupRequests defaultChatHooks)
+    check "guard distinguishes identical group and contact IDs" $
+        guardedChatRef (send (SRDirect 7)) == Just (ChatRef CTDirect 7 Nothing)
+            && guardedChatRef (send (SRGroup 7 Nothing False)) == Just destination
+    check "guard accepts ordinary link operations and a silent decline" $
+        all
+            ((== Just destination) . guardedChatRef)
+            [ APICreateGroupLink 7 GRObserver
+            , APIGroupLinkMemberRole 7 GRMember
+            , APIDeleteGroupLink 7
+            , APIDeleteChat destination (CDMFull False) Nothing
+            ]
+    check "guard refuses other scopes, roles, message modes and commands" $
+        all
+            ((== Nothing) . guardedChatRef)
+            [ send (SRGroup 7 (Just (GCSMemberSupport Nothing)) False)
+            , send (SRGroup 7 Nothing True)
+            , APISendMessages (SRDirect 7) True Nothing False body
+            , APISendMessages (SRDirect 7) False (Just 1) False body
+            , APISendMessages (SRDirect 7) False Nothing True body
+            , APICreateGroupLink 7 GRAdmin
+            , APIGroupLinkMemberRole 7 GRRelay
+            , APIDeleteChat destination (CDMFull True) Nothing
+            , ShowActiveUser
+            ]
     check "only native relay channels have channel semantics" $
         classifyChat False Nothing == Just OrdinaryGroup
             && classifyChat False (Just GTGroup) == Just OrdinaryGroup
