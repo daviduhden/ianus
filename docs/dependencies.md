@@ -32,11 +32,24 @@ resolves `refs/heads/master` independently for
 [SimpleXMQ](https://github.com/simplex-chat/simplexmq). To retry the whole
 selection on demand, use `gh workflow run update-simplex.yml --ref main`.
 
-Both reusable workflows receive the same pair in separate read-only jobs.
-They replace the revision file in their disposable checkouts and run the
-normal checks even when neither upstream changed. The publication job
-requires both successes and equal SHA-256 digests of the complete source
-locks. A private advisory review warning still requires operator triage.
+The resolver compares the candidate with the file at the triggering commit.
+Both reusable workflows receive that pair in separate read-only jobs. They
+replace the revision file only in their disposable checkouts and run even
+when neither upstream changed. Each job prepares twice from scratch,
+compares the manifests and retains its `sources.lock` artifact for 14 days.
+The job checks the manifest again after the build. A separate read-only job
+requires both successes and equal SHA-256 digests before a changed pair can
+reach the writer. A private advisory warning still requires operator triage.
+
+The hosted checks use fresh build directories. They download the GHCup
+binary and metadata with bounded retries and verify both SHA-256 values.
+If the raw metadata download fails, the GitHub contents API supplies
+the same revision. A checksum mismatch stops the job on either path.
+When updating the compiler or runner, review the metadata commit in
+[check.sh](../.github/check.sh), check both tool entries for the target
+platform and update its digest together with the revision. A download
+failure before tool selection can leave a fresh runner without metadata.
+Check the first HTTP error before investigating solver or compiler output.
 
 Only the isolated writer receives repository write access. It constructs
 the two rows from the resolver outputs without checking out or executing
@@ -55,16 +68,31 @@ native gitlinks, patches, controller constructors, lock ownership, migrations,
 SQL columns, relay selection and subscriber behavior. Git object IDs identify
 content. They cannot establish upstream trust, patch semantics or ABI
 compatibility. SHA-256 digests check the fixed Aeson, text-iso8601,
-direct-sqlcipher, yaml and postgresql-simple archives. The record includes local patch hashes.
+direct-sqlcipher, yaml and postgresql-simple archives.
+The record also identifies the local patches, revision file, Cabal projects,
+preparation and inventory scripts, and the complete patched tree. The tree
+digest excludes the manifest itself. Its inputs include relative paths,
+file types, executable flags, contents and symbolic link targets.
+
+Preparation checks each patch before applying it and verifies its result
+with a reverse dry run before the next change. Later driver patches can
+change context used by earlier ones. Every patch file must appear exactly
+once in the explicit series. Missing files, rejected hunks, leftover
+`.orig` or `.rej` files, and unreviewed MQ native gitlinks stop selection.
+When a patch fails, compare the selected revisions and the named file in
+the failing job with the last passing pair. Inspect the upstream change
+before deciding whether to remove or regenerate a patch. See the
+[Chat patch review and regeneration procedure](chat-patches.md).
 
 [SimpleX Chat 676efa9](https://github.com/simplex-chat/simplex-chat/commit/676efa9bcae6d247dc38814315e94e4242c4948d)
 and [SimpleXMQ ab2e289](https://github.com/simplex-chat/simplexmq/commit/ab2e289de9d02ca229c26c05df2660c3075819e6)
 use the GHC 9.14 boot libraries. Ianus shares their Hackage index state,
 SOCKS and CBOR revisions and uses ram for Data.ByteArray. Chat now
-provides the GHC 9.14.2 library changes directly. Source preparation
-applies only the Chat warning fixes, group command guard and quiet
-rejection patches. Prepare a fresh snapshot after updating Ianus so
-the source record reflects the smaller patch set.
+provides the GHC 9.14.2 library changes directly. The three local Chat changes
+cover constraint evidence, command authorization and quiet group rejection.
+MQ removed the unused subscription helper in
+[165ac04](https://github.com/simplex-chat/simplexmq/commit/165ac049c35a476a1cb1f43da78cb2e6ea7d054a).
+Both supported trees omit it, so preparation has no conditional patch for it.
 
 The MQ library builds native sources from blst, libbbs, libntruprime and
 libsecp256k1. Preparation fetches each exact gitlink from its approved
@@ -199,8 +227,8 @@ archive digests, `sources.lock`, applied patch digests and dist-newstyle/cache/p
 Resolve and freeze the plan on each target before comparing it with the other
 architecture. Compare like-for-like rebuilds using a preserved copy of the
 prepared input trees and a populated local package cache in an isolated lab.
-Re-running preparation samples moving branches. Keep both resulting binaries
-and hashes with their build records. The source record covers only part of
+Re-running preparation reads the same pair until `simplex.lock` changes.
+Keep both resulting binaries and hashes with their build records. The source record covers only part of
 the dependency graph. Verify byte-level reproducibility separately.
 
 ## Security advisory review
@@ -224,7 +252,7 @@ changing the amalgamation. [SQLCipher release notes](https://discuss.zetetic.net
 and [SQLite vulnerability assessments](https://www.sqlite.org/cves.html).
 
 Check the plan for [Aeson 2.2.5.1](https://github.com/simplex-chat/aeson/tree/ffd6c0d89ab02b06991d8157724ba95885a72b34)
-from `vendor/current/aeson` and text-iso8601 0.1.1.2 from its own directory.
+from `vendor/current/aeson` and text-iso8601 0.1.1.2 from `vendor/current/text-iso8601`.
 The same archive supplies `attoparsec-aeson` 2.2.2.1. Its parser sources
 match 2.2.2.0 and the manifest uses HTTPS for the upstream repository.
 The client builds omit the server-only Warp fork. Cabal would otherwise
@@ -298,20 +326,3 @@ ConfigSpec exercises the patched public and authenticated-server encoders.
 Recheck every MQ patch in preparation order at each commit.
 Test real IPv6 link exchange with
 the operator's private relay before deploying the change.
-
-### Group command authorization
-
-The small Chat command guard in `patches/simplex-chat-group-command-guard.patch`
-exposes checked entry points for direct and main-group text submission,
-group link creation, explicit role changes and revocation, and pending group rejection. The official
-interpreter invokes the local check inside the contact or group lock.
-Keep checks read-only under those locks and reject unrelated command shapes. Keep the existing interpreter behavior for ordinary callers.
-Review lock acquisition in the subscriber, APIGroupInfo and APIGetGroupLink
-for every new Chat revision. A permission change that has not
-yet reached the local subscriber remains outside this guarantee.
-
-The opt-in `simplex-chat-quiet-group-rejection.patch` reuses the
-subscriber's discard operation for group-link refusals. Without this option,
-a rejected request from a recent client can create a persistent member and
-queue a rejection reply even after Ianus has exhausted its admission budget.
-Other Chat clients retain their original rejection behavior.

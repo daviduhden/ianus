@@ -27,6 +27,8 @@ or production verification. Builds use the SimpleX Chat and SimpleXMQ
 commits in [simplex.lock](simplex.lock). The [daily workflow](.github/workflows/update-simplex.yml)
 tests both upstream `master` tips together on SQLite and PostgreSQL before
 updating that file. Retain `vendor/current/sources.lock` with the build.
+See the [daily checks](docs/dependencies.md#daily-updates) and
+[Chat patch maintenance guide](docs/chat-patches.md).
 
 SQLite with SQLCipher is the default identity backend. An optional
 [PostgreSQL build](docs/postgresql.md) stores the Ianus link registry, SimpleX Chat

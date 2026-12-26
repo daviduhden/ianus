@@ -36,7 +36,7 @@ with `--with-compiler`. SimpleXMQ requires base 4.22 and template-haskell
 that still provides GHC 9.6 cannot build this revision. On Debian 13
 and Kicksecure use development tools including gcc, g++, make, git, curl,
 pkg-config, libgmp-dev, libffi-dev, libnuma-dev, libssl-dev and zlib1g-dev.
-Source preparation also requires GNU coreutils, sed, diffutils, tar and
+Source preparation also requires Python 3.9+, GNU coreutils, sed, diffutils, tar and
 trusted HTTPS CA roots.
 Allow sufficient disk for a native GHC build; build with -j1 on low-memory
 machines. Verify native library linkage on the target system.
@@ -62,7 +62,9 @@ snapshot. A running daemon never fetches code.
 
 Inspect and retain `vendor/current/sources.lock` with the build plan. It
 records the revisions selected for that preparation. A guarded build
-rejects stale SimpleX revisions. Upstream changes can break a patch, package
+rejects stale revisions and changes to the prepared tree.
+Use a fresh build directory after switching revisions or backends.
+Upstream changes can break a patch, package
 constraint, schema assumption or runtime behavior. Stop on failure, review
 the [dependency checklist](docs/dependencies.md) and repeat preparation
 after resolving incompatibilities. Avoid concurrent preparation and builds
@@ -352,7 +354,9 @@ committed revisions manually, use the same workflows.
 Dispatch [check.yml](.github/workflows/check.yml) for the default SQLite3
 and SQLCipher build or [check-postgres.yml](.github/workflows/check-postgres.yml)
 for PostgreSQL with libpq. Each workflow verifies the storage driver for Ianus,
-SimpleX Chat and SimpleXMQ, prepares fresh SimpleX sources,
+SimpleX Chat and SimpleXMQ, compares two clean preparations,
 builds the executable and both test suites with warnings treated as errors,
 checks the backend reported by `ianus version` and runs the unit suite.
+The hosted tests migrate and reopen disposable identity stores. The
+PostgreSQL job uses a private Unix socket and a temporary cluster.
 Run integration tests separately with disposable state and private relays.

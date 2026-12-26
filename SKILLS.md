@@ -29,15 +29,13 @@ Review both branches of Ianus.Database and Ianus.StoreOptions against
 Simplex.Chat.Options.DB and the agent store selected by client_postgres.
 Check the Cabal plan for matching flags in all three packages. Compare
 SQLite and PostgreSQL column types, byte encodings and query limits.
-When rebasing the Chat warnings patch, check both branches of
-getSupportScopeMembersByIndexes. SQLite calls getSupportScopeMemberByIndex
-for each index while PostgreSQL uses a single query. Keep the helper's
-CPP guard aligned with its caller and verify both builds with -Werror.
-In Chat's Library.Commands, check whether sortOn is still used only by
-SlowSQLQueries before moving it out of the SQLite import block.
+Trace guardedChatRef through each destination lock. Compare direct and
+group commands with the same numeric ID and reject scoped sends. Check
+the default ChatHooks constructor separately from the Ianus opt-in.
+Use [the patch procedure](docs/chat-patches.md) on the pin and candidate.
 Verify a missing schema or local binding stops startup before migration.
 Check the PostgreSQL plan selects vendor/current/postgresql-simple. Apply
-both PostgreSQL patches against the recorded sources and confirm there is
+the PostgreSQL patches against the recorded sources and confirm there is
 one FromField instance each for Word16 and Word32 in the class module.
 Preserve Int64 range checks and recheck all libpq result constructors
 without weakening -Werror. For a live test use zero, the maximum, negative
@@ -231,8 +229,11 @@ CodeQL workflow to avoid conflicting with default setup.
 
 Use check.yml for SQLite3
 with SQLCipher and check-postgres.yml for PostgreSQL. Review the shared
-`.github/check.sh` and `.github/build.sh` with both callers. Verify that every
-Cabal step uses the selected project and that the binary reports the
+`.github/prepare.sh`, `.github/check.sh` and `.github/build.sh` with both callers.
+Check GHCup metadata and its digest against the selected tool releases.
+For hosted PostgreSQL tests, verify pgcrypto availability and restrict
+IANUS_CI_PG_SOCKET to the fresh cluster in the private job directory.
+Verify that every Cabal step uses the selected project and that the binary reports the
 expected backend before running unit tests.
 
 Use .sh for POSIX shell scripts and .ksh for Korn shell scripts. When renaming one,
@@ -261,8 +262,8 @@ return ColumnOutOfBounds with the one-based column number.
 Verify GHC 9.14.2 and cabal-install 3.16.1.0 in the runner and the
 inventory. Chat supplies its own GHC 9.14 support since 676efa9.
 Compare the library stanza and both client_postgres branches before
-updating the Chat patches. Apply the warning fixes directly to upstream
-sources, then check the group command guard and quiet rejection in order.
+updating the Chat patches. Verify each patch independently on clean
+sources, then check the series in preparation order and test that a second application fails.
 Keep the TLS deprecation exception confined to Transport.Finished. Compare
 client Finished bytes on full and resumed TLS 1.2 and TLS 1.3 before
 changing either accessor.
@@ -314,12 +315,11 @@ imports. Verify dependency patches in preparation order against the
 exact commits in the job log or source lock and any fixed archives.
 For unused imports, search the full upstream module including conditional
 backend branches. Check line numbers after earlier patch hunks have shifted
-the diagnostic location. Compare the pinned and candidate AgentStore.hs
-before changing the MQ subscription patch. MQ at 8fb4e2f lacks getConnSubs
-and its queue helpers. On older trees check that the legacy patch guards
-only getRcvQueueSubsByConnId_ for SQLite and leaves the shared query and
-decoder available to PostgreSQL. Verify the common warnings patch applies
-to both trees even when the legacy patch is skipped.
+the diagnostic location. When upstream removes a helper,
+review its callers on both the pinned and candidate trees. Retire a patch
+whose target disappeared from both. Compare the tree digest as well as
+each input hash in both source manifests. Keep all prepared Cabal packages
+under the selected snapshot and build outputs outside it.
 
 In controller startup and admission hooks, distinguish database options
 from transaction handles and group records from CLI parser combinators.
