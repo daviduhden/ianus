@@ -109,7 +109,7 @@ test-suite ianus-unit
   ghc-options: -threaded
   build-depends:
     base, aeson, async, bytestring, containers, directory, filepath, ianus,
-    network, QuickCheck, simplex-chat, simplexmq, stm, text, time, unix
+    mtl, network, QuickCheck, simplex-chat, simplexmq, stm, text, time, unix
 
 test-suite ianus-integration
   import: settings

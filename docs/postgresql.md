@@ -69,6 +69,11 @@ build and SQLite deployment scripts select SQLite by default.
    identity, including one shared by the link registry and session advisory lock. Connect
    directly to one writable primary. Transaction pooling, load balancing
    across servers and simultaneous active replicas are unsupported.
+
+   Have the database administrator install `pgcrypto` in the `public`
+   schema of the dedicated database. The MQ service queue triggers call
+   `public.digest(bytea, text)`. Check that the service login can use
+   that function after installation and after restoring a backup.
 2. Use a new private state directory and a separate private runtime
    directory, owned by the daemon account, mode 0700. Install the binary
    reported above with `scripts/install.sh --postgresql PATH-TO-IANUS`.
@@ -204,6 +209,13 @@ stop and inspect both sides. Never delete the binding to bypass a failed
 check. A new init with empty local state creates a different identity.
 
 ## Manual validation
+
+The hosted PostgreSQL job gives the unit suite a fresh cluster on a
+private Unix socket through `IANUS_CI_PG_SOCKET`. It applies the Chat and
+MQ migrations, creates a linked user, closes both stores, and verifies
+the identity after reopening with schema creation disabled. It also checks
+unsigned field conversions at and beyond their limits. This fixture uses
+no relay. Leave the CI variable unset for local tests.
 
 Use the [private relay lab](validation.md) and a disposable local cluster
 with a fresh ianus_test database, port 5432, trusted private Unix socket

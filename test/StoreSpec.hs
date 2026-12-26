@@ -19,12 +19,32 @@ module StoreSpec (storeTests) where
 
 import Control.Exception (bracket, try)
 import Control.Monad (unless)
+import Control.Monad.Except (runExceptT)
 import Data.ByteString qualified as B
+import Data.Time.Clock (getCurrentTime)
 import Ianus.Security (AdminError)
 import Ianus.Storage
-#ifndef dbPostgres
+import Simplex.Chat.Options.DB (ChatDbOpts (..), agentSuffix, chatDBFunctions, chatSuffix, toDBOpts)
+import Simplex.Chat.Store (createChatStore, withTransaction)
+import Simplex.Chat.Store.Profiles (createUserRecordAt, getUsers)
+import Simplex.Chat.Types (AgentUserId (..), User (User, activeUser, userId), aUserId, profileFromName)
+import Simplex.Messaging.Agent.Env.SQLite (createAgentStore)
+import Simplex.Messaging.Agent.Store.AgentStore (createUserRecord, getUserIds)
+import Simplex.Messaging.Agent.Store.Common (DBStore (dbNew))
+import Simplex.Messaging.Agent.Store.Interface (closeDBStore)
+import Simplex.Messaging.Agent.Store.Shared (MigrationConfig (MigrationConfig), MigrationConfirmation (MCYesUp))
+#if defined(dbPostgres)
+import Data.Char (isAlphaNum, isAscii)
+import Data.Either (isLeft)
+import Data.List (stripPrefix)
+import Data.Word (Word16, Word32)
+import Database.PostgreSQL.Simple qualified as PG
+import System.Directory (doesFileExist)
+import System.Environment (lookupEnv)
+#else
 import Simplex.Messaging.Agent.Store.DB qualified as DB
 import Simplex.Messaging.Agent.Store.SQLite.DB (TrackQueries (TQOff))
+import System.IO (IOMode (ReadMode), withBinaryFile)
 #endif
 import System.Directory (removeDirectoryRecursive, removeFile)
 import System.Posix.Files (createLink, createSymbolicLink, setFileMode)
@@ -38,9 +58,79 @@ checkProvider :: IO ()
 checkProvider = do
     result <- try requireEncryptionBackend :: IO (Either AdminError ())
     unless (either (const True) (const False) result) $ fail "Unexpected SQLCipher provider."
+    lookupEnv "IANUS_CI_PG_SOCKET" >>= mapM_ checkPostgres
+
+-- Only the isolated cluster created by the hosted job is eligible. Never
+-- fall back to a default server or use an operator's connection string.
+checkPostgres :: FilePath -> IO ()
+checkPostgres socket = do
+    case stripPrefix "/tmp/ianus." socket of
+        Just suffix | length suffix == 8 && all (\c -> isAscii c && isAlphaNum c) suffix -> pure ()
+        _ -> fail "Expected the hosted job's private PostgreSQL socket directory."
+    disposable <- doesFileExist (socket <> "/pgdata/PG_VERSION")
+    unless disposable $ fail "Missing disposable PostgreSQL cluster."
+    let dsn = "host=" <> socket <> " hostaddr='' port=5432 dbname=postgres"
+    checkMigration $ ChatDbOpts dsn "ianus_test" 1 True
+
+checkUnsignedFields :: PG.Connection -> IO ()
+checkUnsignedFields db = do
+    bounds <- PG.query_ db "SELECT 0::bigint,65535::bigint,0::bigint,4294967295::bigint" :: IO [(Word16, Word16, Word32, Word32)]
+    let reject16 query = isLeft <$> try @PG.ResultError (PG.query_ db query :: IO [PG.Only Word16])
+        reject32 query = isLeft <$> try @PG.ResultError (PG.query_ db query :: IO [PG.Only Word32])
+    rejected <- sequence [reject16 "SELECT -1::bigint", reject16 "SELECT 65536::bigint", reject32 "SELECT -1::bigint", reject32 "SELECT 4294967296::bigint"]
+    unless (bounds == [(0, maxBound, 0, maxBound)] && and rejected) $
+        fail "PostgreSQL unsigned field conversion crossed a type boundary."
 #else
-checkProvider = requireEncryptionBackend >> linkRegistryTests
+checkProvider = do
+    requireEncryptionBackend
+    linkRegistryTests
+    bracket (mkdtemp "/tmp/ianus-migration-XXXXXX") removeDirectoryRecursive $ \dir -> do
+        let prefix = databasePrefix dir
+        checkMigration $ ChatDbOpts prefix "disposable-passphrase" TQOff True
+        mapM_ (checkHeader . (prefix <>)) [chatSuffix, agentSuffix]
+  where
+    checkHeader path = do
+        header <- withBinaryFile path ReadMode (\h -> B.hGet h 16)
+        unless (B.length header == 16 && header /= "SQLite format 3\NUL") $
+            fail "Expected a SQLCipher identity store."
 #endif
+
+-- Exercise both upstream migration histories and their native identity
+-- mapping without starting a controller, agent worker or network client.
+checkMigration :: ChatDbOpts -> IO ()
+checkMigration options = do
+    let migration = MigrationConfig MCYesUp (Just "")
+        checked :: Either e DBStore -> IO DBStore
+        checked = either (const $ fail "Disposable store migration failed.") pure
+        openPair :: ChatDbOpts -> (DBStore -> DBStore -> IO a) -> IO a
+        openPair opts use =
+            bracket (createChatStore (toDBOpts opts chatSuffix False chatDBFunctions) migration >>= checked) closeDBStore $ \chat ->
+                bracket (createAgentStore (toDBOpts opts agentSuffix False []) migration >>= checked) closeDBStore $ use chat
+    (uid, aid) <- openPair options $ \chat agent -> do
+        unless (dbNew chat && dbNew agent) $ fail "Expected two new disposable stores."
+#if defined(dbPostgres)
+        withTransaction chat checkUnsignedFields
+#endif
+        agentId <- withTransaction agent createUserRecord
+        now <- getCurrentTime
+        created <- withTransaction chat $ \db ->
+            runExceptT $ createUserRecordAt db (AgentUserId agentId) False False (profileFromName "Fixture") True now
+        case created of
+            Right User{userId = createdId} -> pure (createdId, agentId)
+            Left _ -> fail "Cannot create a disposable identity."
+#if defined(dbPostgres)
+    let existing = options{dbCreateSchema = False}
+#else
+    let existing = options
+#endif
+    openPair existing $ \chat agent -> do
+        unless (not (dbNew chat || dbNew agent)) $ fail "Replaced an existing store."
+        withTransaction chat $ \chatDB -> withTransaction agent (requireQuiescentTransfers chatDB)
+        users <- withTransaction chat getUsers
+        agents <- withTransaction agent getUserIds
+        case users of
+            [u@User{activeUser = True, userId = restored}] | restored == uid && aUserId u == aid && agents == [aid] -> pure ()
+            _ -> fail "Reopening changed the chat and agent identity mapping."
 
 -- checkProvider also runs SQLite registry tests in their own directory.
 -- The files below model identity layout without opening them as stores.
