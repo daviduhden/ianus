@@ -48,14 +48,21 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
           persist-credentials: false
-      # The shared job checks the PostgreSQL build without a live cluster.
-      - name: Build and test postgresql
+      - name: Prepare and reproduce the selected sources
+        id: lock
         env:
           CHAT_REV: ${{ inputs.chat }}
           MQ_REV: ${{ inputs.mq }}
+        run: sh .github/prepare.sh postgresql
+      - name: Keep the source manifest
+        # yamllint disable-line rule:line-length
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: postgresql-sources-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/sources.lock
+          if-no-files-found: error
+          retention-days: 14
+      - name: Build and test postgresql
         run: sh .github/check.sh postgresql
-      - name: Identify the tested snapshot
-        id: lock
-        run: |
-          digest=$(sha256sum vendor/current/sources.lock)
-          echo "digest=${digest%% *}" >> "$GITHUB_OUTPUT"
+      - name: Verify the tested snapshot
+        run: cmp "$RUNNER_TEMP/sources.lock" vendor/current/sources.lock

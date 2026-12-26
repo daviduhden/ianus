@@ -19,6 +19,7 @@ set -eu
 backend=$1
 project=$2
 cat vendor/current/sources.lock
+echo "Updating the package index for $backend"
 cabal update --project-file="$project"
 for script in scripts/*.sh .github/*.sh; do sh -n "$script"; done
 python3 -B scripts/test-source-archive.py
@@ -28,15 +29,23 @@ sh scripts/check-install.sh
 # Check the solver plan before compiling and the resulting plan afterwards.
 # The executable banner alone cannot identify both upstream store drivers.
 set -- --project-file="$project" --ghc-options=-Werror --builddir=dist-newstyle
+echo "Resolving the $backend build plan"
 cabal build "$@" --dry-run ianus:exe:ianus ianus:test:ianus-unit ianus:test:ianus-integration
 python3 -B scripts/build-record.py check-backend "$backend"
+echo "Compiling the $backend executable and both test suites"
 cabal build "$@" ianus:exe:ianus ianus:test:ianus-unit ianus:test:ianus-integration
 python3 -B scripts/build-record.py check-backend "$backend"
 python3 -B scripts/build-record.py evidence "$backend"
 binary=$(cabal list-bin "$@" ianus:exe:ianus)
 # Capture the selected plan before another Cabal invocation can replace it.
-stage=$(mktemp -d)
-trap 'rm -rf -- "${stage:?}"' EXIT
+stage=$(mktemp -d /tmp/ianus.XXXXXXXX)
+cleanup_build() {
+	if test -f "$stage/pgdata/postmaster.pid"; then
+		"$pgbin/pg_ctl" -D "$stage/pgdata" -w -m fast stop
+	fi
+	rm -rf -- "${stage:?}"
+}
+trap cleanup_build EXIT
 record="$stage/build.cdx.json"
 dpkg-query -W -f='${db:Status-Status} ${binary:Package} ${Version}\n' > "$stage/packages"
 awk '$1 == "installed" {print $2, $3}' "$stage/packages" > "$stage/native.txt"
@@ -63,6 +72,17 @@ fi
 cmp "$stage/generated" "$DESTDIR/etc/ianus/ianus.toml"
 # The integration suite needs private relays and disposable stores. Compile
 # it above to catch API drift, then run only the unit suite on this runner.
+if test "$backend" = postgresql; then
+	pgbin=$(pg_config --bindir)
+	"$pgbin/initdb" -D "$stage/pgdata" --auth-local=trust --auth-host=reject \
+		--encoding=UTF8 --locale=C
+	"$pgbin/pg_ctl" -D "$stage/pgdata" -l "$stage/postgres.log" \
+		-o "-c listen_addresses='' -k $stage -p 5432" -w start
+	"$pgbin/psql" -X -v ON_ERROR_STOP=1 -h "$stage" -p 5432 -d postgres \
+		-c 'CREATE EXTENSION pgcrypto WITH SCHEMA public'
+	export IANUS_CI_PG_SOCKET="$stage"
+fi
+echo "Running the $backend unit suite"
 cabal test "$@" --test-show-details=direct ianus-unit
 
 # Read the advisory export as data only. Keep the inventory and matches local.

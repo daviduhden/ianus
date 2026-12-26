@@ -17,25 +17,46 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
     outputs:
       chat: ${{ steps.select.outputs.chat }}
       mq: ${{ steps.select.outputs.mq }}
+      changed: ${{ steps.select.outputs.changed }}
     steps:
       - name: Resolve public branches independently
         id: select
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          path="repos/$GITHUB_REPOSITORY/contents/simplex.lock"
+          gh api "$path?ref=$GITHUB_SHA" --jq .content | base64 -d > current
+          echo "Recorded revisions at $GITHUB_SHA"
+          mapfile -t pins < current
+          [[ ${#pins[@]} == 2 ]]
+          [[ ${pins[0]} =~ ^[0-9a-f]{40}" simplex-chat"$ ]]
+          [[ ${pins[1]} =~ ^[0-9a-f]{40}" simplexmq"$ ]]
+          printf '%s\n' "${pins[@]}" | cmp - current
+          cat current
           select_revision() {
             local url="https://github.com/simplex-chat/$2.git"
             local row sha
             row=$(git ls-remote --exit-code "$url" refs/heads/master)
             sha=${row%%$'\t'*}
             [[ $sha =~ ^[0-9a-f]{40}$ ]]
+            printf '%s %s\n' "$sha" "$2" >> candidate
             echo "$1=$sha" >> "$GITHUB_OUTPUT"
             echo "Selected $2 at $sha"
           }
           select_revision chat simplex-chat
           select_revision mq simplexmq
+          if cmp -s current candidate; then
+            echo "Both revisions are unchanged. Testing both backends."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
 
   sqlite:
     needs: resolve
@@ -55,13 +76,11 @@ jobs:
       chat: ${{ needs.resolve.outputs.chat }}
       mq: ${{ needs.resolve.outputs.mq }}
 
-  publish:
-    name: Record the tested revisions
-    needs: [resolve, sqlite, postgres]
+  verify:
+    name: Compare backend manifests
+    needs: [sqlite, postgres]
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions:
-      contents: write  # Update only simplex.lock after both checks pass.
     steps:
       - name: Require matching source locks
         shell: bash
@@ -69,9 +88,22 @@ jobs:
           SQLITE: ${{ needs.sqlite.outputs.digest }}
           POSTGRES: ${{ needs.postgres.outputs.digest }}
         run: |
+          echo "SQLite $SQLITE"
+          echo "PostgreSQL $POSTGRES"
           [[ $SQLITE =~ ^[0-9a-f]{64}$ && $SQLITE == "$POSTGRES" ]]
           echo "Both backends tested source lock $SQLITE"
 
+  publish:
+    name: Record the tested revisions
+    needs: [resolve, verify]
+    if: >-
+      needs.verify.result == 'success' &&
+      needs.resolve.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write  # Update only simplex.lock after both checks pass.
+    steps:
       # No checkout, build artifacts or dependency code in the writer.
       - name: Commit only a changed pair on the tested main revision
         shell: bash
@@ -94,12 +126,6 @@ jobs:
         run: |
           [[ $CHAT =~ ^[0-9a-f]{40}$ && $MQ =~ ^[0-9a-f]{40}$ ]]
           printf '%s simplex-chat\n%s simplexmq\n' "$CHAT" "$MQ" > candidate
-          path="repos/$GITHUB_REPOSITORY/contents/simplex.lock"
-          gh api "$path?ref=$GITHUB_SHA" --jq .content | base64 -d > current
-          if cmp -s current candidate; then
-            echo "Both tested revisions are already recorded."
-            exit 0
-          fi
           gh api graphql -f query="$QUERY" \
             -f repo="$GITHUB_REPOSITORY" -f head="$GITHUB_SHA" \
             -f data="$(base64 -w0 candidate)" \
