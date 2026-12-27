@@ -14,12 +14,13 @@
 -- If not, see <https://www.gnu.org/licenses/>.
 {-# LANGUAGE DuplicateRecordFields #-}
 
-module Ianus.Network (networkConfig, networkOptions, integrationSafe) where
+module Ianus.Network (defaultControllerOptions, networkConfig, networkOptions, integrationSafe) where
 
 import Data.List.NonEmpty (NonEmpty ((:|)))
 import Data.List.NonEmpty qualified as NE
 import Data.Maybe (isNothing)
 import Ianus.Config
+import Options.Applicative (defaultPrefs, execParserPure, getParseResult, info)
 import Simplex.Chat.Controller qualified as C
 import Simplex.Chat.Library.Commands (updateNetworkConfig)
 import Simplex.Chat.Operators qualified as Ops
@@ -29,6 +30,15 @@ import Simplex.Messaging.Agent.RetryInterval qualified as Retry
 import Simplex.Messaging.Client qualified as N
 import Simplex.Messaging.Protocol (ProtoServerWithAuth (..), ProtocolServer (..))
 import Simplex.Messaging.Transport.Client (TransportHost (..))
+import System.FilePath (takeDirectory, takeFileName)
+
+-- Use the same backend-specific defaults in startup and the network policy
+-- checks. Neither path passes process arguments or credentials to the parser.
+defaultControllerOptions :: FilePath -> Maybe O.ChatOpts
+defaultControllerOptions prefix =
+    getParseResult $ execParserPure defaultPrefs (info parser mempty) []
+  where
+    parser = O.chatOptsP (takeDirectory prefix) (takeFileName prefix)
 
 -- Supplying *both* options makes newChatController replace previous per-user
 -- agent server selections as well as the list used for newly-created users.

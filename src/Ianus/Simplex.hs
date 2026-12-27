@@ -72,7 +72,7 @@ import Ianus.Database (Only (..), Query)
 import Ianus.Group (acceptGroup, groupInvitationLink, groupInvitationLinkFor, groupStatus, joinInvitedGroups, leaveGroup, listInvitationGroups, managedGroup, pendingGroups, reconcileGroup, recordRestoredLinks, rejectGroup, revokeGroupLink, validGroupURI, withGroupLinksOn)
 import Ianus.GroupQueues (QueuePolicy (..), knownGroupQueues)
 import Ianus.LinkRegistry (LinkRegistry)
-import Ianus.Network (networkConfig, networkOptions)
+import Ianus.Network (defaultControllerOptions, networkConfig, networkOptions)
 import Ianus.Profile
 import Ianus.Public.Bot (runBot)
 import Ianus.RateLimit (admit, newLimiter)
@@ -80,11 +80,10 @@ import Ianus.Security (ensurePrivateDirectory, reject)
 import Ianus.Simplex.Command (sendChatCmd)
 import Ianus.Storage (StoreState (..), addressWasPublished, databasePrefix, markAddressPublished, markEstablished, recordRevocation, requireQuiescentTransfers)
 import Ianus.StoreOptions (withStoreOptions)
-import Options.Applicative (defaultPrefs, execParserPure, getParseResult, info)
 import Simplex.Chat (defaultChatConfig, newChatController)
 import Simplex.Chat.Controller (ChatCommand (APISetChatItemTTL, ShowActiveUser), ChatConfig (chatHooks, confirmMigrations), ChatController (currentUser, smpAgent), ChatDatabase (ChatDatabase), ChatHooks (acceptMember, dropRejectedGroupRequests), ChatResponse (CRActiveUser, CRCmdOk))
 import Simplex.Chat.Library.Commands (startChatController, stopChatController)
-import Simplex.Chat.Options (ChatOpts (coreOptions, optTempDirectory), CoreChatOpts (dbOptions, headless), chatOptsP)
+import Simplex.Chat.Options (ChatOpts (coreOptions, optTempDirectory), CoreChatOpts (dbOptions, headless))
 import Simplex.Chat.Options.DB (ChatDbOpts, agentSuffix, chatDBFunctions, chatSuffix, toDBOpts)
 import Simplex.Chat.Store (AddressSettings (AddressSettings), GroupLinkInfo (GroupLinkInfo, groupId, memberRole), StoreError (SEUserContactLinkNotFound), UserContactLink (UserContactLink, addressSettings), createChatStore, withTransaction)
 import Simplex.Chat.Store.Direct (setDirectChatTTL)
@@ -100,7 +99,7 @@ import Simplex.Messaging.Agent.Store.Common (DBStore (dbClosed))
 import Simplex.Messaging.Agent.Store.DB qualified as DB
 import Simplex.Messaging.Agent.Store.Interface (closeDBStore)
 import Simplex.Messaging.Agent.Store.Shared (MigrationConfig (MigrationConfig), MigrationConfirmation (MCYesUp))
-import System.FilePath (takeDirectory, takeFileName)
+import System.FilePath (takeDirectory)
 
 data GatewayOperation = InitializeGateway | ServeGateway deriving (Eq)
 
@@ -162,9 +161,7 @@ withClient cfg prefix key use = withController False ServeGateway cfg prefix key
 withController :: Bool -> GatewayOperation -> Config -> FilePath -> B.ByteString -> (Maybe LinkRegistry -> StoreState -> User -> ChatController -> WorkerSignals -> IO () -> IO a) -> IO a
 withController isGateway operation cfg prefix key use = do
     profile <- desiredProfile cfg
-    defaults <-
-        maybe (fail "Cannot initialize upstream options.") pure $
-            getParseResult (execParserPure defaultPrefs (info (chatOptsP (takeDirectory prefix) (takeFileName prefix)) mempty) [])
+    defaults <- maybe (fail "Cannot initialize upstream options.") pure $ defaultControllerOptions prefix
     let requireExisting = isGateway && operation == ServeGateway && cfgRequireExistingIdentity cfg
     withStoreOptions cfg prefix isGateway requireExisting key (dbOptions $ coreOptions defaults) $ \state db registry ->
         startController registry operation cfg prefix profile defaults state db (use registry)

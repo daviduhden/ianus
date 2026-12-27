@@ -36,6 +36,8 @@ import Ianus.Security (AdminError, credential)
 import Network.Socket qualified as Socket
 import Simplex.Chat (defaultChatConfig)
 import Simplex.Chat.Controller qualified as C
+import Simplex.Chat.Library.Commands (updateNetworkConfig)
+import Simplex.Chat.Options qualified as O
 import Simplex.Messaging.Client qualified as N
 import Simplex.Messaging.Crypto (KeyHash (..))
 import Simplex.Messaging.Encoding.String (strDecode, strEncode)
@@ -374,13 +376,28 @@ run = do
     proxyCfg <- parse $ enableTor valid
     -- Detect inherited service addresses even when upstream defaults to Nothing.
     let withStore = defaultChatConfig{C.storeServiceAddress = Just (error "unexpected store endpoint evaluation")}
-    forM_ [cfg, proxyCfg] $ \conf ->
-        check "store and badge service disabled" $ isNothing (C.storeServiceAddress $ networkConfig conf withStore)
+    defaults <- maybe (fail "Cannot parse controller defaults.") pure $ defaultControllerOptions "fixture/identity"
+    forM_ [cfg, proxyCfg, dualConfig] $ \conf -> do
+        let chat = networkConfig conf withStore
+            core = O.coreOptions $ networkOptions conf defaults
+            preset = C.netCfg $ C.presetServers chat
+            -- newChatController reapplies the options to the preset and
+            -- uses both server lists to override restored user settings.
+            effective = updateNetworkConfig preset (O.simpleNetCfg core)
+        check "store and badge service disabled" $ isNothing (C.storeServiceAddress chat)
+        check "controller cannot start as a relay or preview service" $
+            not (O.chatRelay core) && isNothing (O.chatRelayServer core) && isNothing (O.webPreviewConfig core)
+        check "restored identities receive both relay overrides" $
+            O.smpServers core == NE.toList (cfgSmp conf) && O.xftpServers core == NE.toList (cfgXftp conf)
+        check "controller options preserve the full network policy" $
+            effective == preset && N.socksProxy effective == cfgProxy conf
+        check "no automatic SMP port changes or relay forwarding" $
+            N.smpWebPortServers effective == N.SWPOff
+                && N.smpProxyMode effective == N.SPMNever
+                && N.smpProxyFallback effective == N.SPFProhibit
     let proxied = C.netCfg $ C.presetServers $ networkConfig proxyCfg defaultChatConfig
     check "all protocol hosts require the configured SOCKS proxy" $
         isJust (N.socksProxy proxied) && N.socksMode proxied == N.SMAlways
-    check "SMP forwarding and fallback disabled" $
-        N.smpProxyMode proxied == N.SPMNever && N.smpProxyFallback proxied == N.SPFProhibit
     closedProxy valid
     let policy = C.netCfg $ C.presetServers $ networkConfig cfg defaultChatConfig
         ProtoServerWithAuth srv _ = NE.head $ cfgSmp cfg
