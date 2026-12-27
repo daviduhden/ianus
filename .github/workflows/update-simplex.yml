@@ -72,7 +72,7 @@ jobs:
     needs: resolve
     permissions:
       contents: read
-    uses: ./.github/workflows/check.yml
+    uses: $/.github/workflows/check.yml
     with:
       chat: ${{ needs.resolve.outputs.chat }}
       mq: ${{ needs.resolve.outputs.mq }}
@@ -81,7 +81,7 @@ jobs:
     needs: resolve
     permissions:
       contents: read
-    uses: ./.github/workflows/check-postgres.yml
+    uses: $/.github/workflows/check-postgres.yml
     with:
       chat: ${{ needs.resolve.outputs.chat }}
       mq: ${{ needs.resolve.outputs.mq }}
