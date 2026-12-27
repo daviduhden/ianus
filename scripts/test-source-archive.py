@@ -15,8 +15,10 @@
 """Offline regression fixtures for the public source response."""
 
 import importlib.util
+import io
 import os
 import stat
+import subprocess
 import tarfile
 import tempfile
 import unittest
@@ -61,7 +63,7 @@ class SourceTests(unittest.TestCase):
                 snapshot.writestr("ianus-main/" + path, b"fixture")
 
     def test_package(self):
-        # Replace only the network step. Real extraction and GNU tar must
+        # Replace only the network step. The streaming archive must
         # keep test/ while excluding tests/ and nested repository metadata.
         with patch.object(archive, "download", self.fixture):
             archive.build("", False)
@@ -80,6 +82,9 @@ class SourceTests(unittest.TestCase):
         for name in [
             "ianus-main/../escape",
             "/absolute",
+            "ianus-main/src/Main.hs/nested",
+            "ianus-main/new\nline",
+            "ianus-main/back\\slash",
             "wrong/src",
             "ianus-main/link",
         ]:
@@ -91,11 +96,88 @@ class SourceTests(unittest.TestCase):
                         item.external_attr = (stat.S_IFLNK | 0o777) << 16
                     snapshot.writestr(item, b"target")
                 with (
-                    tempfile.TemporaryDirectory(dir=".") as tree,
+                    io.BytesIO() as output,
                     self.assertRaises(ValueError),
                 ):
-                    archive.unpack("fixture.zip", Path(tree))
+                    archive.pack(Path("fixture.zip"), output)
                 self.assertFalse(Path("escape").exists())
+
+    def test_https_status(self):
+        for code in (b"200", b"301", b"302", b"404", b"503", b""):
+
+            def perform(args, *, code=code, **options):
+                self.assertEqual(args[-1], archive.URL)
+                self.assertNotIn("--location", args)
+                self.assertNotIn("--insecure", args)
+                self.assertEqual(args[args.index("--proto") + 1], "=https")
+                options["stdout"].write(b"body")
+                return subprocess.CompletedProcess(args, 0, stderr=code)
+
+            with (
+                self.subTest(code=code),
+                patch.object(archive.subprocess, "run", perform),
+            ):
+                if code == b"200":
+                    archive.download("main.zip", "", False)
+                    self.assertEqual(Path("main.zip").read_bytes(), b"body")
+                    Path("main.zip").unlink()
+                else:
+                    with self.assertRaises(ValueError):
+                        archive.build("", False)
+                    self.assertFalse(list(Path.cwd().iterdir()))
+
+    def test_transfer_errors(self):
+        for error in (
+            subprocess.TimeoutExpired("curl", 16),
+            subprocess.CalledProcessError(60, "curl"),
+            OSError("disconnected"),
+            KeyboardInterrupt(),
+        ):
+
+            def interrupted(_args, *, error=error, **options):
+                options["stdout"].write(b"partial")
+                raise error
+
+            with (
+                self.subTest(error=type(error)),
+                patch.object(archive.subprocess, "run", interrupted),
+                self.assertRaises(type(error)),
+            ):
+                archive.build("", False)
+            self.assertFalse(list(Path.cwd().iterdir()))
+
+    def test_budgets_and_incomplete_output(self):
+        for key in ("MAX_FILE", "MAX_TREE", "MAX_ENTRIES", "MAX_DIRECTORY"):
+            with (
+                self.subTest(limit=key),
+                patch.object(archive, key, 1),
+                patch.object(archive, "download", self.fixture),
+                self.assertRaises(ValueError),
+            ):
+                archive.build("", False)
+            self.assertFalse(list(Path.cwd().iterdir()))
+        with (
+            patch.object(archive, "download", self.fixture),
+            patch.object(archive.tarfile.TarFile, "addfile", side_effect=OSError),
+            self.assertRaises(OSError),
+        ):
+            archive.build("", False)
+        self.assertFalse(list(Path.cwd().iterdir()))
+
+    def test_exclusive_files(self):
+        other = Path("other")
+        other.write_bytes(b"untouched")
+        for name in ("main.zip", "ianus.tar.gz"):
+            path = Path(name)
+            path.symlink_to(other)
+            with (
+                patch.object(archive, "download", self.fixture),
+                self.assertRaises((ValueError, FileExistsError)),
+            ):
+                archive.build("", False)
+            self.assertTrue(path.is_symlink())
+            self.assertEqual(other.read_bytes(), b"untouched")
+            path.unlink()
 
     def test_proxy_failure_does_not_retry_directly(self):
         with (
