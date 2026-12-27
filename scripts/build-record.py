@@ -107,7 +107,7 @@ def read_lock(current=CURRENT):
     for name in SNAPSHOT_ARCHIVES:
         require(len(records[name]) == 64, "Expected an archive digest for " + name)
     inputs = {
-        "simplex.lock", "cabal.project", "cabal.project.postgres",
+        "simplex.lock", "ianus.cabal", "cabal.project", "cabal.project.postgres",
         "scripts/prepare-sources.sh", "scripts/build-record.py",
     }
     inputs.update(str(p.relative_to(ROOT)) for p in (ROOT / "patches").glob("*.patch"))
@@ -130,6 +130,9 @@ def select_snapshot(link):
         directory = CURRENT.parent / target
         require(not directory.is_symlink(), "Unexpected snapshot redirect")
         read_lock(directory)
+        # Reproducing the same verified snapshot must not age out its plan.
+        if CURRENT.is_symlink() and os.readlink(CURRENT) == target:
+            return
         os.replace(link, CURRENT)
     finally:
         os.close(fd)
@@ -219,18 +222,23 @@ def check_backend(plan, expected=None):
     return backend
 
 
-def inventory(args):
+def read_plan(path):
     # Reusing a snapshot can leave its directory older than the plan.
     # Check the symlink timestamp to catch a more recent selection.
     require(
-        args.plan.stat().st_mtime_ns >= CURRENT.lstat().st_mtime_ns,
+        path.stat().st_mtime_ns >= CURRENT.lstat().st_mtime_ns,
         "Cabal plan predates source selection",
     )
-    plan = json.loads(args.plan.read_bytes())
+    plan = json.loads(path.read_bytes())
     require(
         plan["compiler-id"] == "ghc-9.14.2" and plan["cabal-version"] == "3.16.1.0",
         "Unexpected toolchain in Cabal plan",
     )
+    return plan
+
+
+def inventory(args):
+    plan = read_plan(args.plan)
     require(re.fullmatch("[a-f0-9]{40}", args.revision), "Expected a full Ianus commit")
     lock = read_lock()
     meta = {
@@ -394,7 +402,7 @@ def guarded(command):
 
 
 def evidence(args):
-    plan = json.loads(args.plan.read_bytes())
+    plan = read_plan(args.plan)
     backend = check_backend(plan, args.backend)
     sources = read_lock()
     print(
@@ -485,7 +493,7 @@ def main():
         print("Both checks passed with matching inputs.")
         return 0
     if args.command == "check-backend":
-        plan = json.loads(args.plan.read_bytes())
+        plan = read_plan(args.plan)
         backend = check_backend(plan, args.backend)
         for unit in plan["install-plan"]:
             if unit["pkg-name"] in SIMPLEX | {

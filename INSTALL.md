@@ -62,7 +62,10 @@ snapshot. A running daemon never fetches code.
 
 Inspect and retain `vendor/current/sources.lock` with the build plan. It
 records the revisions selected for that preparation. A guarded build
-rejects stale revisions and changes to the prepared tree.
+rejects stale revisions and changes to the prepared tree. Prepare again
+after editing `ianus.cabal`, either project file, the patch series or the
+preparation and inventory scripts. Preparing identical inputs verifies
+the existing selection without replacing its symlink.
 Use a fresh build directory after switching revisions or backends.
 Upstream changes can break a patch, package
 constraint, schema assumption or runtime behavior. Stop on failure, review

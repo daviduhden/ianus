@@ -32,6 +32,17 @@ set -- --project-file="$project" --ghc-options=-Werror --builddir=dist-newstyle
 echo "Resolving the $backend build plan"
 cabal build "$@" --dry-run ianus:exe:ianus ianus:test:ianus-unit ianus:test:ianus-integration
 python3 -B scripts/build-record.py check-backend "$backend"
+# A valid plan for an earlier selection must fail before compilation.
+old_plan="${RUNNER_TEMP:?}/stale-plan.json"
+cp dist-newstyle/cache/plan.json "$old_plan"
+touch -t 200001010000 "$old_plan"
+if python3 -B scripts/build-record.py check-backend "$backend" --plan "$old_plan" 2>"$old_plan.err"; then
+	echo "Accepted a stale Cabal plan for $backend" >&2
+	exit 1
+else
+	test "$?" -eq 2
+	grep -Fxq 'Build record input error: Cabal plan predates source selection' "$old_plan.err"
+fi
 echo "Compiling the $backend executable and both test suites"
 cabal build "$@" ianus:exe:ianus ianus:test:ianus-unit ianus:test:ianus-integration
 python3 -B scripts/build-record.py check-backend "$backend"

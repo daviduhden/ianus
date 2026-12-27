@@ -101,8 +101,10 @@ the build environment. Verify actual binary linkage, static libraries,
 license notices and architecture separately. Check the inventory with a
 CycloneDX schema validator before distribution. The tool checks the
 selected snapshot name, patch hashes, core package paths, manifest versions,
-client and SQLCipher flags and compiler/Cabal versions. An mtime guard
-rejects an older plan. These checks cannot authenticate source contents,
+client and SQLCipher flags and compiler/Cabal versions. The backend check,
+evidence and inventory commands all reject plans that predate the current
+selection or name a different toolchain. Identical repeat preparation
+preserves the selection timestamp. These checks cannot authenticate source contents,
 a supplied revision, the correspondence of an arbitrary binary to a plan,
 or the completeness of the host inventory.
 

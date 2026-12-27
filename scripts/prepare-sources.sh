@@ -42,9 +42,24 @@ trap 'rm -rf "$stage"' EXIT
 trap 'exit 1' HUP INT TERM
 # Pin local inputs for the duration of preparation, including the recipe.
 inputs() {
-	sha256sum simplex.lock cabal.project cabal.project.postgres scripts/prepare-sources.sh scripts/build-record.py patches/*.patch
+	sha256sum simplex.lock ianus.cabal cabal.project cabal.project.postgres scripts/prepare-sources.sh scripts/build-record.py patches/*.patch
 }
 inputs > "$stage/inputs"
+
+# A second forward application must be rejected. Only a patch mismatch
+# (exit 1) is expected here. Preserve diagnostics for other Git errors.
+reject_reapplication() {
+	if git -c apply.ignoreWhitespace=no apply --directory="$1" --whitespace=error-all --check "$2" 2>"$stage/recheck"; then
+		echo "Patch still applies after preparation: $2 in $1" >&2
+		exit 1
+	else
+		status=$?
+		if test "$status" -ne 1; then
+			cat "$stage/recheck" >&2
+			exit "$status"
+		fi
+	fi
+}
 
 apply_patch() {
 	printf 'Checking %s in %s\n' "$2" "${1#"$stage/snapshot"/}"
@@ -53,6 +68,7 @@ apply_patch() {
 	git -c apply.ignoreWhitespace=no apply --directory="$1" --whitespace=error-all --check "$2"
 	git -c apply.ignoreWhitespace=no apply --directory="$1" --whitespace=error-all "$2"
 	git -c apply.ignoreWhitespace=no apply --directory="$1" --reverse --check "$2"
+	reject_reapplication "$1" "$2"
 	printf '%s\n' "$2" >> "$stage/applied"
 }
 
@@ -147,6 +163,7 @@ for change do
 done
 for change do
 	git -c apply.ignoreWhitespace=no apply --directory="$chat" --reverse --check "$change"
+	reject_reapplication "$chat" "$change"
 done
 
 apply_patch "$mq" patches/simplexmq-retry.patch
