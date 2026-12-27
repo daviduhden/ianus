@@ -66,6 +66,7 @@ library
     Ianus.LinkRegistry
     Ianus.Logging
     Ianus.Network
+    Ianus.Personality
     Ianus.Public.Source.State
     Ianus.Profile
     Ianus.Protocol
@@ -103,7 +104,7 @@ test-suite ianus-unit
   type: exitcode-stdio-1.0
   hs-source-dirs: test
   main-is: Main.hs
-  other-modules: SourceSpec, CommandParitySpec, QRChatSpec, SessionSpec, AvatarFixture, ConfigSpec, LocalSpec, LoggingSpec, ProfileSpec, PublicCommandSpec, RetrySpec, StoreSpec
+  other-modules: PersonalitySpec, SourceSpec, CommandParitySpec, QRChatSpec, SessionSpec, AvatarFixture, ConfigSpec, LocalSpec, LoggingSpec, ProfileSpec, PublicCommandSpec, RetrySpec, StoreSpec
   if !flag(client_postgres)
     other-modules: LinkRegistrySpec
     build-depends: sqlcipher-simple

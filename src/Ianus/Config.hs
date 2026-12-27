@@ -25,6 +25,7 @@ module Ianus.Config (
     cfgImage,
     cfgWelcomeMessage,
     cfgBotLanguage,
+    cfgPersonality,
     cfgSourceEnabled,
     cfgRemoteEnabled,
     cfgAutoAccept,
@@ -84,6 +85,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Ianus.Database (identityBackend, postgres)
+import Ianus.Personality (PersonalityConfig (..), defaultPersonalityConfig)
 import Ianus.Public.Language (Language (English), parseLanguage)
 import Ianus.Security (AdminError (..), readPrivateCredential, readTrustedInput)
 import Simplex.Chat.Library.Commands (mkValidName)
@@ -112,6 +114,7 @@ data Config = Config
     { cfgDisplayName, cfgFullName, cfgDescription, cfgBiography, cfgImage, cfgWelcomeMessage :: Text
     , cfgAutoAccept, cfgEncrypted, cfgRequireExistingIdentity, cfgEncryptLinks, cfgStrictServers, cfgGroupEnabled, cfgGroupAutoAccept :: Bool
     , cfgBotLanguage :: Language
+    , cfgPersonality :: PersonalityConfig
     , cfgRemoteEnabled, cfgSourceEnabled :: Bool
     , cfgMemberLimit :: Int
     , cfgGroupCommands :: GroupCommands
@@ -139,7 +142,7 @@ groupCommandEnabled cfg gid command =
     cfgGroupEnabled cfg
         && gid > 0
         && maybe True (== gid) (cfgGroupId cfg)
-        && command `elem` ["link", "source"]
+        && M.member command publicGroupCommands
         && M.findWithDefault False command (M.findWithDefault defaults gid overrides)
   where
     GroupCommands defaults overrides = cfgGroupCommands cfg
@@ -445,10 +448,12 @@ validateImagePath path = require (T.null path || safePath path) "profile.image m
 cleanMultiline :: Text -> Bool
 cleanMultiline = T.all (\c -> not (isControl c) || c == '\n')
 
+publicGroupCommands :: M.Map String Bool
+publicGroupCommands = M.fromList [(key, True) | key <- ["link", "source", "help", "address", "personality"]]
+
 decodeGroupCommands :: Bool -> ConfigTable -> Checked GroupCommands
 decodeGroupCommands remoteEnabled group = do
-    let standard = M.fromList [("link", True), ("source", True)]
-        keys = ["help", "info", "admin_requests"] ++ M.keys standard
+    let keys = ["info", "admin_requests"] ++ M.keys publicGroupCommands
         readPolicy table = do
             let policy = ("group.commands", table)
             known keys policy
@@ -463,7 +468,7 @@ decodeGroupCommands remoteEnabled group = do
     (_, commands) <- optionalSection group "commands" ("overrides" : keys)
     -- Left-biased union resolves policy once, from built-in defaults to site
     -- settings to a group's explicit keys. Lookup can then use one complete map.
-    defaults <- (`M.union` standard) <$> readPolicy (M.delete "overrides" commands)
+    defaults <- (`M.union` publicGroupCommands) <$> readPolicy (M.delete "overrides" commands)
     let override (key, Toml.Table settings)
             | length key <= 19
             , all isDigit key
@@ -482,9 +487,41 @@ decodeGroupCommands remoteEnabled group = do
         _ -> Left "Expected at most 10000 group command overrides."
     pure $ GroupCommands defaults overrides
 
+decodePersonality :: ConfigTable -> Checked PersonalityConfig
+decodePersonality t = do
+    policy <-
+        optionalSection
+            t
+            "personality"
+            [ "enabled"
+            , "group_mentions"
+            , "direct_mentions"
+            , "user_cooldown_seconds"
+            , "group_cooldown_seconds"
+            , "group_window_seconds"
+            , "group_max_responses"
+            , "global_window_seconds"
+            , "global_max_responses"
+            , "recent_phrases"
+            ]
+    let defaults = defaultPersonalityConfig
+        flag key value = if M.member key (snd policy) then bool policy key else pure (value defaults)
+        limit key upper value = if M.member key (snd policy) then bounded policy key 1 upper else pure (value defaults)
+    PersonalityConfig
+        <$> flag "enabled" personalityEnabled
+        <*> flag "group_mentions" groupMentions
+        <*> flag "direct_mentions" directMentions
+        <*> limit "user_cooldown_seconds" 3600 userCooldownSeconds
+        <*> limit "group_cooldown_seconds" 3600 groupCooldownSeconds
+        <*> limit "group_window_seconds" 3600 groupWindowSeconds
+        <*> limit "group_max_responses" 100 groupMaxResponses
+        <*> limit "global_window_seconds" 3600 globalWindowSeconds
+        <*> limit "global_max_responses" 1000 globalMaxResponses
+        <*> limit "recent_phrases" 64 recentPhrases
+
 decodeConfig :: Credentials -> ConfigTable -> Checked Config
 decodeConfig creds t = do
-    known ["profile", "contact", "network", "servers", "proxy", "storage", "limits", "logging", "group", "bot", "administration"] ("configuration", t)
+    known ["profile", "contact", "network", "servers", "proxy", "storage", "limits", "logging", "group", "bot", "administration", "personality"] ("configuration", t)
     p <- section t "profile" ["display_name", "full_name", "description", "biography", "image"]
     cfgDisplayName <- string p "display_name"
     cfgFullName <- string p "full_name"
@@ -516,6 +553,7 @@ decodeConfig creds t = do
                 code <- string bot "language"
                 maybe (Left "Expected bot.language to be en, es, ru or zh, or a supported locale tag.") pure (parseLanguage code)
             else pure English
+    cfgPersonality <- decodePersonality t
     administration <- optionalSection t "administration" ["remote_enabled"]
     cfgRemoteEnabled <- if M.member "remote_enabled" (snd administration) then bool administration "remote_enabled" else pure False
 

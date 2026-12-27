@@ -121,7 +121,7 @@ run = do
     check "default welcome explains commands" $ "!help" `T.isInfixOf` cfgWelcomeMessage cfg
     check "remote access and group delegation default off" $ not (cfgRemoteEnabled cfg || groupCommandEnabled cfg 42 "admin_requests")
     check "default group policy permits ordinary operations only" $
-        all (groupCommandEnabled cfg 42) ["source", "link"] && all (not . groupCommandEnabled cfg 42) ["help", "info", "unknown"]
+        all (groupCommandEnabled cfg 42) ["source", "link", "address", "help", "personality"] && all (not . groupCommandEnabled cfg 42) ["info", "unknown"]
     check "initial language and member limit" $ cfgBotLanguage cfg == English && cfgMemberLimit cfg == 2
     forM_ [("en-US", English), ("es-ES", Spanish), ("ru", Russian), ("ru-RU", Russian), ("zh", SimplifiedChinese), ("zh-Hans", SimplifiedChinese), ("zh-CN", SimplifiedChinese)] $ \(tag, expected) -> do
         localized <- parse $ T.replace "language = \"en\"" ("language = \"" <> tag <> "\"") valid
@@ -139,8 +139,8 @@ run = do
             && not (groupCommandEnabled custom 43 "admin_requests")
             && groupCommandEnabled custom 43 "link"
     legacyPolicy <- parse $ valid <> override "42" "info = false\nhelp = true"
-    check "legacy group policy cannot leak help or enable downloads" $
-        all (not . groupCommandEnabled legacyPolicy 42) ["help", "source"] && groupCommandEnabled legacyPolicy 43 "source"
+    check "legacy download switch is independent of help" $
+        groupCommandEnabled legacyPolicy 42 "help" && not (groupCommandEnabled legacyPolicy 42 "source") && groupCommandEnabled legacyPolicy 43 "source"
     check "reject conflicting source controls" $ invalid $ valid <> override "42" "info = false\nsource = true"
     forM_ ["0", "-1", "042", "9223372036854775808", "name"] $ \bad ->
         check "reject ambiguous group policy target" $ invalid $ valid <> override bad "link = false"

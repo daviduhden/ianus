@@ -36,6 +36,19 @@ language = "en"
 # Allow /source to download main from GitHub and send it via XFTP.
 source_enabled = true
 
+# Local Latin replies to conversational mentions. Commands remain independent.
+[personality]
+enabled = true
+group_mentions = true
+direct_mentions = false
+user_cooldown_seconds = 60
+group_cooldown_seconds = 15
+group_window_seconds = 600
+group_max_responses = 10
+global_window_seconds = 60
+global_max_responses = 30
+recent_phrases = 15
+
 [administration]
 # Keep off unless the local operator has reviewed and enabled remote access.
 remote_enabled = false
@@ -55,6 +68,11 @@ auto_accept = true
 # The link switch also covers private participant requests by local chat ID.
 source = true
 link = true
+# Address sharing also requires the group's direct messaging policy to allow it.
+address = true
+# Help covers public information commands. Personality covers Latin replies.
+help = true
+personality = true
 
 # Override only the selected keys for a local group ID.
 # [group.commands.overrides.42]

@@ -31,6 +31,7 @@ import Ianus.Protocol (Command (SendText), encodeRequest, parseCommand)
 import Ianus.RateLimit (admitSource, advance, emptyWindow)
 import LocalSpec (localTests)
 import LoggingSpec (loggingTests)
+import PersonalitySpec (personalityTests)
 import ProfileSpec (profileTests)
 import PublicCommandSpec (publicCommandTests)
 import QRChatSpec (qrChatTests)
@@ -109,6 +110,7 @@ main = do
     ConfigSpec.run
     localTests
     loggingTests
+    personalityTests
     sourceTests
     profileTests
     publicCommandTests
