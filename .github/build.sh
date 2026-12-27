@@ -71,6 +71,23 @@ case "$version" in
 	echo "Unexpected compiled backend" >&2; exit 1
 	;;
 esac
+# Exercise the installed command surface without starting a gateway.
+"$binary" help chat >"$stage/chat-help"
+grep -Fq '!link' "$stage/chat-help"
+grep -Fq '/address' "$stage/chat-help"
+"$binary" source --help >"$stage/source-help"
+grep -Fq 'cleanup --dry-run' "$stage/source-help"
+"$binary" --json personality phrases >"$stage/phrases.json"
+python3 - "$stage/phrases.json" <<'PYTHON'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as source:
+    report = json.load(source)
+phrases = report["result"]
+if report["version"] != 1 or not isinstance(phrases, list) or len(set(phrases)) < 100:
+    sys.exit("Invalid personality catalog")
+PYTHON
 export DESTDIR="$stage/install"
 mkdir "$DESTDIR"
 if test "$backend" = postgresql; then
