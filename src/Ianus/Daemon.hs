@@ -22,7 +22,7 @@ import Control.Concurrent.STM (atomically, writeTVar)
 import Control.Exception (Exception, Handler (..), IOException, bracket, catches, throwIO)
 import Control.Monad (void, when)
 import Data.Text qualified as T
-import Ianus.Config (Config, cfgEncrypted, cfgGroupEnabled, cfgPublicPerConversation, cfgRequestsPerMinute, cfgStorageDirectory)
+import Ianus.Config (Config, cfgEncrypted, cfgGroupEnabled, cfgPersonality, cfgPublicPerConversation, cfgRequestsPerMinute, cfgSourceEnabled, cfgStorageDirectory)
 import Ianus.Contact (gatewayDiagnostics, gatewayHealth, gatewayRegistry, gatewaySession, gatewayStatus)
 import Ianus.Contact qualified as Contact
 import Ianus.Control
@@ -30,10 +30,12 @@ import Ianus.Database (postgres)
 import Ianus.Group qualified as Group
 import Ianus.LinkRegistry (registryStatus)
 import Ianus.Logging
+import Ianus.Personality qualified as Persona
 import Ianus.Profile qualified as P
 import Ianus.Protocol (ProfileField (..), allowedAtChatEndpoint, allowedInGroupMode, mutating)
 import Ianus.Public.Bot (auditSummary, operatorCommand)
 import Ianus.Public.Session (clearOperator, endpoint, serialized)
+import Ianus.Public.Source (sourceReport)
 import Ianus.Security
 import Ianus.Simplex
 import Ianus.Storage
@@ -113,11 +115,32 @@ dispatch cfg reload bot validate command = case command of
     OperatorAudit -> auditSummary bot
     Diagnostics -> gatewayDiagnostics bot
     Health -> gatewayHealth bot
+    SourceStatus -> sources False
+    SourceCleanup -> sources True
+    PersonalityStatus -> do
+        let policy = cfgPersonality cfg
+            field name get = name <> "=" <> T.pack (show $ get policy)
+        pure $
+            T.intercalate
+                "\n"
+                [ "enabled=" <> flag (Persona.personalityEnabled policy)
+                , "group_mentions=" <> flag (Persona.groupMentions policy)
+                , "direct_mentions=" <> flag (Persona.directMentions policy)
+                , field "user_cooldown_seconds" Persona.userCooldownSeconds
+                , field "group_cooldown_seconds" Persona.groupCooldownSeconds
+                , field "group_window_seconds" Persona.groupWindowSeconds
+                , field "group_max_responses" Persona.groupMaxResponses
+                , field "global_window_seconds" Persona.globalWindowSeconds
+                , field "global_max_responses" Persona.globalMaxResponses
+                , field "recent_phrases" Persona.recentPhrases
+                ]
     StorageStatus -> registryStatus (gatewayRegistry bot)
     LimitsStatus -> pure $ T.intercalate "\n" ["global_per_minute=" <> T.pack (show $ cfgRequestsPerMinute cfg), "per_conversation_per_minute=" <> T.pack (show $ cfgPublicPerConversation cfg)]
     Status -> gatewayStatus bot
     Address -> getAddress bot >>= maybe (reject "The permanent address is revoked.") pure
     GroupLinkInfo gid -> Group.groupLinkInfo bot gid
+    GroupPermissions gid -> Group.groupPermissions bot gid
+    ChannelLink gid -> Group.channelLink bot gid
     GroupStatus gid -> groupStatus bot gid
     GroupInvitations -> groupIds <$> pendingGroups bot 0
     GroupInvitationsAfter cursor -> groupIds <$> pendingGroups bot cursor
@@ -178,6 +201,10 @@ dispatch cfg reload bot validate command = case command of
     -- the contact without its old grant.
     Remove n -> atomically (clearOperator (gatewaySession bot) n) >> Contact.removeContactChecked bot n validate >> pure "removed"
   where
+    flag enabled = if enabled then "1" else "0"
+    sources clean = do
+        summary <- sourceReport bot clean
+        pure $ "enabled=" <> flag (cfgSourceEnabled cfg) <> "\n" <> summary
     groupIds = T.intercalate "\n" . map (T.pack . show)
     groups cursor = groupIds <$> listInvitationGroups bot cursor
     dir = cfgStorageDirectory cfg

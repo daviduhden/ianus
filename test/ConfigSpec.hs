@@ -26,6 +26,7 @@ import Data.Maybe (isJust, isNothing)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TEncoding
 import Data.Text.IO qualified as T
+import Ianus.CLI (configSummary)
 import Ianus.Config
 import Ianus.CredentialFile (matchesServiceReadACL)
 import Ianus.Database (backendTemplate, postgres)
@@ -82,6 +83,24 @@ run = do
     let valid = T.replace "FINGERPRINT" (T.replicate 43 "A" <> "=") template
         parse = either (fail . ("test configuration: " ++)) pure . parseConfig
     cfg <- parse valid
+    let visiblePolicy = configSummary cfg
+        hidden = cfg{cfgDisplayName = "Secret", cfgBiography = "Private", cfgStorageDirectory = "/private/fixture"}
+    check "configuration summary omits names, biography and state path" $ visiblePolicy == configSummary hidden
+    check "configuration summary has a closed field set" $
+        map fst visiblePolicy
+            == [ "backend"
+               , "encrypted"
+               , "group_enabled"
+               , "strict_servers"
+               , "socks"
+               , "remote_enabled"
+               , "source_enabled"
+               , "personality_enabled"
+               , "global_per_minute"
+               , "per_conversation_per_minute"
+               ]
+    check "configuration summary hides endpoint details" $
+        all (\(_, value) -> not $ any (\needle -> T.isInfixOf needle value) ["smp.example.org", "xftp.example.org", T.replicate 43 "A"]) visiblePolicy
     check "duplicate keys rejected before decoding" $ invalid $ T.replace "source_enabled = true" "source_enabled = true\nsource_enabled = false" valid
     check "quoted and bare keys share one namespace" $ invalid $ T.replace "source_enabled = true" "source_enabled = true\n'source_enabled' = true" valid
     check "server lists require strings" $ invalid $ T.replace "notifications = []" "notifications = [1]" valid

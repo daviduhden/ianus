@@ -44,6 +44,11 @@ data Command
     = Status
     | Health
     | Diagnostics
+    | SourceStatus
+    | SourceCleanup
+    | PersonalityStatus
+    | GroupPermissions Int64
+    | ChannelLink Int64
     | StorageStatus
     | LimitsStatus
     | Operators
@@ -95,6 +100,11 @@ allowedInGroupMode :: Command -> Bool
 allowedInGroupMode cmd = case cmd of
     Health -> True
     Diagnostics -> True
+    SourceStatus -> True
+    SourceCleanup -> True
+    PersonalityStatus -> True
+    GroupPermissions _ -> True
+    ChannelLink _ -> True
     StorageStatus -> True
     LimitsStatus -> True
     OperatorAudit -> True
@@ -185,6 +195,10 @@ mutating :: Command -> Bool
 mutating cmd = case cmd of
     Health -> False
     Diagnostics -> False
+    SourceStatus -> False
+    PersonalityStatus -> False
+    GroupPermissions _ -> False
+    ChannelLink _ -> False
     StorageStatus -> False
     LimitsStatus -> False
     OperatorAudit -> False
@@ -235,6 +249,11 @@ encodeRequest cmd = "IANUS/1 " <> decimal (B.length body) <> "\n" <> body
     body = case cmd of
         Health -> "health"
         Diagnostics -> "diagnostics"
+        SourceStatus -> "source-status"
+        SourceCleanup -> "source-cleanup-confirmed"
+        PersonalityStatus -> "personality-status"
+        GroupPermissions gid -> "group-permissions " <> decimal gid
+        ChannelLink gid -> "channel-link " <> decimal gid
         StorageStatus -> "storage-status"
         LimitsStatus -> "limits-status"
         OperatorAudit -> "operator-audit"
@@ -298,6 +317,11 @@ parseCommand input = do
             case C.break (== ' ') body of
                 ("health", "") -> Just Health
                 ("diagnostics", "") -> Just Diagnostics
+                ("source-status", "") -> Just SourceStatus
+                ("source-cleanup-confirmed", "") -> Just SourceCleanup
+                ("personality-status", "") -> Just PersonalityStatus
+                ("group-permissions", arg) -> GroupPermissions <$> ident arg
+                ("channel-link", arg) -> ChannelLink <$> ident arg
                 ("storage-status", "") -> Just StorageStatus
                 ("limits-status", "") -> Just LimitsStatus
                 ("operator-audit", "") -> Just OperatorAudit

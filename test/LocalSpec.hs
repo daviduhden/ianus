@@ -27,11 +27,11 @@ import Data.ByteString qualified as B
 import Data.IORef (newIORef, readIORef, writeIORef)
 import Data.Sequence qualified as Seq
 import Data.Text qualified as T
-import Ianus.CLI (jsonResult, qrRows)
+import Ianus.CLI (commandHelp, jsonResult, qrRows)
 import Ianus.Contact (withAddressChange)
 import Ianus.Control
 import Ianus.InvitationRole (JoinRole (..))
-import Ianus.Protocol (ProfileField (..), allowedInGroupMode, encodeRequest, mutating, requestLimit)
+import Ianus.Protocol (ProfileField (..), allowedAtChatEndpoint, allowedInGroupMode, encodeRequest, mutating, requestLimit)
 import Ianus.RateLimit
 import Ianus.Security (AdminError (..), checkPrivateDirectory, checkStateLocation, ensurePrivateDirectory, printableName)
 import Ianus.Storage
@@ -63,6 +63,11 @@ localTests = bracket (mkdtemp "/tmp/ianus-local-") removeDirectoryRecursive $ \d
                     && take 4 rows == replicate 4 white
                     && drop (width - 4) rows == replicate 4 white
                     && map (take 7 . drop 4) (take 7 $ drop 4 rows) == finder
+    mapM_
+        (\topic -> assert "Missing category help" $ maybe False (not . null) $ commandHelp topic)
+        ["status", "version", "health", "diagnostics", "config", "storage", "address", "profile", "contacts", "invitation", "group", "channel", "operator", "limits", "transfers", "source", "personality"]
+    assert "unknown help topic" $ commandHelp "private-no-such-topic" == Nothing
+    assert "operator help alias" $ commandHelp "operator" == commandHelp "operators"
     assert "malformed command" $ parseCommand "status\0" == Nothing
     assert "unconfirmed revocation" $ parseCommand "revoke" == Nothing
     assert "integer overflow" $ parseCommand "remove-confirmed 18446744073709551617" == Nothing
@@ -76,8 +81,8 @@ localTests = bracket (mkdtemp "/tmp/ianus-local-") removeDirectoryRecursive $ \d
     -- entire value without interpreting the embedded newline as a delimiter.
     let message = SendText 17 "α\nremove-confirmed 2"
         frame = encodeRequest message
-        groupReads = [GroupLinkRole Nothing MemberRole, GroupLinkRole (Just 7) ObserverRole, Health, Diagnostics, GroupLinkInfo 4, StorageStatus, LimitsStatus, GroupStatus 4, GroupInvitations, GroupInvitationsAfter 5]
-        groupWrites = [GroupSetLinkRole 7 ObserverRole, GroupAccept 6, GroupReject 7, GroupReconcile 8, GroupRevokeLink 10, GroupLeave 9]
+        groupReads = [SourceStatus, PersonalityStatus, GroupPermissions 9, ChannelLink 9, GroupLinkRole Nothing MemberRole, GroupLinkRole (Just 7) ObserverRole, Health, Diagnostics, GroupLinkInfo 4, StorageStatus, LimitsStatus, GroupStatus 4, GroupInvitations, GroupInvitationsAfter 5]
+        groupWrites = [SourceCleanup, GroupSetLinkRole 7 ObserverRole, GroupAccept 6, GroupReject 7, GroupReconcile 8, GroupRevokeLink 10, GroupLeave 9]
         commands =
             groupReads
                 ++ groupWrites
@@ -145,6 +150,32 @@ localTests = bracket (mkdtemp "/tmp/ianus-local-") removeDirectoryRecursive $ \d
             commands
     assert "group lifecycle operations require mutation negotiation" $
         all mutating groupWrites && all (not . mutating) groupReads
+    assert "local maintenance and bearer exports stay outside chat dispatch" $
+        all
+            (not . allowedAtChatEndpoint)
+            [ SourceStatus
+            , SourceCleanup
+            , PersonalityStatus
+            , Diagnostics
+            , Health
+            , StorageStatus
+            , LimitsStatus
+            , OperatorAdd 7 "observer"
+            , OperatorRemove 7
+            , Operators
+            , OperatorAudit
+            , GroupPermissions 7
+            , Address
+            , CreateInvitation
+            , GroupLink
+            , GroupLinkRole Nothing MemberRole
+            , ChannelLink 7
+            , ProfileSet Image "/tmp/example.png"
+            , message
+            ]
+    assert "personal revocation remains available after chat authorization" $ allowedAtChatEndpoint (RevokeInvitation 1)
+    assert "cleanup requires a confirmed versioned frame" $
+        all ((== Nothing) . parseCommand) ["source-cleanup-confirmed", "IANUS/1 14\nsource-cleanup", B.init (encodeRequest SourceCleanup)]
     assert "role changes require a complete confirmed frame" $
         all ((== Nothing) . parseCommand) ["group-set-link-role-confirmed 7 observer", "group-set-link-role 7 member", "group-link-role 7 admin"]
     assert "group leave, rejection and reconciliation require explicit wire confirmation" $
@@ -172,6 +203,19 @@ localTests = bracket (mkdtemp "/tmp/ianus-local-") removeDirectoryRecursive $ \d
     -- IDs retain their decimal spelling while capacity counters are numbers.
     let healthReport = "public_queue_depth=1\npublic_queued=2\npublic_rate_limited=0\npublic_queue_full=0\npublic_expired=0\npublic_other_subscription=0\npublic_timeouts=0\ninvitation_unsent=0\ninvitation_uncertain=1\ninvitation_submitted=0"
     let report = "version=1\nregular_depth=0\nlight_depth=1\nmember_per_minute=2\nmember_denied=0\nsource_queued=0\nsource_busy=1\nsource_denied=0\npersonal_revoked=0\npersonal_unconfirmed=0\npostgres_probe_age_seconds=0"
+    let source = "enabled=1\nowned=2\npending=1\nreclaimable=1\nremoved=0\nbusy=0\nqueued=1"
+        personality = "enabled=1\ngroup_mentions=1\ndirect_mentions=0\nuser_cooldown_seconds=60\ngroup_cooldown_seconds=15\ngroup_window_seconds=600\ngroup_max_responses=10\nglobal_window_seconds=60\nglobal_max_responses=30\nrecent_phrases=15"
+        policy = "kind=group\nrole=admin\nlink=on\naddress=off\nsource=on\nhelp=on\npersonality=off"
+    _ <- jsonResult SourceStatus source
+    _ <- jsonResult SourceCleanup (T.replace "removed=0" "removed=1" source)
+    _ <- jsonResult PersonalityStatus personality
+    _ <- jsonResult (GroupPermissions 7) policy
+    expectRejected "source status rejects extra paths" $ jsonResult SourceStatus (source <> "\npath=/private")
+    expectRejected "invalid source queue flag" $ jsonResult SourceStatus (T.replace "queued=1" "queued=2" source)
+    expectRejected "invalid personality flags" $ jsonResult PersonalityStatus (T.replace "enabled=1" "enabled=2" personality)
+    expectRejected "group policy refuses unknown identity" $ jsonResult (GroupPermissions 7) (T.replace "role=admin" "role=unknown" policy)
+    expectRejected "duplicate policy row" $ jsonResult (GroupPermissions 7) (T.replace "address=off" "link=on" policy)
+    expectRejected "contact show rejects stale response" $ jsonResult (ContactShow 7) "6\tuser"
     _ <- jsonResult Diagnostics report
     expectRejected "unrecognized diagnostics version" $ jsonResult Diagnostics (T.replace "version=1" "version=2" report)
     expectRejected "unexpected diagnostics field" $ jsonResult Diagnostics (report <> "\nuri=0")
@@ -333,9 +377,17 @@ localTests = bracket (mkdtemp "/tmp/ianus-local-") removeDirectoryRecursive $ \d
                     limited <- timeout 2000000 (NS.recv client 1)
                     assert "exhausted control quota rejects before parsing" (limited == Just "-")
         let warning = "Message submission unconfirmed. Do not retry automatically."
+            refusal cmd
+                | cmd == message = warning
+                | cmd == SourceCleanup = "Source worker busy."
+                | otherwise = "sensitive stored text"
         withListener dir $ \sock ->
-            withAsync (serve 30 (pure False) sock $ \cmd -> throwIO $ AdminError $ if cmd == message then warning else "sensitive stored text") $ \worker -> do
+            withAsync (serve 30 (pure False) sock $ throwIO . AdminError . refusal) $ \worker -> do
                 link worker
+                cleanup <- try (request dir SourceCleanup)
+                case cleanup of
+                    Left (AdminError why) -> assert "busy worker refusal survives the handshake" (why == "Source worker busy.")
+                    Right _ -> fail "Busy source worker reported cleanup success."
                 outcome <- try (request dir message)
                 case outcome of
                     Left (AdminError why) -> assert "complete negative reply retains uncertainty" (why == warning)
