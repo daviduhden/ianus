@@ -50,3 +50,5 @@ jobs:
         run: >-
           python3 scripts/validate-agent-knowledge.py --scope range
           --base "${BASE:-HEAD^}" --head "$GITHUB_SHA"
+      - name: Check documentation links, navigation and reference tables
+        run: python3 scripts/validate-docs.py
