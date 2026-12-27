@@ -27,7 +27,7 @@ with its local binding. Manual checks compare generated and installed templates.
 
 Added rate-limited `/source` and `!source` archive delivery in private
 chats and managed groups. Review the new default GitHub endpoint and
-runtime requirements in INSTALL.md before upgrading.
+runtime requirements in [the installation guide](INSTALL.md) before upgrading.
 
 Private chat now accepts slash commands alongside the existing exclamation
 mark syntax. The new guide, command menu and project information use
@@ -51,7 +51,7 @@ Public chat commands now support scoped group link replies and one-time
 private invitations with per-conversation and global rate limits. The
 protected CLI reports registry usage and limits, and can revoke the bot's
 own group link. The size-limited SQLite archive contains URI
-values only. New command and crash-recovery fixtures await execution.
+values only. The integration suite covers command routing and crash recovery.
 
 The CLI adds private health counters, service-context configuration checks
 and more precise uncertain outcomes. Pending invitation notes are local
@@ -67,19 +67,22 @@ The bot adds contextual help, replies in US English (default), Spanish
 from Spain, Russian and Simplified Chinese, personal
 invitation references, text QR output, scoped group commands, optional
 session operators, confirmation codes, private activity digests and
-aggregate auditing. Remote administration defaults to disabled. Groups
-only receive their own invitation link or the source archive. Startup
+aggregate auditing. Remote administration defaults to disabled. Group
+replies include public help, optional Latin phrases and the contact address
+when direct messages are open to every reader. Native mentions use the bot's
+member ID. The CLI reports effective group policy, transfer counts and
+personality settings. Source packaging streams the archive and retains
+pending XFTP inputs across restarts. Startup
 unpublishes profile contact links and domains. Private address and
-invitation replies check shared group permissions. These changes await runtime verification.
+invitation replies check shared group permissions. End-to-end delivery still needs private relay verification.
 
 ### Earlier development milestones
 
 An earlier snapshot selected SimpleX Chat release 7.1.7 and SimpleXMQ
 7.2.0.0, including MQ revisions of sqlcipher-simple, wide-word and libsecp256k1.
 
-Initial local source delivery of the SimpleX contact gateway, Unix administration
-interface, pinned client integration, and deployment policies. Dynamic validation
-and any distribution require a separate authorization.
+The first development version included the SimpleX contact gateway, Unix
+administration interface, pinned client integration and deployment policies.
 
 Added declarative and live profile management, bounded avatar decoding, manual
 admissions, per-contact text submission and history, cursor pagination and
@@ -92,7 +95,6 @@ AGPL-3.0-only notices to Ianus sources and distribution files.
 
 Added one-time contact invitation creation, listing and revocation, with
 clearnet, onion and dual-address SMP relay policies.
-
 
 Hardened directory locking, restored-address checks, group-account preflight
 and mutation submission on busy control sockets. Added Tor v3 address
