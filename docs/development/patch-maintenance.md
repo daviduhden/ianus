@@ -17,28 +17,24 @@ If not, see <https://www.gnu.org/licenses/>.
 
 # Maintaining the SimpleX Chat patches
 
-The [preparation script](../scripts/prepare-sources.sh) applies the three
+The [preparation script](../../scripts/prepare-sources.sh) applies the three
 independent patches below in order. It does not rewrite the Chat package
 description, generate Chat modules, or edit Chat with text substitutions.
 Ianus selects the upstream client library and backend through Cabal flags.
 
 ## Why these changes remain
 
-The December 27 review regenerated all three changes from clean Chat
-[3026558](https://github.com/simplex-chat/simplex-chat/tree/3026558da934fd796dc66e65fde62024e5a63079).
-Relative to the [tested pin](https://github.com/simplex-chat/simplex-chat/tree/7150ace7cd9a48ccb48eff5bf5cd53136a7d7df9),
-only documentation and Node.js and Python packaging changed. Each change
-applied independently and in sequence on both trees, the December 22 and 26
-failed selections, the December 25 pair and the December 26 manual selection.
-See the [run history](ci-review-2026-12-27.md) for exact revisions.
-These are structural checks. Both hosted builds still need to verify the
-compiler diagnostics and exercise the new code.
+Use the [selected revisions](../../simplex.lock) as the baseline. Compare
+the candidate with that exact baseline, even if an earlier run passed on
+a nearby commit. [Past failures](regression-prevention.md) illustrate how
+a removed upstream helper can invalidate preparation on both backends.
+A clean application establishes structural compatibility only.
 
 The three changes remain necessary. None has an equivalent client flag.
 The first affects compilation inside Chat. The other two depend on the
 order of effects inside Chat. Keep Ianus policy in the callbacks.
 
-1. [Constraint evidence](../patches/simplex-chat-constraint-evidence.patch)
+1. [Constraint evidence](../../patches/simplex-chat-constraint-evidence.patch)
    replaces the client warnings patch introduced in `945b69c` and revised in
    `623a92e` and `0110051`. GHC can report constraints that enforce a public
    type boundary as redundant in an implementation. The existing
@@ -51,9 +47,8 @@ order of effects inside Chat. Keep Ianus policy in the callbacks.
    can widen the API or move the warning to its callers. An Ianus adapter
    cannot change warnings inside Chat. Retire each change when the unmodified
    definition builds with warnings as errors on both backends and retains
-   those constraints. Historical import and SQLite helper fixes were already
-   retired before this review.
-2. [Command guards](../patches/simplex-chat-command-guards.patch) replace
+   those constraints. The old import and SQLite helper changes have been retired.
+2. [Command guards](../../patches/simplex-chat-command-guards.patch) replace
    the group command patch introduced in `f7b5439` and extended in
    `19fd16e` and `7192b86`. Ianus supplies a native `ChatRef` and a read-only
    check through `Ianus.Simplex.Command`. In `Library.Commands` only the
@@ -69,7 +64,7 @@ order of effects inside Chat. Keep Ianus policy in the callbacks.
    A stale local view of a remote permission change remains possible.
    Replace the patch when upstream provides equivalent checks inside these
    locks. Review `PublicCommandSpec` and the private `GatewaySpec` fixture.
-3. [Quiet group rejection](../patches/simplex-chat-quiet-group-rejection.patch)
+3. [Quiet group rejection](../../patches/simplex-chat-quiet-group-rejection.patch)
    retains the opt-in policy from `cd14b9c`. `Ianus.Simplex.groupHooks`
    enables the new `Controller.ChatHooks` field. On refusal,
    `Library.Subscriber` uses its own `dropRequest` with the agent invitation
@@ -96,6 +91,7 @@ after saving the reference. Start every new diff from the clean export.
 
 ```sh
 set -eu
+umask 077
 original=$(mktemp -d)
 reference=$(mktemp -d)
 modified=$(mktemp -d)
@@ -124,7 +120,7 @@ the license header and normalize only empty context lines.
 
 ```sh
 git -C "$modified" diff --check
-git -C "$modified" diff --no-color --no-ext-diff --abbrev=12 -U3 > "$generated/change.diff"
+git -C "$modified" diff --no-color --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/ --abbrev=12 -U3 > "$generated/change.diff"
 test -s "$generated/change.diff"
 head -n 14 "$reference/$PATCH" > "$generated/$PATCH"
 sed 's/^ $//' "$generated/change.diff" >> "$generated/$PATCH"
@@ -164,6 +160,9 @@ done
 ```
 
 The reverse check only inspects the result. Never reverse a failed patch
-automatically. Remove the temporary trees after review. Dispatch both backend
-checks and the daily updater for the reviewed Ianus commit. Only the updater
-may advance [the lock](../simplex.lock).
+automatically. Inspect every changed path, the rendered diff and the
+manifest. Keep the patch list in this example synchronized with the
+preparation script whenever a patch is retired. Remove only the temporary
+trees created for this review. Verify both backend checks against the
+reviewed Ianus commit. Only the [updater](dependencies.md#daily-updates)
+may advance [the lock](../../simplex.lock).

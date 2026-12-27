@@ -17,11 +17,14 @@ If not, see <https://www.gnu.org/licenses/>.
 
 # Manual build inventory and advisory review
 
-Run these steps only after authorization, in a disposable, clean build
-checkout. The inventory tool uses
+Use a clean, disposable build checkout. The inventory tool uses
 Python 3.9+ and the standard library. Inventory and advisory review use
 local files. Only `compare-runs` reads GitHub through gh. The `guarded`
 subcommand executes the explicit command supplied by the builder.
+
+Use [the build sequence](testing.md#build-sequence) to produce the plan.
+Follow [regression prevention](regression-prevention.md) if either backend
+fails before inventory collection.
 
 ## Compare manual checks
 
@@ -87,7 +90,8 @@ set -eu
 umask 077
 record=$(mktemp -d)
 cp dist-newstyle/cache/plan.json vendor/current/sources.lock "$record/"
-dpkg-query -W -f='${binary:Package} ${Version}\n' > "$record/native.txt"
+dpkg-query -W -f='${db:Status-Status} ${binary:Package} ${Version}\n' > "$record/packages"
+awk '$1 == "installed" {print $2, $3}' "$record/packages" > "$record/native.txt"
 python3 scripts/build-record.py inventory \
     --revision "$(git rev-parse HEAD)" --environment "${IANUS_IMAGE:?}" \
     --native "$record/native.txt" --binary "${IANUS_BINARY:?}" \
@@ -117,7 +121,7 @@ redirect to a new file. Exit 1 means the new inventory differs. Compare both
 JSON files with `diff -u` to locate the changed input or executable digest.
 Exit 2 indicates invalid input. Repeat for each architecture independently.
 Record the manual unit, private relay and deployment results separately as
-described in [validation.md](validation.md).
+described in [the test matrix](testing.md).
 
 ## Offline advisory triage
 

@@ -27,7 +27,7 @@ User=ianus
 Group=ianus
 ExecStart=/usr/local/bin/ianus run
 # This mapping assumes encrypted SQLite stores. For PostgreSQL replace
-# it with postgres-dsn as described in docs/postgresql.md.
+# it with postgres-dsn as described in docs/administration/postgresql.md.
 LoadCredential=db-key:/etc/ianus/db-key
 # These writable paths survive ProtectSystem=strict. Keep the durable
 # identity in StateDirectory and the control socket in RuntimeDirectory.

@@ -22,22 +22,26 @@ For PostgreSQL use the [three-schema recovery procedure](postgresql.md#backup-an
 Preserve the complete original first, including recovery files. Work on
 a separate, private, encrypted volume under the dedicated service account.
 Keep the source and every other copy fenced from the network and from
-automatic restart. See [migration](../INSTALL.md) for the full procedure.
+automatic restart. See [host migration](../../INSTALL.md#move-an-identity-to-a-new-host) for the full procedure.
 
 ## Seal and compare
 
 Use Python 3.9+ on a local Unix filesystem with directory flock support.
 Use trusted, private parent directories. The build record is the exact
-[private inventory](build-record.md) for the installed binary. Provide an
+[private inventory](../development/build-record.md) for the installed binary. Provide an
 independent 32-byte random authentication key stored outside the state
 and separate from the backup, db-key and links-key. Never put its value in
 arguments, configuration, CI, or a terminal transcript.
 
 For a new backup key only, with an existing private key directory and
 the shell variables set to dedicated absolute paths, run the following
-after authorization. Keep the key securely for later verification.
+on the backup host. Keep the key securely for later verification.
 
     (umask 077; set -C; openssl rand 32 > "$BACKUP_KEY")
+
+Set `STOPPED_STATE` to the state directory and `BUILD_RECORD` to the
+installed build inventory. Choose an unused path for `MANIFEST`. Run the
+scripts from the matching repository root.
 
 After clean shutdown, seal the original before copying it. Keep the manifest
 outside the state directory and protect it like the backup. The command
@@ -52,7 +56,9 @@ current to prevent rollback to an older valid set.
     python3 scripts/snapshot.py seal "$STOPPED_STATE" "$MANIFEST" \
         --key "$BACKUP_KEY" --build-record "$BUILD_RECORD"
 
-Copy the whole directory, including hidden files and group markers. On
+Copy the whole directory, including hidden files, group markers,
+`ianus.source-tmp` and `ianus.xftp-tmp`. Drain [transfers](source.md)
+before changing the state path. Set `RESTORED_STATE` to the new copy. On
 the destination restore it into an empty private directory, preserve modes,
 and remap ownership to the destination service account. Verify under that
 account before opening any database or starting a controller.

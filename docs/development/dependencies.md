@@ -19,14 +19,14 @@ If not, see <https://www.gnu.org/licenses/>.
 
 ## Source selection for a new build
 
-The [revision file](../simplex.lock) contains exactly two rows, each
+The [revision file](../../simplex.lock) contains exactly two rows, each
 with a full lowercase Git commit ID followed by its source name.
 `scripts/prepare-sources.sh` fetches those commits and verifies the IDs
 before applying any patches. A stale local snapshot must be prepared again.
 
 ## Daily updates
 
-At 04:23 UTC each day the [updater](../.github/workflows/update-simplex.yml)
+At 04:23 UTC each day the [updater](../../.github/workflows/update-simplex.yml)
 resolves `refs/heads/master` independently for
 [SimpleX Chat](https://github.com/simplex-chat/simplex-chat) and
 [SimpleXMQ](https://github.com/simplex-chat/simplexmq). To retry the whole
@@ -42,7 +42,7 @@ checks both job results. Each backend hashes the first two rows of its
 prepared manifest. Both hashes must match the resolver's candidate digest,
 and both complete manifest digests must match each other. The workflow
 summary lists the recorded and proposed commits and both job results.
-See the [December 2026 investigation](ci-review-2026-12-27.md) for examples
+See the [regression guide](regression-prevention.md) for examples
 of preparation and tool download failures.
 A private advisory warning still requires operator triage.
 
@@ -51,7 +51,7 @@ binary and metadata with bounded retries and verify both SHA-256 values.
 If the raw metadata download fails, the GitHub contents API supplies
 the same revision. A checksum mismatch stops the job on either path.
 When updating the compiler or runner, review the metadata commit in
-[check.sh](../.github/check.sh), check both tool entries for the target
+[check.sh](../../.github/check.sh), check both tool entries for the target
 platform and update its digest together with the revision. A download
 failure before tool selection can leave a fresh runner without metadata.
 Check the first HTTP error before investigating solver or compiler output.
@@ -88,17 +88,18 @@ once in the explicit series. Missing files, rejected hunks, leftover
 When a patch fails, compare the selected revisions and the named file in
 the failing job with the last passing pair. Inspect the upstream change
 before deciding whether to remove or regenerate a patch. See the
-[Chat patch review and regeneration procedure](chat-patches.md).
+[Chat patch review and regeneration procedure](patch-maintenance.md).
 
-[SimpleX Chat 676efa9](https://github.com/simplex-chat/simplex-chat/commit/676efa9bcae6d247dc38814315e94e4242c4948d)
-and [SimpleXMQ ab2e289](https://github.com/simplex-chat/simplexmq/commit/ab2e289de9d02ca229c26c05df2660c3075819e6)
-use the GHC 9.14 boot libraries. Ianus shares their Hackage index state,
-SOCKS and CBOR revisions and uses ram for Data.ByteArray. Chat now
-provides the GHC 9.14.2 library changes directly. The three local Chat changes
-cover constraint evidence, command authorization and quiet group rejection.
-MQ removed the unused subscription helper in
+Compare GHC boot libraries, Hackage index states, SOCKS and CBOR
+revisions, and the package supplying `Data.ByteArray` across the Ianus,
+Chat and MQ projects. Review the Chat project's preferred MQ revision
+against the independently selected MQ commit. A matching version bound
+does not establish protocol compatibility. Inspect changes to pending
+event order, shutdown, migrations and remote control requirements.
+The three local Chat changes cover constraint evidence, command guards
+and quiet group rejection. MQ removed the unused subscription helper in
 [165ac04](https://github.com/simplex-chat/simplexmq/commit/165ac049c35a476a1cb1f43da78cb2e6ea7d054a).
-Both supported trees omit it, so preparation has no conditional patch for it.
+Do not reintroduce a guard for that obsolete definition.
 
 The MQ library builds native sources from blst, libbbs, libntruprime and
 libsecp256k1. Preparation fetches each exact gitlink from its approved
@@ -141,32 +142,10 @@ the build. An older local package tree may still be present. Resolve the
 failure before building again. Even a cleanly applied patch needs review
 against the selected sources.
 
-## Historical reference for the initial review
-
-The following table describes an earlier static inspection. Use the build's
-recorded revisions for current API, advisory and licensing checks.
-
-| Component | Source examined | Use |
-|---|---|---|
-| SimpleX Chat 7.1.7 | tag v7.1.7, commit 8a2524bc8fd621ac9ee3912b566a596ecadb1470 | Controller, typed commands, profile, address, subscriptions, migrations |
-| SimpleXMQ 7.2.0.0 | 58b9ad474a6c49d2a7537d5bc4373567363feafe with the former combined MQ patch | Agent, encryption, retry engine, SMP/XFTP transports, store handles |
-| hs-socks | a30cc7a79a08d8108316094f8f2f82a0c5e1ac51 | Upstream SOCKS path |
-| direct-sqlcipher / sqlcipher-simple | 2330df3dc8c4b660674d3c02d76bb86f66c2abee / 6bf2796de625dca678c70e98560010c6ec7ed635 | Encrypted SQLite with OpenSSL; schema-specific read-only request census |
-| blst / libbbs | db3defd0d501cc2bb1cdd59cb955d1a421821441 / 5a51a4307e7983d76165e654f34507def5ed409f | Required C/assembly in MQ's library, even with server build disabled |
-| aeson / text-iso8601 | SimpleX fork 2.2.1.0 at aab7b5a14d6c5ea64c64dcaee418de1bb00dcc2b with numeric bounds backport, text-iso8601 0.1.1.2 | JSON decoding in the controller and agent, date parsing and CLI JSON output |
-| toml-parser / qrcode-core | 1.3.x / 0.9.9 series | Strict schema decoder and offline QR generation |
-
-Chat release v7.1.7 declared Cabal package version 7.1.6.0 and
-pinned MQ 7.1.1.1 upstream. Ianus then selected MQ 7.2.0.0. Its
-project supplied the wide-word fork and the sqlcipher-simple revision
-listed above. MQ also builds bitcoin-core/secp256k1 from gitlink
-`6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d` under its MIT license.
-The revisions above have no role in selecting current Chat or MQ sources.
-
 ## Controller review checklist
 
 The client_library flags omit the terminal/bot executables and server-only
-modules. Ianus uses execChatCommand' in the official controller's ReaderT.
+modules. Ianus uses `execChatCommand'` in the official controller's `ReaderT`.
 It does not call the interactive terminal parser for administration. It
 uses the upstream parser's pure defaults for ChatOpts and overwrites network
 options before constructing the controller. SimpleX Chat's terminal bot
@@ -174,8 +153,8 @@ helper is an alternative starting point, but it couples startup to terminal
 behavior and supplies less control over admission and resource ownership.
 The agent protocol alone lacks the chat identity, address and request model.
 
-Trace profile and controller creation in Simplex.Chat and Library.Commands;
-trace incoming requests in Library.Subscriber and Store; trace reconnect and
+Trace profile and controller creation in Simplex.Chat and Library.Commands.
+Trace incoming requests in Library.Subscriber and Store. Trace reconnect and
 transport selection in the prepared MQ Agent.Client, Messaging.Client,
 FileTransfer.Client and Transport.Client. Address commands are APICreateMyAddress,
 APIShowMyAddress, APIDeleteMyAddress and APISetAddressSettings. Each call
@@ -227,7 +206,7 @@ change concerns object metadata only.
 [Image bindings](https://github.com/simplex-chat/hs-jpeg-turbo/tree/d0a4d954038ee5bcb5c4dc9372a6fb0b05fed77c)
 and [Cabal git driver](https://github.com/haskell/cabal/blob/cabal-install-v3.16.1.0/cabal-install/src/Distribution/Client/VCS.hs).
 
-For the first authorized build, retain the compiler and Cabal versions, OS and
+For each build, retain the compiler and Cabal versions, OS and
 architecture, compiler toolchain and native package versions, verified source
 archive digests, `sources.lock`, applied patch digests and dist-newstyle/cache/plan.json.
 Resolve and freeze the plan on each target before comparing it with the other
@@ -239,8 +218,7 @@ the dependency graph. Verify byte-level reproducibility separately.
 
 ## Security advisory review
 
-The December 2026 review identified advisories relevant to the ranges
-allowed by the upstream manifests. Reassess the exact resolved plan including
+Upstream constraints can overlap advisory ranges. Reassess the exact resolved plan including
 native code and vendor backports before releasing a binary.
 
 | Package | Static scope and remaining check |
@@ -263,7 +241,7 @@ The same archive supplies `attoparsec-aeson` 2.2.2.1. Its parser sources
 match 2.2.2.0 and the manifest uses HTTPS for the upstream repository.
 The client builds omit the server-only Warp fork. Cabal would otherwise
 fetch and parse its manifest even when the library is absent from the plan.
-The earlier `vendor/aeson` tree can remain on disk. Keep the Solo patch
+Keep the Solo patch
 scoped to the constructor used for encoding and decoding. The tagged-object
 patch matches TaggedObject before adding the tag to the known fields,
 both in generic decoding and in the Template Haskell parser. Preserve the
@@ -303,15 +281,14 @@ Ianus uses AGPL-3.0-only. The SimpleX Chat Cabal package declares AGPL-3 and
 ships the GNU AGPL v3 text. SimpleXMQ declares AGPL-3.0-only. This choice
 keeps the combined application and the modified MQ source under version 3.
 Preserve copyright and license notices and provide corresponding source for
-any future distribution; review AGPL section 13 for a modified network
+any distribution. Review AGPL section 13 for a modified network
 service. A binary release also needs an inventory of resolved native and
-Haskell dependencies and their notices. No binary distribution is part of
-this initial delivery.
+Haskell dependencies and their notices.
 
-Historical sources include [Chat](https://github.com/simplex-chat/simplex-chat/tree/8a2524bc8fd621ac9ee3912b566a596ecadb1470),
-[MQ](https://github.com/simplex-chat/simplexmq/tree/58b9ad474a6c49d2a7537d5bc4373567363feafe),
-[upstream dependency list](https://github.com/simplex-chat/simplex-chat/blob/8a2524bc8fd621ac9ee3912b566a596ecadb1470/cabal.project),
-[MQ license](https://github.com/simplex-chat/simplexmq/blob/58b9ad474a6c49d2a7537d5bc4373567363feafe/LICENSE).
+Check the license files and package manifests in the prepared snapshot
+for each build. The [source command](../administration/source.md) distributes a snapshot
+of main. Operators serving a modified or older binary need to make the
+corresponding source available separately when those sources differ.
 
 ## Relay selection and URI encoding
 

@@ -35,7 +35,8 @@ and revoked links, verify byte totals and kinds, and retain a rollback copy.
 
 ## Build
 
-Follow the [build prerequisites](../INSTALL.md#build-prerequisites).
+Follow the [build prerequisites](../../INSTALL.md#build-prerequisites).
+Use the commands below in place of the SQLite build.
 Add the libpq development files (libpq-dev on Debian) and install the
 matching runtime library on the service host. Use Cabal with project import
 support, such as the documented cabal-install 3.16.1.0.
@@ -51,7 +52,7 @@ cabal list-bin --project-file=cabal.project.postgres --builddir=dist-newstyle/po
 '
 ```
 
-The [project file](../cabal.project.postgres) imports the normal dependency
+The [project file](../../cabal.project.postgres) imports the normal dependency
 selection and sets client_postgres on ianus, simplex-chat and simplexmq.
 Keep client_library on both upstream packages. Check these flags in
 dist-newstyle/postgres/cache/plan.json. Use the same options on each
@@ -78,7 +79,8 @@ build and SQLite deployment scripts select SQLite by default.
    directory, owned by the daemon account, mode 0700. Install the binary
    reported above with `scripts/install.sh --postgresql PATH-TO-IANUS`.
    Use the same switch on upgrades. It selects the postgres-dsn unit
-   and seeds a missing configuration. Existing files are preserved.
+   and seeds a missing configuration. Existing TOML and avatar files are
+   preserved. The unit and executable are replaced.
    For a manual installation generate a fresh
    configuration with the PostgreSQL binary's `ianus config generate`,
    review the relay settings, profile and paths, and install it without
@@ -128,7 +130,8 @@ build and SQLite deployment scripts select SQLite by default.
 5. With the service stopped, run the following as the service user with
    the configured directories present and CREDENTIALS_DIRECTORY pointing
    to a protected directory of service-readable credentials. For systemd
-   use a one-shot service with the same credentials and directory setup.
+   use the [one-shot override](../../INSTALL.md#initialize-and-verify-the-service)
+   with the same credentials, network policy and directory setup.
    Reload systemd after installing overrides. Start the regular service
    only after init succeeds.
 
@@ -164,7 +167,8 @@ ianus.postgres, markers, revocations and group history.
 Keep credentials and configuration protected separately. Use the same
 trusted login as the daemon, a local socket with peer authentication,
 a matching PostgreSQL client toolset and a private empty backup directory.
-Set PGHOST to the socket directory and PGDATABASE to the dedicated database.
+Set `PGHOST` to the socket directory and `PGDATABASE` to the dedicated database.
+Confirm `PGPORT` and `PGUSER` also select the correct instance and login.
 Keep secrets out of the environment. Use the [independent backup key and
 build record](recovery.md#seal-and-compare). As the service user, with all
 writers stopped, choose fresh absolute paths outside the state directory.
@@ -197,8 +201,19 @@ python3 -B scripts/snapshot.py verify "$RESTORED_STATE" "$MANIFEST" \
     --postgres-dump "$DUMP" --key "$BACKUP_KEY" --build-record "$BUILD_RECORD"
 ```
 
-After restoring into an isolated empty database, repeat check-postgres.py
-against the restored tree with PGDATABASE selecting that database. Never
+Select an isolated empty database with the original login and required
+extension available. Confirm the destination independently before applying
+the authenticated dump. Use a matching client and a fresh shell with no
+inherited connection overrides.
+
+```sh
+export PGDATABASE="${RESTORE_DATABASE:?Set a dedicated empty recovery database}"
+pg_restore --exit-on-error --single-transaction --no-password --dbname="$PGDATABASE" "$DUMP"
+python3 -B scripts/check-postgres.py "$RESTORED_STATE"
+```
+
+Check the daemon's private DSN separately. It must reference the intended
+restored database when the recovery copy is activated. Never
 start two copies of a live identity.
 
 Restore all three schemas with their original names and owner, the matching
@@ -220,7 +235,7 @@ against the reopened Chat schema. A hosted PostgreSQL run fails if the
 socket variable is missing. This fixture uses no relay.
 Leave the CI variable unset for local tests.
 
-Use the [private relay lab](validation.md) and a disposable local cluster
+Use the [private relay lab](../development/testing.md) and a disposable local cluster
 with a fresh ianus_test database, port 5432, trusted private Unix socket
 directory named /tmp/ianus-pg-SUFFIX (letters, digits, hyphens or
 underscores), and a test login matching the local user. Clear inherited

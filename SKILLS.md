@@ -35,7 +35,7 @@ Trace the notice argument through removeCustomer before the deletion lock.
 Compare both relay overrides and the effective network configuration after
 the controller reapplies parsed options for a restored identity. Check
 the default ChatHooks constructor separately from the Ianus opt-in.
-Use [the patch procedure](docs/chat-patches.md) on the pin and candidate.
+Use [the patch procedure](docs/development/patch-maintenance.md) on the pin and candidate.
 Verify a missing schema or local binding stops startup before migration.
 Check the PostgreSQL plan selects vendor/current/postgresql-simple. Apply
 the PostgreSQL patches against the recorded sources and confirm there is
@@ -48,7 +48,7 @@ Check the driver dependencies of all three libraries with
 Review Ianus.LinkRegistry.Postgres with the session lock, quota and replay
 checks in GatewaySpec. Reject legacy local archives before creating a binding.
 Keep the three schemas together and use only a disposable PostgreSQL cluster
-for integration. Follow [the PostgreSQL recovery guide](docs/postgresql.md).
+for integration. Follow [the PostgreSQL recovery guide](docs/administration/postgresql.md).
 
 For `/source` review both the embedded helper and the agent's send
 lifecycle. Confirm `snd_files.path`, `user_id`, `failed`, `deleted`
@@ -227,7 +227,7 @@ no guidance. Review workflow
 dependency changes with read-only graph access and no PR checkout. Verify each
 action SHA against its publisher's release and check advisories manually.
 GitHub does not generate Dependabot alerts for SHA references. Check the
-[repository security settings](docs/github-security.md) before adding any
+[repository security settings](docs/security/github-security.md) before adding any
 CodeQL workflow to avoid conflicting with default setup.
 
 Use check.yml for SQLite3

@@ -40,7 +40,7 @@ Review the integration fixture whenever changing request admissions or the
 database schema used by the read-only query.
 
 Require the socket readiness handshake and versioned request envelope for every mutation. Test truncated frames and stale entity IDs. Keep direct reads scoped to the selected user and chat. Group link export must verify the active local user, selected group, current administrator or owner membership, locally held link token and relay policy before returning the native URI.
-Profile reload owns only the fields listed in docs/administration.md.
+Profile reload owns only the fields listed in docs/administration/profile.md.
 
 ## Maintaining agent knowledge
 

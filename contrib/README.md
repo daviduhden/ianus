@@ -17,9 +17,9 @@ If not, see <https://www.gnu.org/licenses/>.
 
 # Deploying Ianus with clearnet and onion relays
 
-The [dual-via-Tor configuration](config/dual-via-tor.toml) is a complete
-example for a gateway whose only outbound TCP destination is its local
-Tor listener. Replace the SMP and XFTP fingerprints and hostnames before
+The [dual-via-Tor configuration](config/dual-via-tor.toml) targets an
+encrypted SQLite deployment. Use the firewall and systemd policies below
+to confine the gateway's outbound TCP connections to its Tor listener. Replace the SMP and XFTP fingerprints and hostnames before
 using it. The SMP entry pairs the clearnet and onion names of one relay in a
 single URI. Both aliases must reach the same queue on the same effective port.
 XFTP uses its own fingerprint and may have a different set of aliases.
@@ -42,7 +42,13 @@ The [unit](systemd/ianus.service) uses the dedicated account defined by
 [sysusers](sysusers.d/ianus.conf). For Tor-only gateway egress, load the
 [nftables rules](nftables/ianus-tor.nft) at boot and use the optional
 [systemd drop-in](systemd/tor-only.conf) with the matching SOCKS listener
-on 127.0.0.1:9050. Keep this egress restriction for dual invitations as well.
+on 127.0.0.1:9050. The drop-in alone permits all ports on that address.
+Create the service account before loading the rules. Check the effective
+UID after account changes and adjust every layer together if the listener
+moves. Inspect `sudo nft list table inet ianus_tor` and confirm both the
+loopback exception and the final reject rule. Protect against other local
+DNS or network brokers as described in the [security model](../SECURITY.md).
+Keep this egress restriction for dual invitations as well.
 Relays do not initiate an inbound connection to Ianus. Use the
 [installation guide](../INSTALL.md) for credential provisioning, AppArmor
 and OpenBSD service paths.
@@ -79,5 +85,5 @@ invoking the CLI. Noclobber prevents replacing an existing regular file.
 Each successful call creates a new invitation. Share the QR privately. If export fails,
 inspect `ianus invitation list` before retrying and revoke an unused
 reservation with `ianus invitation revoke ID --yes`. The [administration
-guide](../docs/administration.md) describes the permanent address and
+guide](../docs/administration/operations.md) describes the permanent address and
 individual invitation lifecycle.

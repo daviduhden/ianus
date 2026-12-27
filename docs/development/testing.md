@@ -15,21 +15,67 @@ GNU Affero General Public License along with this program.
 If not, see <https://www.gnu.org/licenses/>.
 -->
 
-# Verification record and next gates
+# Building, testing and qualifying Ianus
 
 Qualify the default SQLite build and the optional [PostgreSQL
-build](postgresql.md) separately. Use the private relay fixture for both.
+build](../administration/postgresql.md) separately. Use the private relay fixture for both.
 Record the backend flags, data store versions and exact source lock.
+
+## Build sequence
+
+Use a separate clean checkout per backend. Run from the repository root
+with GHC 9.14.2 and cabal-install 3.16.1.0 on PATH. See the [installation
+guide](../../INSTALL.md) for native packages. The following example selects
+SQLite. For PostgreSQL use `backend=postgresql` and
+`project=cabal.project.postgres` together. Prepare the [disposable
+cluster](../administration/postgresql.md#manual-validation) before running database tests.
+
+```sh
+set -eu
+backend=sqlite
+project=cabal.project
+export backend project
+scripts/prepare-sources.sh
+cat vendor/current/sources.lock
+python3 -B scripts/build-record.py guarded sh -ec '
+    cabal update --project-file="$project"
+    set -- --project-file="$project" --builddir=dist-newstyle --ghc-options=-Werror \
+        ianus:exe:ianus ianus:test:ianus-unit ianus:test:ianus-integration
+    cabal build --dry-run "$@"
+    python3 -B scripts/build-record.py check-backend "$backend"
+    cabal build "$@"
+    python3 -B scripts/build-record.py evidence "$backend"
+'
+```
+
+Save the [build inventory](build-record.md) before another Cabal invocation
+can replace the plan. Retain the same project and environment for testing.
+Leave `IANUS_CI_PG_SOCKET` unset outside CI. Without the hosted cluster the
+PostgreSQL unit suite skips the live migration and unsigned decoder checks.
+Review the hosted result before qualifying those paths.
+
+```sh
+python3 -B scripts/build-record.py guarded cabal test --project-file="$project" \
+    --ghc-options=-Werror --test-show-details=direct ianus-unit
+```
+
+Only run the integration suite in the [private lab](#provision-a-disposable-relay-fixture).
+Export `IANUS_TEST_CONFIG` with the absolute fixture path. PostgreSQL also
+needs `IANUS_TEST_PG_SOCKET`. Populate the Cabal cache before isolation.
+
+```sh
+python3 -B scripts/build-record.py guarded cabal test --offline --project-file="$project" \
+    --ghc-options=-Werror --test-show-details=direct ianus-integration
+```
 
 ## Release qualification
 
-Historical records below apply only to their recorded revisions. For each
-candidate keep a private report with the Ianus SHA, both source locks,
+For each candidate keep a private report with the Ianus SHA, both source locks,
 tool versions, platform, backend, fixture size, observed results and
 unexecuted cases. Run the existing integration suite on disposable stores
 with the private numeric loopback relays described below. Keep all external
 egress blocked. Repeat separately for PostgreSQL with the
-[disposable cluster](postgresql.md#manual-validation).
+[disposable cluster](../administration/postgresql.md#manual-validation).
 
 | Exercise | Required observation |
 |---|---|
@@ -54,7 +100,7 @@ The automated target is ubuntu-latest. On Linux ARM64 repeat the build,
 native codec and SQLCipher provider checks, Unix credential handshake,
 service readiness, file permissions and clean shutdown. On OpenBSD first
 verify compiler availability, rc.d and ksh syntax, directory locks and
-sync, socket credentials, GNU tar, gzip, Python and native crypto linkage.
+sync, socket credentials, curl, Python with zlib and native crypto linkage.
 Record unsupported primitives explicitly. Neither platform inherits a
 pass from a different host. Keep these checks outside GitHub triggers.
 
@@ -66,8 +112,8 @@ unchanged URI. Never submit invitations to an online decoder.
 
 ## Source archive qualification
 
-After authorization, run `python3 -B scripts/test-source-archive.py` with
-GNU tar and gzip. It builds a synthetic snapshot offline. Check exclusions,
+Run `python3 -B scripts/test-source-archive.py` with
+the [archive dependencies](../administration/source.md#download-policy). It builds a synthetic snapshot offline. Check exclusions,
 PAX headers, unsafe members and SOCKS failure. The gateway integration
 fixture disables GitHub requests. For end-to-end file tests use a disposable
 build with the download replaced by the synthetic fixture and private
@@ -75,15 +121,22 @@ relays only. Verify direct and group destinations, denied group files,
 membership changes during preparation, global and per-chat cooldowns,
 an interrupted upload and cleanup after restart on both store backends.
 Confirm a failed send cannot trigger another submission and incoming
-attachments are ignored.
+attachments are ignored. Compare `ianus source cleanup --dry-run` with
+`ianus source cleanup --yes`. Preserve active jobs and ambiguous paths. A legacy unmarked archive
+requires a matching agent record for the same owner and path. Repeat with a canceled transfer still encrypting and a
+released input. Record resident memory, swap and file usage separately.
 
 ## Manual qualification by target
 
 The daily updater calls both backend checks. Each also supports manual
-dispatch. The knowledge check remains manual.
-[Automated security checks](github-security.md) do not qualify a build.
-The two hosted builds
-cover Linux amd64 compilation and unit tests on `ubuntu-latest`. Use the private laboratory
+dispatch.
+[Automated security checks](../security/github-security.md) do not qualify a build.
+Both hosted builds cover Linux amd64 compilation and unit tests on
+`ubuntu-latest`. [The shared build script](../../.github/build.sh) also checks
+shell syntax, source packaging, snapshot handling, staged installation,
+stale plan rejection, CLI help, the JSON phrase catalog and configuration
+generation. A compiled integration suite still needs live private relays.
+See [regression prevention](regression-prevention.md) for failure triage. Use the private laboratory
 for native and deployment checks. No target below is qualified by this
 document. For every run, record the Ianus commit, `vendor/current/sources.lock`,
 OS release and kernel, architecture, toolchain, package plan, native library
@@ -93,23 +146,22 @@ jobs selected the same upstream commits before comparing results.
 | Target | Manual procedure | Evidence needed |
 |---|---|---|
 | Linux amd64 | Inspect the SQLite3/SQLCipher and PostgreSQL builds. Run the installer checks below and the private relay suite on a disposable deployment with the target kernel and service manager. | Successful executable and both test builds, passing unit and integration results, effective confinement and recovery observations. |
-| Linux arm64 | Use a native machine, the matching GHC and Cabal tools and the same [build sequence](consolidation.md#commands-reserved-for-the-authorized-dynamic-phase). Repeat the service and relay checks. | Native assembler, SQLCipher, OpenSSL, image codec and ACL results. Compare the source record and resolved plans with amd64. |
-| OpenBSD | Record available GHC, Cabal and crypto provider versions before attempting the native build. Stage dependency sources as described in [INSTALL.md](../INSTALL.md#openbsd). Review the rc.d script with target ksh. Use a disposable service UID, private state and private relays. | Record any toolchain blocker. Verify rc.d start, status, stop and restart, environment, both locks, directory synchronization, Unix peer credentials, stale-socket cleanup and shutdown during work. |
+| Linux arm64 | Use a native machine, the matching GHC and Cabal tools and the same [build sequence](#build-sequence). Repeat the service and relay checks. | Native assembler, SQLCipher, OpenSSL, image codec and ACL results. Compare the source record and resolved plans with amd64. |
+| OpenBSD | Record available GHC, Cabal and crypto provider versions before attempting the native build. Stage dependency sources as described in [INSTALL.md](../../INSTALL.md#openbsd). Review the rc.d script with target ksh. Use a disposable service UID, private state and private relays. | Record any toolchain blocker. Verify rc.d start, status, stop and restart, environment, both locks, directory synchronization, Unix peer credentials, stale-socket cleanup and shutdown during work. |
 
 Keep failures and untested platforms visible. A hosted Ubuntu build cannot
 establish service isolation on a deployment kernel. Never transfer live
 identities, private URIs, chat content, credentials or packet captures to CI.
 
-See [authenticated recovery](recovery.md) for whole-snapshot mismatch
+See [authenticated recovery](../administration/recovery.md) for whole-snapshot mismatch
 cases and [admission measurements](performance.md) for the SQL and queue
 checks. Retain the [build record](build-record.md) with the results.
 
 ## Acceptance criteria
 
-For the next authorized round use the same reviewed commit for all stages:
+Use one reviewed commit for all stages.
 
-1. Dispatch `agent-knowledge.yml` with the reviewed base, then `check.yml`
-   and `check-postgres.yml`.
+1. Dispatch `check.yml` and `check-postgres.yml`.
    Require successful compilation of both test components with warnings
    treated as errors and an explicit passing unit-suite summary for each
    backend. Record commit, tool versions, runner image version, native
@@ -132,46 +184,49 @@ For the next authorized round use the same reviewed commit for all stages:
    during chat saturation. Repeat the native dependency build and these
    checks on arm64 before making an arm64 support claim.
 
-## Tests provided for an authorized run
+## Automated coverage
 
 | Suite | Coverage |
 |---|---|
-| ianus-unit / ConfigSpec | Template rejection, unsupported fields, malformed values, limits, loopback fixture guard, invitation host policies for clearnet, onion and dual relays, host selection with and without SOCKS, issued-link checks for aliases, port and CA, separate peer transport; failed SOCKS listener with a direct TCP sentinel |
+| ianus-unit / ConfigSpec | Template rejection, unsupported fields, malformed values, limits, loopback fixture guard, invitation host policies for clearnet, onion and dual relays, host selection with and without SOCKS, issued-link checks for aliases, port and CA, separate peer transport and a failed SOCKS listener with a direct TCP sentinel |
 | ianus-unit / LocalSpec | Protected real Unix socket, framing, malformed input, interprocess lock, durable revocation, terminal control characters and rolling rate window |
 | ianus-unit / LoggingSpec | Redaction of linked and synchronous exception payloads, operator errors and process-control exceptions |
 | ianus-unit / StoreSpec | Chat and agent migrations, identity mapping after reopen, SQLCipher headers or PostgreSQL unsigned bounds on hosted runners, migration from pre-marker state, orphan sidecars, symlinks, multiple hard links and loss of both stores |
 | ianus-unit / ProfileSpec | Avatar size, dimensions, path permissions and metadata removal |
 | ianus-unit / RetrySpec | Early wake and cancellation of the MQ retry worker |
 | ianus-unit / LinkRegistrySpec | Persistent URI recording, duplicate and capacity checks |
+| ianus-unit / PersonalitySpec | TOML defaults and bounds, deterministic selection, history, cooldowns and rolling windows |
+| ianus-unit / SourceSpec | Transfer classification, interrupted jobs, safe reconciliation and unsafe file rejection |
 | ianus-unit / PublicCommandSpec | Guarded destinations, roles, scopes, quiet rejection defaults, exact command forms, subscription churn, queue saturation, pre-send cancellation, ambiguous submission and admission timeout |
+| ianus-unit / SessionSpec | Ownership, pagination, connection changes, confirmation scope and source cooldowns |
+| ianus-unit / CommandParitySpec | Operator command mappings, required grants and wire encoding |
+| ianus-unit / QRChatSpec | Chat QR byte cap, quiet zone, whitespace guards and equivalence to CLI modules |
 | ianus-unit / Main | QuickCheck comparison of the admission window to an independent timestamp-list model |
 | ianus-integration / GatewaySpec | Fresh identity and reusable address, two independent peer controllers, accept/retain/reject decisions, close/reopen, revoke/rotate, live profile changes, invitation reservation and contact limits across restart, revocation and connection via a one-time invitation, last-moment rejection guard, listener-only revocation, per-store wrong-key and integrity checks |
 
 The integration suite requires an operator-provided, already running SMP and
-XFTP fixture. Use dedicated disposable loopback servers with known fingerprints;
-no public presets, aliases or SOCKS listeners qualify. Supply a fixture with
-storage.encrypted=true to exercise SQLCipher. The suite creates and deletes
-temporary database prefixes and never uses storage.directory for its test
-databases. The fixture's relay may retain test queues. After authorization:
+XFTP fixture. Use dedicated disposable loopback servers with known fingerprints.
+No public presets, aliases or SOCKS listeners qualify. Supply a fixture with
+`storage.encrypted=true` to exercise SQLCipher. The suite creates and deletes
+temporary database prefixes and never uses `storage.directory` for its test
+databases. The fixture relay may retain test queues.
 
-    IANUS_TEST_CONFIG=/absolute/path/to/fixture.toml cabal test ianus-integration
-
-### Provision the disposable relay fixture after authorization
+### Provision a disposable relay fixture
 
 Use a disposable Debian 13 build environment on each architecture. Install the
 native build prerequisites and GHC 9.14.2 / cabal-install 3.16.1.0 as described
-in [INSTALL.md](../INSTALL.md). For example:
+in [INSTALL.md](../../INSTALL.md).
 
 ```sh
 sudo apt-get update
 sudo apt-get install build-essential pkg-config libgmp-dev libffi-dev libnuma-dev libssl-dev zlib1g-dev ca-certificates curl git diffutils openssl iproute2
 ```
 
-Use the build and solver commands in [the first-build handoff](consolidation.md).
+Follow the [build sequence](#build-sequence).
 Use standalone `smp-server` and `xftp-server` from the MQ commit recorded in the source snapshot for
 the fixture. The Ianus client-library build deliberately omits those executables.
 With the prepared sources available, an isolated build of the two test-server
-executables can use MQ's own project file (and its own solver plan):
+executables can use MQ's own project file and solver plan.
 
 ```sh
 (
@@ -208,11 +263,11 @@ xftp-server init --ip 127.0.0.1 --path "$lab/files" --quota 100mb
 In the generated INI files set `[TRANSPORT].port` to `5223` in
 `smp-server.ini` and `4443` in `file-server.ini`. The latter permits an
 unprivileged XFTP process. Start each in a separate terminal with the same
-environment and namespace:
+environment and namespace.
 
 ```sh
 smp-server start
-# In the second terminal:
+# In the second terminal
 xftp-server start
 ```
 
@@ -225,7 +280,7 @@ private relay and the separate failure/egress matrix below. Preserve the plan,
 binary hashes, assertions and sanitized results. Keep lab keys, databases,
 private links and packet captures outside the source tree.
 
-## Outstanding deployment tests
+## Deployment tests
 
 1. Build on a clean Debian/Kicksecure amd64 and native arm64 host with GHC 9.14.2.
    Record the resolved graph, native libraries and hashes. Exercise actual
@@ -258,12 +313,11 @@ private links and packet captures outside the source tree.
    before tightening syscall or executable-memory policy. Test OpenBSD rc.d and
    filesystem locking separately, including directory fsync support.
 7. Only after these gates, prepare reproducible native binaries, a dependency
-   notice inventory, checksums and a release review. Publication and activation
-   require separate authorization.
+   notice inventory, checksums and a release review.
 
 ## Staged installation and confinement
 
-After authorization, in a disposable Linux environment as an unprivileged
+In a disposable Linux environment as an unprivileged
 user with an executable `/tmp` mount, run `sh scripts/check-install.sh` from
 the repository root. It creates
 a private temporary DESTDIR, invokes the packaging helpers outside the
@@ -296,20 +350,9 @@ perform the following service checks separately from the staging test.
    and check that the same identity and reservations return. Record failures
    by phase, without copying private unit logs or link material.
 
-## Additional fixture checks
+## Group and channel fixtures
 
-The [architecture handoff](consolidation.md) records controller and
-recovery decisions and the ordered first-build checks.
-
-The consolidation fixtures cover protocol truncation and JSON ID precision,
-live profile updates with stable identity/address/contacts, metadata-bearing
-PNG and JPEG input, per-contact inbound and outbound text, manual acceptance
-and rejection, encryption-provider detection, missing-address recovery and
-retry cancellation. All require a future authorized test run.
-
-
-The integration fixture requires one private loopback SMP server and one private
-loopback XFTP server. Leave `group.id` unset. The test selects direct or group
+Leave `group.id` unset. The integration test selects direct or group
 management explicitly for each disposable identity. Its cases cover reopening
 an imported owner with a legacy NULL link role, preserving the original
 Member URI and refusing a group
@@ -338,168 +381,27 @@ that server or a changed fingerprint. Require local export and admission
 to be suspended without automatic replacement. Observe network traffic
 independently. A rejected local export does not block all transport.
 
-## Historical CI baseline
+## Protocol and lifecycle regressions
 
-The Actions history reviewed on December 6, 2026 contains eleven build runs;
-all ended in failure. In run 11, the Ubuntu 26.04, Debian 13 and Arch Linux
-amd64 jobs reached executable linking at commit `99260ac`. Both test
-components failed to compile and GitHub skipped the unit test step. The
-knowledge workflow passed at that commit. These observations concern the
-committed source; the public commands, SQLite registry and recent resource
-controls in the working tree have separate validation gates.
-[Build 11](https://github.com/daviduhden/ianus/actions/runs/47683014227) ·
-[Knowledge 5](https://github.com/daviduhden/ianus/actions/runs/47683014267).
-
-| Build runs | Failure pattern observed in the logs | Regression check |
-|---|---|---|
-| 1–2 | Cabal read the project before the local packages existed. | Prepare and verify the source archives before the first Cabal operation. |
-| 3 | The native toolchain could not find the linker during the basement build. | Check the selected linker and exact compiler before dependency resolution. |
-| 4–5 | Deprecated Solo constructors in Aeson and partial positional patterns in its Template Haskell code. | Keep the pinned encoder, decoder and empty-record fixes together. |
-| 6–8 | Client-only MQ flags exposed unused packages, parsers, exports, type aliases and redundant role constraints. | Keep server dependencies conditional and retain type evidence in client builds. |
-| 9 | Chat/MQ warnings, x86-64 blst assembly section diagnostics, an unimported ChatController constructor and an Ianus binder collision. | Check the actual client flags, upstream exports and the verified assembly source before changing compiler options. |
-| 10 | Ianus controller startup and group admission shadowed imported or enclosing names. | Review record selectors and local names in every component. |
-| 11 | Two test variables shadowed the imported server port selector. The integration test used `void` without importing it. Arch's package-key update also emitted a signing error before the Haskell build. | Distinguish the sentinel and bound ports, import the sequencing combinator explicitly, and initialize the ephemeral pacman keyring before upgrade. |
-
-Of the five knowledge runs, number 2 rejected a revision range without a
-substantive guide change. Select a base that includes the full series intended
-for review. Preserve the checker and its substantive-update requirement.
-[Knowledge 2](https://github.com/daviduhden/ianus/actions/runs/47657818437).
-
-## Historical inspection notes
-
-The following observations apply only to the initial checkout and subsequent
-static reviews. They predate the switch to preparing both upstream master
-branches and the separation of peer transport from local issuance checks.
-
-## Static review in the initial checkout
-
-The three implementation tracks covered controller/store lifecycle, configuration
-and transport, and daemon administration. Cross-review followed the pinned
-upstream source through each boundary. In particular:
-
-- Both lists of custom servers reach newChatController before agent construction
-  for new and existing users. The optional endpoint policy survives the
-  SimpleNetCfg update. The pinned patch applies to its source revision.
-- The full contact URI comes from the user's saved contact link. A failed
-  lookup is distinct from an absent link. Address rotation, recovery intent,
-  controller teardown and partial store pairs have explicit paths.
-- Incoming requests are already in the chat store when an event arrives.
-  Admission uses a bounded batch, one wake-up bit, a high-water mark, an
-  authoritative recheck and an upstream accept/reject command. Db schema and
-  getUserContacts were reviewed at the pinned revision.
-- The control and admission loops check stop state
-  in addition to asynchronous cancellation. The chat and agent handles have
-  separate cleanup; the upstream agent's residual thread is disposed.
-- TOML syntax, manifest/module paths, control frame lengths, directory modes,
-  notification target and unit paths were inspected. Haskell symbols were
-  compared with upstream exports. The man page, workflow and installation
-  scripts were checked with static lint tools.
-
-No complete type check, dependency resolution, compilation, link, service launch,
-test run, Tor connection, packet trace or platform qualification was performed.
-Before the static-only instruction arrived, a contributor invoked GHC with
--fno-code on four preliminary standalone modules. They have since changed;
-that early check is not evidence that the final sources type-check.
-
-The Haskell tree-sitter grammar accepted the 23 Haskell source files present in the previous review. A separate static
-inspection resolved the local module paths and checked the TOML template syntax
-and documentation links. ShellCheck, mandoc lint and actionlint reported no
-errors on the reviewed files. The systemd static verifier exited with status 1:
-the configured executable is absent on this host. It also reported an unrelated
-permission denial reading a host rpm-ostreed drop-in. The unit is unverified
-against an installed executable.
-
-### Local control protocol review
-
-The reader copies completed 4 KiB blocks and reuses a single scratch buffer
-for short socket reads. It requests one extra byte at the frame limit to
-distinguish EOF from an oversized frame. The server selects a single response
-before writing it. LocalSpec includes an 8193-byte payload sent in small
-writes. The kernel may coalesce those writes. This fixture awaits execution.
-
-### Follow-up static review
-
-The file checks now precede SQLite opens. Existing stores require regular,
-nonempty files without additional hard links. Missing stores with a surviving
-establishment marker, revocation record or SQLite companion files cause a
-startup error. The marker attests to previous initialization of the directory;
-it cannot verify that two restored databases came from the same snapshot.
-
-Persisting revocation intent, deleting or replacing the upstream address, and
-changing its admission state now share the admission lock. A failed operation
-leaves admission closed. Local control replies declare their UTF-8 byte length
-so a truncated export produces an error. Parent-directory checks follow each
-symlink through its target, including intermediate directories. Both startup paths reject persistent state
-inside the configured runtime directory, which the service manager may remove.
-
-Both configuration entry points apply the same byte limit. The file loader
-checks ownership and write permissions on the open descriptor.
-The Linux installer publishes the initial template by linking a completed file
-and preserves existing directory modes. On OpenBSD the rc.d script supplies
-the credential directory inside the service user's login shell, after rc_exec
-switches accounts. See the [OpenBSD rc.subr source](https://github.com/openbsd/src/blob/master/etc/rc.d/rc.subr).
-
-A source and manifest inspection located the imported upstream SimpleX
-modules in the pinned client-library sources. Function-level review and syntax
-parsing leave type inference, linking and runtime behavior unverified.
-
-### Profile, admission and systemd credential review
-
-ProfileSpec covers avatar path permissions, file type and input size. The
-gateway fixture uses one acceptance attempt per minute for two peers to
-exercise deferred admission. ConfigSpec compares the exact Linux access ACL
-with fixtures granting a different UID, group or other users access. These
-tests await execution. The Linux descriptor-based xattr call also needs a
-build on both target architectures and a service start with LoadCredential.
-The expected ACL follows [systemd v257 credential setup](https://github.com/systemd/systemd/blob/v257/src/core/exec-credential.c).
-
-### Credential, message and recovery review
-
-Startup verifies the path to each credential and configuration before opening
-the final file. The SQLite pair, companion files, markers and locks must be
-private and owned by the daemon UID. See INSTALL.md for offline restore modes.
-After a mutating control request has been sent, a missing acknowledgement
-directs the administrator to inspect the address or contact list before retry.
-Updates copy the executable to a temporary file on the destination filesystem
-and publish it by rename once the installation files are in place.
-
-SimpleX Chat's store gives chat-specific retention settings precedence over
-account expiry. Startup clears overrides that disable expiry or exceed the
-one-hour ceiling using the pinned setters and keeps shorter settings.
-The live fixture includes assertions for receipt of the welcome text at both
-peers and for retention settings after reopening their stores. Startup rejects
-saved relay and client-service profiles before constructing the controller.
-
-The async library represents a linked worker failure as an asynchronous
-exception whose display includes the original exception. The CLI now reports
-a fixed diagnostic for this case and preserves normal interrupt, cancellation
-and exit semantics. The regression uses a deliberately private fixture payload.
-
-### Historical static audit
-
-The request handshake regression checks that abandoning an accepted socket
-before the command, or submitting a mutation from a legacy client, never
-reaches the mutation handler. A separate case loses the reply after dispatch
-and expects an uncertain outcome. Additional fixtures cover UTF-8 reply
-limits, both process lock lifetimes, relay authorization on restored
-addresses, group-account preflight, Tor address checksums and signed numeric
-and year bounds in JSON decoding.
-
-Repeat the manual signal, disk-full, proxy-outage and network capture tests
-on disposable deployments after the first native builds. In particular,
-observe whether acquisition of the directory lock is permitted under the
-loaded AppArmor profile and whether the client times out cleanly behind a
-slow operation. None of these runtime observations was made during this audit.
-
-
-An earlier source inspection located all 35 distinct SimpleX modules imported
-by the application and its fixtures in the pinned Chat and MQ archives. Both
-Ianus patches passed an application check against their original source
-files. Neither check resolves types, package exposure or native symbols.
+- Fragment a request and a UTF-8 reply across socket reads. Check the
+  declared byte count, oversized frames and EOF. Preserve precision for
+  JSON identifiers above the safe integer range of JavaScript numbers.
+- Verify that closing a second descriptor cannot release either process
+  lock. Exercise shutdown during an admission attempt and an active retry.
+  Look for detached timers and residual workers.
+- Check the `LoadCredential` access ACL against the actual daemon UID.
+  Reject a grant to a different UID, a group or other users. Verify
+  descriptor-based attribute access on each Linux architecture.
+- Test short and long chat retention overrides after reopening. Preserve
+  stricter expiration policies and verify that a missing published address
+  cannot silently trigger regeneration.
+- Send a deliberately private fixture payload through a failing linked
+  worker. Check CLI and service output for redaction and confirm that
+  interrupts and cancellation still terminate the operation.
 
 ## Chat control acceptance checks
 
-These checks require execution approval, disposable identities and private
+These checks require disposable identities and private
 loopback relays. Keep links and messages out of transcripts. Use the
 provided template with group links enabled and no group overrides for the
 integration suite. GatewaySpec sets its own admission budgets and opts into
@@ -531,3 +433,25 @@ a temporary disposable operator for the grant and revocation scenario.
    independent local control access. Verify language fallback, pagination,
    stale cursors, notification coalescing, subscription removal and absence
    of identifiers or content in aggregate audit output.
+
+
+## Chat command qualification
+
+Use disposable private fixtures on both backends. Exercise the
+[permission matrix](../user-guide/chat-commands.md) with an empty group description.
+Compare `!link`, `/link member qr` and native mentions after renaming
+Ianus. Verify a concurrent request cannot issue a second listener or
+change its role. Remove Ianus's privileges while work is queued. Check
+that no link is sent. Repeat with Observers in the audience and an
+Observer channel link.
+
+Check `!address qr` before and after restricting DMs to administrators.
+Test revocation and verify that no request recreates the address.
+Change a private language and verify another contact and the group
+retain their settings. Test the four locales and both prefixes.
+
+Compare a conversational mention with a typed alias, a quoted mention,
+a duplicate event and a mention followed by a command. Only the first
+should trigger Latin. Exhaust the independent personality budget and
+confirm normal commands still work. Check `/ianus` privately with direct
+mentions disabled and enabled.

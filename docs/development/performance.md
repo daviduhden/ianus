@@ -17,13 +17,12 @@ If not, see <https://www.gnu.org/licenses/>.
 
 # Measuring admission and queue costs
 
-No timings or query plans have been collected for this revision. Run these
-probes only in an authorized test environment. Keep the two identity stores
+Use these probes in an isolated test environment. Keep the two identity stores
 together. Never pass a production database, link or credential to a probe.
 
 ## SQL smoke measurement
 
-Run the standalone Python 3 probe from the repository root after authorization.
+Run the standalone Python 3 probe from the repository root.
 
     python3 scripts/measure-admission.py
 
@@ -45,7 +44,7 @@ fixture and each outstanding invitation reserves one slot.
 ## Controller and administrative latency
 
 Use disposable Ianus accounts with private loopback SMP and XFTP relays in
-the [integration environment](validation.md). Record the commit, resolved
+the [integration environment](testing.md). Record the commit, resolved
 Chat/MQ revisions, SQLCipher version, migration level, page size, encryption
 mode, CPU quota and memory limit. Keep raw SQL parameters and output private.
 
@@ -66,11 +65,28 @@ mode, CPU quota and memory limit. Keep raw SQL parameters and output private.
 3. During dispatch of a fresh command on connection A, vary subscription
    changes on B. Compare private `health` deltas for `public_expired` and
    `public_other_subscription`. The latter counts only queued, age-valid
-   commands rejected at dispatch whose latest boundary excluded their origin.
+   commands rejected at a boundary when the latest subscription event
+   excluded their origin.
    Several intervening events can confound attribution. Repeat with A alone,
-   with B alone and with neither changing. Preserve the global boundary until
-   the cost and delayed-delivery behavior are understood.
+   with B alone and with neither changing. Changes on B alone should
+   leave A eligible unless the timestamp table overflows. Check delayed
+   delivery on A against its own subscription boundary.
 4. Record sample counts, median, nearest-rank p95, maximum and five run-to-run
    comparisons on the same host. Investigate consistent changes larger than
    baseline variation. Check scope, ordering and results before comparing
    performance. Report any mismatch even if the new query is faster.
+
+## PostgreSQL and file transfers
+
+Repeat the query review on a disposable migrated PostgreSQL cluster using
+`EXPLAIN (ANALYZE, BUFFERS)` only for the selected read queries. Keep
+connection startup separate from transaction latency. Compare lock waits
+and rows visited at equal fixture sizes. Avoid exporting plans containing
+bound values or schema names.
+
+For [source delivery](../administration/source.md), measure the daemon and helper together
+at idle, during download, repacking, agent encryption and upload. Record the
+service cgroup's memory and swap counters separately from filesystem bytes.
+Repeat with a stalled transfer and after reconciliation. A retained input
+can protect an active agent job. Check `ianus source status` before
+attributing retained disk usage to the Haskell heap.
