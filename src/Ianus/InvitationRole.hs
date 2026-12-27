@@ -36,6 +36,7 @@ module Ianus.InvitationRole (
     requesterAllowed,
     requesterAllowedFor,
     managerAllowed,
+    postingAllowed,
     roleAllowed,
     roleOptions,
     roleError,
@@ -127,6 +128,11 @@ roleAllowed Channel MemberRole = False
 roleOptions :: ChatKind -> Text
 roleOptions OrdinaryGroup = "member or observer"
 roleOptions Channel = "observer"
+
+-- Only known posting roles can originate a main-conversation request.
+-- Observers can still request an Observer link over a bound direct chat.
+postingAllowed :: GroupMemberRole -> Bool
+postingAllowed role = role == GRMember || role == GRModerator || managerAllowed role
 
 managerAllowed :: GroupMemberRole -> Bool
 managerAllowed role = role == GRAdmin || role == GROwner

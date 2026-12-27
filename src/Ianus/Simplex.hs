@@ -216,7 +216,7 @@ startController registry operation cfg prefix profile defaults storeState db use
                 -- bounded queue can drain as startup produces events.
                 -- The reader and subscriber monitor leave scope before the controller
                 -- is stopped, while its database handles are still available.
-                withAsync (drainWorkerEventsWith (Just uid) (cfgMemberLimit cfg) (cfgRequestsPerMinute cfg) (cfgPublicPerConversation cfg) cc signals) $ \reader -> do
+                withAsync (drainConfiguredEvents (Just cfg) (Just uid) (cfgMemberLimit cfg) (cfgRequestsPerMinute cfg) (cfgPublicPerConversation cfg) cc signals) $ \reader -> do
                     link reader
                     -- Upstream non-main startup selects create-only subscriptions and
                     -- skips the file, delivery and maintenance workers during init.

@@ -19,11 +19,18 @@ module Ianus.Public.Command (
     PublicOperation (..),
     PublicRequest (..),
     publicRequest,
+    WorkClass (..),
+    workClasses,
+    classLimit,
     GroupRequest (..),
     groupRequest,
+    nativeRequest,
+    publicLine,
+    groupPolicy,
     DirectChannelRequest (..),
     directChannelRequest,
     privateLinkAllowed,
+    groupAddressAllowed,
     matchesPublicCommand,
     directCommand,
     quoteDirectCommand,
@@ -32,9 +39,11 @@ module Ianus.Public.Command (
     SubscriptionGate (..),
     emptySubscriptionGate,
     subscriptionAvailable,
+    connectionBoundary,
     updateSubscriptions,
 ) where
 
+import Control.Monad (guard)
 import Data.ByteString qualified as B
 import Data.Char (isControl)
 import Data.Int (Int64)
@@ -45,21 +54,50 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Time.Clock (UTCTime, diffUTCTime)
-import Ianus.InvitationRole (JoinRole, parseRole, privilegedRoleName)
+import Ianus.InvitationRole (JoinRole, parseRole, postingAllowed, privilegedRoleName)
 import Ianus.Protocol (parseContactId)
 import Ianus.Public.Language (languageCommand)
-import Simplex.Chat.Messages (AChatItem (AChatItem), CIDirection (CIDirectRcv, CIGroupRcv), CIMeta (CIMeta, forwardedByMember, itemDeleted, itemEdited, itemForwarded, itemId, itemLive, itemTs, showGroupAsSender), ChatInfo (DirectChat, GroupChat), ChatItem (ChatItem, chatDir, content, file, meta, quotedItem), ChatType (CTDirect, CTGroup), SChatType (SCTDirect, SCTGroup))
+import Simplex.Chat.Markdown (Format (Mention), FormattedText (FormattedText), mentionedNames)
+import Simplex.Chat.Messages (AChatItem (AChatItem), CIDirection (CIDirectRcv, CIGroupRcv), CIMention (CIMention), CIMeta (CIMeta, forwardedByMember, itemDeleted, itemEdited, itemForwarded, itemId, itemLive, itemTs, showGroupAsSender), ChatInfo (DirectChat, GroupChat), ChatItem (ChatItem, chatDir, content, file, formattedText, mentions, meta, quotedItem), ChatType (CTDirect, CTGroup), SChatType (SCTDirect, SCTGroup))
 import Simplex.Chat.Messages.CIContent (CIContent (CIRcvMsgContent), SMsgDirection (SMDRcv))
 import Simplex.Chat.Protocol (MsgContent (MCText))
-import Simplex.Chat.Types (GroupInfo (membership), GroupMember (GroupMember, blockedByAdmin, groupId), IsContact (contactId'), groupId', groupMemberId', memberActive, memberPending)
+import Simplex.Chat.Types (GroupInfo (membership), GroupMember (GroupMember, groupId, memberRole), IsContact (contactId'), MemberId, groupId', groupMemberId', memberActive, memberBlocked, memberId', memberPending)
 import Simplex.Chat.Types.Preferences (FullGroupPreferences, SGroupFeature (SGFDirectMessages), groupFeatureMemberAllowed')
-import Simplex.Chat.Types.Shared (GroupMemberRole (GRAdmin, GRMember, GRModerator, GROwner))
+import Simplex.Chat.Types.Shared (GroupMemberRole (GRAdmin, GRMember, GRModerator, GRObserver, GROwner))
 import Simplex.Messaging.Agent.Protocol (SubscriptionStatus (SSActive), UserId)
 
 -- Retain the bounded original spelling for a parameterized equality check.
 -- Never render an operation in logs, it may contain private message text.
-data PublicOperation = DirectCommand !Int64 !Text | GroupCommand !Int64 !Int64 !Text
+data PublicOperation = DirectCommand !Int64 !Text | GroupCommand !Int64 !Int64 !Text !GroupRequest
 data PublicRequest = PublicRequest !UserId !Int64 !UTCTime !PublicOperation
+
+-- These are additional per-conversation ceilings. A QR invitation
+-- consumes both budgets, including when a later send fails.
+data WorkClass = LinkWork | QRWork | InviteWork | OperatorWork deriving (Eq, Ord, Show)
+
+classLimit :: WorkClass -> Int
+classLimit LinkWork = 6
+classLimit QRWork = 2
+classLimit InviteWork = 3
+classLimit OperatorWork = 10
+
+workClasses :: PublicOperation -> [WorkClass]
+workClasses (GroupCommand _ _ _ action) = case action of
+    GroupLinkRequest _ qr -> LinkWork : [QRWork | qr]
+    GroupAddressRequest qr -> LinkWork : [QRWork | qr]
+    _ -> []
+workClasses (DirectCommand _ input)
+    | command `elem` ["!invite", "!invite --qr", "!invitation create", "!invitation create --qr"] = InviteWork : qr
+    | command `elem` ["!address", "!address --qr"] = LinkWork : qr
+    | Just (DirectGroupLink _ _ render) <- directChannelRequest command = LinkWork : [QRWork | render]
+    | Just (DirectChannelLink _ _ render) <- directChannelRequest command = LinkWork : [QRWork | render]
+    | any (`T.isPrefixOf` command) ["!group link ", "!admin invitation create"] = OperatorWork : LinkWork : qr
+    | name `elem` ["!admin", "!health", "!contacts", "!group", "!groups", "!profile", "!message", "!invitation", "!address", "!notifications", "!confirm", "!next", "!previous"] = [OperatorWork]
+    | otherwise = []
+  where
+    command = directCommand input
+    name = T.takeWhile (/= ' ') command
+    qr = [QRWork | " --qr" `T.isSuffixOf` command]
 
 -- MQ may deliver the first queued message in the SUB response before UP.
 -- A different connection (or another server on the same connection) coming
@@ -69,6 +107,9 @@ data SubscriptionGate c s = SubscriptionOverflow | PendingSubscriptions !(Map.Ma
 
 emptySubscriptionGate :: SubscriptionGate c s
 emptySubscriptionGate = PendingSubscriptions Map.empty
+
+connectionBoundary :: (Ord c) => c -> UTCTime -> Map.Map c UTCTime -> UTCTime
+connectionBoundary origin started boundaries = max started (Map.findWithDefault started origin boundaries)
 
 subscriptionAvailable :: (Ord c) => c -> SubscriptionGate c s -> Bool
 subscriptionAvailable _ SubscriptionOverflow = False
@@ -93,13 +134,32 @@ updateSubscriptions relay status conns (PendingSubscriptions pending) = walk (0 
                     then SubscriptionOverflow
                     else walk (n + 1) next rest
 
--- Map the two exact info aliases to about. Otherwise change only a leading
--- slash for private routing. Store checks still use the original body.
+-- Normalize only command syntax. Free text, references and confirmation
+-- codes must survive byte for byte. Never join separate message lines.
+publicLine :: Text -> Bool
+publicLine input =
+    T.length input <= 4096
+        && B.length (TE.encodeUtf8 input) <= 4096
+        && not (T.any (\c -> isControl c || c == '\x2028' || c == '\x2029') input)
+
 directCommand :: Text -> Text
-directCommand input = case input of
-    "/info" -> "!about"
-    "!info" -> "!about"
-    _ -> maybe input ("!" <>) (T.stripPrefix "/" input)
+directCommand input = case T.uncons (T.dropWhile (== ' ') input) of
+    Just (prefix, rest)
+        | prefix == '/' || prefix == '!' ->
+            let (name, args) = T.breakOn " " rest
+                command = case T.toLower name of
+                    "info" -> "about"
+                    "socurce" -> "source"
+                    key -> key
+                words' = filter (not . T.null) (T.splitOn " " args)
+                suffix = case (command, words') of
+                    ("invite", ["qr"]) -> " --qr"
+                    ("address", ["qr"]) -> " --qr"
+                    _
+                        | command `elem` ["message", "profile", "confirm"] -> args
+                        | otherwise -> T.concat (map (" " <>) words')
+             in "!" <> command <> suffix
+    _ -> input
 
 -- Native quotes duplicate message content. Only quote known, fixed forms.
 quoteDirectCommand :: Text -> Bool
@@ -114,51 +174,80 @@ quoteDirectCommand input =
 privateLinkAllowed :: GroupMemberRole -> FullGroupPreferences -> Bool
 privateLinkAllowed role prefs =
     role `elem` [GRModerator, GRAdmin, GROwner]
-        || (groupFeatureMemberAllowed' SGFDirectMessages GRMember prefs && groupFeatureMemberAllowed' SGFDirectMessages role prefs)
+        || (role `elem` [GRMember, GRObserver] && groupFeatureMemberAllowed' SGFDirectMessages GRMember prefs && groupFeatureMemberAllowed' SGFDirectMessages role prefs)
 
--- A group/channel /link request carries the optional explicit role and QR
--- flag. Only the private parser uses invalid role tokens for diagnostics.
+-- Every reader can use a public address, including an observer.
+groupAddressAllowed :: FullGroupPreferences -> Bool
+groupAddressAllowed = groupFeatureMemberAllowed' SGFDirectMessages GRObserver
+
+-- This closed type is produced once at admission. Raw text remains
+-- separate for the final equality check against the delivered item.
 data GroupRequest
     = GroupLinkRequest (Maybe JoinRole) Bool
     | GroupLinkInvalidRole Text
     | GroupSourceRequest
+    | GroupAddressRequest Bool
+    | GroupInformation Text
+    | GroupAphorism
+    deriving (Eq, Show)
 
--- Closed set shared by queue admission and dispatch. Never normalize a
--- group message through the private command parser.
+groupPolicy :: GroupRequest -> String
+groupPolicy GroupSourceRequest = "source"
+groupPolicy GroupAddressRequest{} = "address"
+groupPolicy GroupInformation{} = "help"
+groupPolicy GroupAphorism = "personality"
+groupPolicy _ = "link"
+
 groupRequest :: Text -> Maybe GroupRequest
-groupRequest body
-    | body `elem` ["/source", "!source"] = Just GroupSourceRequest
-    | otherwise = case linkArguments body >>= parseLinkArgs of
-        Just GroupLinkInvalidRole{} -> Nothing
-        other -> other
+groupRequest body = do
+    guard (publicLine body)
+    case T.words (T.toLower $ directCommand body) of
+        ["!source"] -> Just GroupSourceRequest
+        ["!address"] -> Just (GroupAddressRequest False)
+        ["!address", qr] | qr `elem` ["qr", "--qr"] -> Just (GroupAddressRequest True)
+        ["!help", topic] | topic `elem` (["commands", "info", "address", "link", "source"] ++ topics) -> Just (GroupInformation topic)
+        [key] | Just topic <- T.stripPrefix "!" key, topic `elem` topics -> Just (GroupInformation topic)
+        "!link" : args -> link args
+        "!group" : "link" : args -> link args
+        _ -> Nothing
+  where
+    topics = ["help", "about", "version", "permissions", "language", "privacy", "license"]
+    link args = case parseLinkArgs args of
+        Just result@GroupLinkRequest{} -> Just result
+        _ -> Nothing
 
-linkArguments :: Text -> Maybe [Text]
-linkArguments body = do
-    rest <-
-        firstJust
-            [ T.stripPrefix "/link" body
-            , T.stripPrefix "!group link" body
-            , T.stripPrefix "!link" body
-            ]
-    if T.null rest
-        then Just []
-        else do
-            suffix <- T.stripPrefix " " rest
-            _ <- guardNoEmpty suffix
-            pure $ T.splitOn " " suffix
+nativeRequest :: MemberId -> Map.Map Text CIMention -> Maybe [FormattedText] -> Text -> Maybe GroupRequest
+nativeRequest local targets formatting body = case Map.toList targets of
+    [] -> groupRequest body
+    [(name, CIMention target _)] | target == local -> do
+        parts <- formatting
+        guard (mentionedNames parts == [name])
+        [token] <- pure [t | FormattedText (Just (Mention label)) t <- parts, label == name]
+        directedRequest token body
+    _ -> Nothing
 
-firstJust :: [Maybe a] -> Maybe a
-firstJust [] = Nothing
-firstJust (Just x : _) = Just x
-firstJust (Nothing : xs) = firstJust xs
-
-guardNoEmpty :: Text -> Maybe Text
-guardNoEmpty value
-    | T.null value || any T.null (T.splitOn " " value) = Nothing
-    | otherwise = Just value
+-- The caller supplies the one native mention token only after matching
+-- its protocol member ID to our own. A visible alias alone has no authority.
+directedRequest :: Text -> Text -> Maybe GroupRequest
+directedRequest token body = do
+    guard (publicLine body && "@" `T.isPrefixOf` token)
+    rest <- T.stripPrefix token (T.stripStart body)
+    guard (maybe True ((`elem` [' ', ',', ':']) . fst) (T.uncons rest))
+    let value = T.dropWhile (\c -> c `elem` [' ', ',', ':']) rest
+        prefixed = any (\p -> p `T.isPrefixOf` value) ["/", "!"]
+    guard (not (T.any (\c -> c == '@' || c == '\x60') value))
+    case groupRequest (if prefixed then value else "!" <> value) of
+        Just request -> Just request
+        Nothing
+            | prefixed || known value -> Just (GroupInformation "unknown")
+            | otherwise -> Just GroupAphorism
+  where
+    known text = case T.words (T.toLower text) of
+        name : _ -> name `elem` ["help", "link", "source", "socurce", "address", "language", "invite", "admin", "group", "channel"]
+        [] -> False
 
 parseLinkArgs :: [Text] -> Maybe GroupRequest
-parseLinkArgs args = case args of
+parseLinkArgs args = case map (\a -> if a == "qr" then "--qr" else a) args of
     [] -> Just $ GroupLinkRequest Nothing False
     ["--qr"] -> Just $ GroupLinkRequest Nothing True
     [raw] -> roleToken raw False
@@ -206,14 +295,11 @@ directChannelRequest body = do
 -- must match a complete form before they consume a queue slot.
 matchesPublicCommand :: ChatType -> Text -> Bool
 matchesPublicCommand kind original =
-    T.length body <= 4096
-        && B.length (TE.encodeUtf8 body) <= 4096
-        && T.strip body == body
-        && not (T.any (\c -> isControl c || c == '\x2028' || c == '\x2029') body)
+    publicLine original
         && case kind of
             CTDirect ->
                 common
-                    || body `elem` ["!invite", "!invite --qr", "!invite list", "!invitation create", "!invitation create --qr", "!address", "!address --qr", "!language", "!next", "!previous", "!admin", "!health", "!groups", "!profile", "!notifications"]
+                    || body `elem` ["!invite", "!invite --qr", "!invite list", "!invite revoke", "!invite status", "!invitation create", "!invitation create --qr", "!address", "!address --qr", "!language", "!next", "!previous", "!admin", "!health", "!groups", "!profile", "!notifications"]
                     || isJust (directChannelRequest body)
                     || isJust (languageCommand body)
                     || any (`T.isPrefixOf` body) ["!invite list --after ", "!invite status ", "!invite revoke ", "!admin ", "!notifications ", "!contacts ", "!group ", "!invitation ", "!address ", "!profile ", "!message "]
@@ -222,7 +308,7 @@ matchesPublicCommand kind original =
   where
     body = if kind == CTDirect then directCommand original else original
     common =
-        body `elem` ["!help", "!ping", "!status", "!source", "!license", "!privacy", "!about", "!cancel"]
+        body `elem` ["!help", "!ping", "!status", "!version", "!permissions", "!ianus", "!source", "!license", "!privacy", "!about", "!cancel"]
             || "!help " `T.isPrefixOf` body
             || "!confirm " `T.isPrefixOf` body
 
@@ -235,13 +321,18 @@ freshPublicTimestamp boundary now stamp =
 -- Only commands delivered as new, ordinary inbound text qualify. Scoped group
 -- conversations cannot trigger a reply into the group's wider conversation.
 publicRequest :: UserId -> AChatItem -> Maybe PublicRequest
-publicRequest uid (AChatItem chatType SMDRcv chat ChatItem{chatDir, meta = CIMeta{itemId, itemTs, itemDeleted = Nothing, itemForwarded = Nothing, itemEdited = False, itemLive = Nothing, forwardedByMember = Nothing, showGroupAsSender = False}, content = CIRcvMsgContent (MCText body), file = Nothing, quotedItem = Nothing}) =
+publicRequest uid (AChatItem chatType SMDRcv chat ChatItem{chatDir, mentions, formattedText, meta = CIMeta{itemId, itemTs, itemDeleted = Nothing, itemForwarded = Nothing, itemEdited = False, itemLive = Nothing, forwardedByMember = Nothing, showGroupAsSender = False}, content = CIRcvMsgContent (MCText body), file = Nothing, quotedItem = Nothing}) =
     case (chatType, chat, chatDir) of
         (SCTDirect, DirectChat ct, CIDirectRcv)
             | matchesPublicCommand CTDirect body -> Just $ PublicRequest uid itemId itemTs $ DirectCommand (contactId' ct) body
-        (SCTGroup, GroupChat group Nothing, CIGroupRcv sender@GroupMember{groupId = senderGroup, blockedByAdmin = False})
-            | matchesPublicCommand CTGroup body && groupMemberId' sender /= groupMemberId' (membership group) && senderGroup == groupId' group && memberActive sender && not (memberPending sender) ->
-                Just $ PublicRequest uid itemId itemTs $ GroupCommand senderGroup (groupMemberId' sender) body
+        (SCTGroup, GroupChat group Nothing, CIGroupRcv sender@GroupMember{groupId = senderGroup, memberRole = senderRole})
+            | groupMemberId' sender /= groupMemberId' (membership group)
+            , senderGroup == groupId' group
+            , postingAllowed senderRole
+            , memberActive sender && not (memberPending sender || memberBlocked sender)
+            , publicLine body -> do
+                request <- nativeRequest (memberId' $ membership group) mentions formattedText body
+                pure $ PublicRequest uid itemId itemTs $ GroupCommand senderGroup (groupMemberId' sender) body request
         _ -> Nothing
 publicRequest _ _ = Nothing
 

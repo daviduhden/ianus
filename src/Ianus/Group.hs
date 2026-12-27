@@ -25,6 +25,10 @@ module Ianus.Group (
     linkIdentity,
     revocationGuard,
     groupLinkInfo,
+    groupPermissions,
+    channelLink,
+    publishAddress,
+    publishInformation,
     rejectGroupChecked,
     replyMemberLink,
     setLinkRoleChecked,
@@ -64,14 +68,17 @@ import Data.ByteString qualified as B
 import Data.Int (Int64)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
+import Data.Text qualified as T
 import Data.Text.Encoding (decodeUtf8')
 import Ianus.Config
-import Ianus.Contact (Gateway, gatewayGroupLimiter, gatewayPrefix, gatewayRegistry, replyDirectLocked, sendGroupLinkReply, withGatewayController)
+import Ianus.Contact (Gateway, gatewayGroupLimiter, gatewayPrefix, gatewayRegistry, replyDirectLocked, replyGroupAddress, sendGroupLinkReply, sendGroupReply, withGatewayController)
 import Ianus.Database (Only (..), Query, invitationBytes)
 import Ianus.Group.Authorization (linkManager, managedGroup, validGroupURI, validLink)
 import Ianus.GroupQueues (QueuePolicy (..), knownGroupQueues, knownLinkQueues)
 import Ianus.InvitationRole
 import Ianus.LinkRegistry (LinkKind (GeneratedLink), LinkRegistry, recordLink, requireRegistryWritable)
+import Ianus.Personality qualified as P
+import Ianus.Public.Command (groupAddressAllowed)
 import Ianus.Public.QR (chatQR)
 import Ianus.RateLimit (admit)
 import Ianus.Security (AdminError (..), reject)
@@ -80,8 +87,8 @@ import Ianus.Storage (groupLinkAttempted, recordGroupLinkAttempt)
 import Simplex.Chat.Controller (ChatCommand (APICreateGroupLink, APIDeleteChat, APIDeleteGroupLink, APIGetGroupLink, APIGroupInfo, APIGroupLinkMemberRole, APIJoinGroup, APILeaveGroup), ChatConfig (channelSubscriberRole), ChatController (chatStore, config, currentUser), ChatDeleteMode (CDMFull), ChatError (ChatErrorStore), ChatResponse (CRGroupDeletedUser, CRGroupInfo, CRGroupLink, CRGroupLinkCreated, CRGroupLinkDeleted, CRLeftMemberUser, CRUserAcceptedGroupSent))
 import Simplex.Chat.Messages (ChatRef (ChatRef), ChatType (CTGroup))
 import Simplex.Chat.Store (StoreError (SEGroupLinkNotFound, SEGroupNotFound), withTransaction)
-import Simplex.Chat.Types (BoolDef (BoolDef), ConnReqContact, ConnReqInvitation, GroupInfo (GroupInfo, businessChat, groupId, groupProfile, membership, useRelays), GroupLink (GroupLink, acceptMemberRole, connLinkContact, groupLinkId, shortLinkDataSet, userContactLinkId), GroupLinkId, GroupMember (GroupMember, memberRole, memberStatus), GroupMemberStatus (..), GroupProfile (GroupProfile, publicGroup), MsgFilter (MFNone), PublicGroupProfile (PublicGroupProfile, groupLink), ShortLinkContact, User (User, activeUser, userId), groupFeatureMemberAllowed, groupMemberId')
-import Simplex.Chat.Types.Preferences (SGroupFeature (SGFFiles))
+import Simplex.Chat.Types (BoolDef (BoolDef), ConnReqContact, ConnReqInvitation, GroupInfo (GroupInfo, businessChat, fullGroupPreferences, groupId, groupProfile, membership, useRelays), GroupLink (GroupLink, acceptMemberRole, connLinkContact, groupLinkId, shortLinkDataSet, userContactLinkId), GroupLinkId, GroupMember (GroupMember, memberRole, memberStatus), GroupMemberStatus (..), GroupProfile (GroupProfile, publicGroup), MsgFilter (MFNone), PublicGroupProfile (PublicGroupProfile, groupLink), ShortLinkContact, User (User, activeUser, userId), groupFeatureMemberAllowed, groupMemberId')
+import Simplex.Chat.Types.Preferences (SGroupFeature (SGFFiles, SGFSimplexLinks))
 import Simplex.Chat.Types.Shared (GroupMemberRole (GRMember, GRObserver, GROwner))
 import Simplex.Messaging.Agent.Protocol (ConnShortLink (CSLContact), ConnectionRequestUri (CRInvitationUri), ContactConnType (CCTChannel), CreatedConnLink (CCLink), simplexConnReqUri, simplexShortLink)
 import Simplex.Messaging.Agent.Store.Common (DBStore)
@@ -165,8 +172,8 @@ checkedGroup cfg cc gid = do
 
 checkSourceGroup :: Config -> ChatController -> Int64 -> IO ()
 checkSourceGroup cfg cc gid = do
-    info@GroupInfo{membership} <- checkedGroup cfg cc gid
-    unless (managedGroup cfg info && groupCommandEnabled cfg gid "source" && groupFeatureMemberAllowed SGFFiles membership info) groupUnavailable
+    info <- checkedGroup cfg cc gid
+    unless (broadcastAllowed cfg gid info "source") groupUnavailable
 
 replyOperatorLink :: Gateway -> Int64 -> Int64 -> Maybe JoinRole -> (Text -> Text) -> IO () -> Text -> IO ()
 replyOperatorLink gw cid gid requested render validate uri = withGatewayController gw $ \cfg cc ->
@@ -193,6 +200,51 @@ publishRenderedLink gw gid qr validate = withGatewayController gw $ \cfg cc -> d
     uri <- readLink gw cfg cc gid Nothing
     sendGroupLinkReply gw gid (requireSameLink gw cfg cc gid Nothing uri >> authorize) (if qr then fromMaybe uri (chatQR uri) else uri)
 
+-- Policy for a broadcast applies to the whole audience. A manager's
+-- personal exemption from a direct-message restriction cannot be shared.
+broadcastAllowed :: Config -> Int64 -> GroupInfo -> String -> Bool
+broadcastAllowed cfg gid info@GroupInfo{membership, fullGroupPreferences} key =
+    groupCommandEnabled cfg gid key && case key of
+        "address" -> links && groupAddressAllowed fullGroupPreferences
+        "link" -> links
+        "help" -> True
+        "personality" -> P.personalityEnabled persona && P.groupMentions persona
+        "source" -> cfgSourceEnabled cfg && managedGroup cfg info && groupFeatureMemberAllowed SGFFiles membership info
+        _ -> False
+  where
+    links = groupFeatureMemberAllowed SGFSimplexLinks membership info
+    persona = cfgPersonality cfg
+
+authorizePost :: Int64 -> Int64 -> String -> IO () -> Config -> ChatController -> IO ()
+authorizePost gid mid key validate cfg cc = do
+    validate
+    (_, role) <- participantIdentity cfg cc gid (PostingMember mid)
+    info <- checkedGroup cfg cc gid
+    unless (postingAllowed role && broadcastAllowed cfg gid info key) groupUnavailable
+
+publishAddress :: Gateway -> Int64 -> Int64 -> Bool -> IO () -> IO ()
+publishAddress gw gid mid qr validate =
+    replyGroupAddress gw gid (authorizePost gid mid "address" validate) (\uri -> if qr then fromMaybe uri (chatQR uri) else uri)
+
+publishInformation :: Gateway -> Int64 -> Int64 -> String -> Maybe Int64 -> IO () -> Text -> IO ()
+publishInformation gw gid mid key quote validate text = withGatewayController gw $ \cfg cc -> do
+    let authorize = authorizePost gid mid key validate cfg cc
+    sendGroupReply gw gid quote authorize text
+
+groupPermissions :: Gateway -> Int64 -> IO Text
+groupPermissions gw gid = withGatewayController gw $ \cfg cc -> do
+    info@GroupInfo{membership = GroupMember{memberRole}} <- checkedGroup cfg cc gid
+    let kind = if chatKind info == Just Channel then "channel" else "group"
+        role = if memberRole == GROwner then "owner" else "admin"
+        entry key = T.pack key <> if broadcastAllowed cfg gid info key then "=on" else "=off"
+    pure $ T.intercalate "\n" $ ["kind=" <> kind, "role=" <> role] ++ map entry ["link", "address", "source", "help", "personality"]
+
+channelLink :: Gateway -> Int64 -> IO Text
+channelLink gw gid = withGatewayController gw $ \cfg cc -> do
+    info <- checkedGroup cfg cc gid
+    unless (chatKind info == Just Channel) groupUnavailable
+    readLink gw cfg cc gid (Just ObserverRole)
+
 publishMemberLink :: Gateway -> Int64 -> Int64 -> Maybe JoinRole -> Bool -> IO () -> IO ()
 publishMemberLink gw gid mid requested qr validate = withGatewayController gw $ \cfg cc -> do
     let authorize = validate >> checkParticipant cfg cc gid (PostingMember mid) Nothing requested
@@ -212,7 +264,7 @@ participantIdentity cfg cc gid sender = do
             db
             ( "SELECT group_member_id, member_role FROM group_members WHERE user_id=? AND group_id=? AND "
                 <> column
-                <> "=? AND member_category<>'user' AND member_status IN ('connected','complete','creator') \
+                <> "=? AND member_category<>'user' AND show_messages=1 AND member_status IN ('connected','complete','creator') \
                    \ AND (member_restriction IS NULL OR member_restriction='unrestricted') LIMIT 2"
             )
             (uid, gid, ident)
@@ -248,12 +300,15 @@ roleChangeGuard gw cid gid = withGatewayController gw $ \cfg cc -> do
 checkParticipant :: Config -> ChatController -> Int64 -> LinkRequester -> Maybe ChatKind -> Maybe JoinRole -> IO ()
 checkParticipant cfg cc gid sender target requested = do
     (_, actor) <- participantIdentity cfg cc gid sender
-    kind <- checkedGroup cfg cc gid >>= maybe groupUnavailable pure . chatKind
+    info <- checkedGroup cfg cc gid
+    kind <- maybe groupUnavailable pure (chatKind info)
     unless (maybe True (== kind) target) groupUnavailable
     wanted <- either (reject . roleError) pure (resolveRole kind requested)
     unless (requesterAllowedFor kind actor wanted) groupUnavailable
     case sender of
-        PostingMember _ -> checkAudience cfg cc gid wanted
+        PostingMember _ -> do
+            unless (postingAllowed actor && broadcastAllowed cfg gid info "link") groupUnavailable
+            checkAudience cfg cc gid wanted
         LinkedContact _ -> pure ()
 
 -- Every reader receives the same bearer link, even when an administrator

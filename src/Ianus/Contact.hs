@@ -31,6 +31,10 @@ module Ianus.Contact (
     gatewayRegistry,
     publicInvitations,
     gatewaySession,
+    gatewayPersonality,
+    drainConfiguredEvents,
+    replyGroupAddress,
+    sendGroupReply,
     directOrigin,
     invitationOrigin,
     invitationOrigins,
@@ -116,6 +120,7 @@ import Ianus.Contact.Admission (activeFrom, issuedFrom, pendingFrom)
 import Ianus.Database (Only (..), invitationIdentity)
 import Ianus.LinkRegistry (LinkKind (ContactLink, GeneratedLink), LinkRegistry, recordLink, recordNewLink, requireRegistryWritable)
 import Ianus.LinkRegistry qualified as Registry
+import Ianus.Personality qualified as P
 import Ianus.Public.Catalog (Permission (ContactsRead, GroupsRead))
 import Ianus.Public.Command
 import Ianus.Public.Session qualified as S
@@ -516,8 +521,12 @@ data WorkerSignals = WorkerSignals
     , invitationWake :: TMVar ()
     , groupLinkWake :: TMVar ()
     , sessionStart :: TVar UTCTime
+    , connectionStarts :: TVar (Map.Map AgentConnId UTCTime)
+    , personality :: P.Personality
+    , mentionRequests :: TBQueue PublicRequest
     , subscriptions :: TVar (SubscriptionGate AgentConnId SMPServer)
     , publicWindow :: TVar (SourceWindow (Either Int64 Int64))
+    , classWindows :: TVar (Map.Map WorkClass (SourceWindow (Either Int64 Int64)))
     , memberWindow :: TVar (SourceWindow (Int64, Int64))
     , chatSession :: S.Session
     , publicRequests :: TBQueue PublicRequest
@@ -532,14 +541,19 @@ newWorkerSignals :: IO WorkerSignals
 newWorkerSignals = do
     start <- getCurrentTime
     session <- S.newSession
+    persona <- P.newPersonality
     atomically $
         WorkerSignals
             <$> newEmptyTMVar
             <*> newEmptyTMVar
             <*> newEmptyTMVar
             <*> newTVar start
+            <*> newTVar Map.empty
+            <*> pure persona
+            <*> newTBQueue 4
             <*> newTVar emptySubscriptionGate
             <*> newTVar emptyWindow
+            <*> newTVar Map.empty
             <*> newTVar emptyWindow
             <*> pure session
             <*> newTBQueue 24
@@ -584,7 +598,7 @@ gatewayHealth :: Gateway -> IO Text
 gatewayHealth (Gateway _ _ _ _ _ _ signals) = do
     (depth, counts) <-
         atomically $
-            (,) <$> ((+) <$> lengthTBQueue (publicRequests signals) <*> lengthTBQueue (lightRequests signals)) <*> readTVar (publicCounts signals)
+            (,) <$> ((\a b c -> a + b + c) <$> lengthTBQueue (publicRequests signals) <*> lengthTBQueue (lightRequests signals) <*> lengthTBQueue (mentionRequests signals)) <*> readTVar (publicCounts signals)
     let fields = [counterName k <> "=" <> T.pack (show $ Map.findWithDefault 0 k counts) | k <- [minBound .. maxBound]]
     pure $ T.intercalate "\n" (("public_queue_depth=" <> T.pack (show depth)) : fields)
 
@@ -638,8 +652,13 @@ noteDelivery signals capacity ident outcome = atomically $ do
 
 -- The caller holds the gateway mutex across group authorization and submission.
 sendGroupLinkReply :: Gateway -> Int64 -> IO () -> Text -> IO ()
-sendGroupLinkReply (Gateway _ cc _ uid _ _ _) gid authorize uri = do
-    let response = ComposedMessage Nothing Nothing (MCText uri) mempty MPNormal
+sendGroupLinkReply gw gid = sendGroupReply gw gid Nothing
+
+sendGroupReply :: Gateway -> Int64 -> Maybe Int64 -> IO () -> Text -> IO ()
+sendGroupReply (Gateway _ cc _ uid _ _ _) gid quote authorize body = do
+    unless (not (T.null body) && B.length (encodeUtf8 body) <= 4096) $ Security.reject "Invalid group response."
+    authorize
+    let response = ComposedMessage Nothing quote (MCText body) mempty MPNormal
     sendGuardedGroupCmd cc gid authorize (APISendMessages (SRGroup gid Nothing False) False Nothing False (response :| [])) >>= \case
         Right (CRNewChatItems User{userId = owner} [AChatItem SCTGroup SMDSnd (GroupChat group Nothing) _])
             | owner == uid && groupId' group == gid -> pure ()
@@ -660,7 +679,7 @@ publicInvitations (Gateway _ cc _ uid _ _ signals) handle = loop 0 Set.empty
                     pure item
             -- Prefer the other queue after each success. STM tries the
             -- alternative only when the preferred queue is empty.
-            takeWork light `orElse` takeWork (not light)
+            takeWork light `orElse` takeWork (not light) `orElse` readTBQueue (mentionRequests signals)
         if owner /= uid || ident <= 0 || ident <= high - 256 || Set.member ident seen
             then loop high seen
             else do
@@ -671,7 +690,7 @@ publicInvitations (Gateway _ cc _ uid _ _ signals) handle = loop 0 Set.empty
                         (boundary, available, changed) <-
                             atomically $
                                 (,,)
-                                    <$> readTVar (sessionStart signals)
+                                    <$> (connectionBoundary origin <$> readTVar (sessionStart signals) <*> readTVar (connectionStarts signals))
                                     <*> (subscriptionAvailable origin <$> readTVar (subscriptions signals))
                                     <*> readTVar (lastSubscription signals)
                         unless available $ Security.reject "Public request unavailable."
@@ -692,11 +711,15 @@ publicInvitations (Gateway _ cc _ uid _ _ signals) handle = loop 0 Set.empty
                         let recheck = validate >>= \current -> unless (current == origin) $ Security.reject "Public connection changed."
                         let quote = case operation of
                                 DirectCommand _ input | quoteDirectCommand input -> Just ident
+                                GroupCommand _ _ input (GroupInformation _) | not ("@" `T.isPrefixOf` T.stripStart input) -> Just ident
                                 _ -> Nothing
                         handle operation quote origin stamp recheck
                 result <- timeout 30000000 $ run `catch` \(Security.AdminError _) -> pure ()
                 when (result == Nothing) $ atomically $ countPublic signals PublicTimeouts
                 recent `seq` loop next recent
+
+gatewayPersonality :: Gateway -> P.Personality
+gatewayPersonality (Gateway _ _ _ _ _ _ signals) = personality signals
 
 gatewaySession :: Gateway -> S.Session
 gatewaySession (Gateway _ _ _ _ _ _ signals) = chatSession signals
@@ -738,7 +761,7 @@ requirePrivateLink (Gateway cfg ChatController{chatStore} _ uid _ _ _) cid =
         rows <-
             DB.query
                 db
-                "SELECT m.member_role, gp.preferences, gp.preferences_json, m.member_restriction \
+                "SELECT m.member_role, gp.preferences, gp.preferences_json, m.member_restriction, m.member_status, m.show_messages \
                 \ FROM group_members m JOIN groups g ON g.group_id=m.group_id AND g.user_id=m.user_id \
                 \ JOIN group_profiles gp ON gp.group_profile_id=g.group_profile_id \
                 \ WHERE m.user_id=? AND m.contact_id=? AND m.member_category<>'user' \
@@ -747,9 +770,11 @@ requirePrivateLink (Gateway cfg ChatController{chatStore} _ uid _ _ _) cid =
                 \ AND me.group_id=g.group_id AND me.member_category='user' \
                 \ AND me.member_status IN ('connected','complete','creator')) LIMIT ?"
                 (uid, cid, cap + 1) ::
-                IO [(GroupMemberRole, Maybe Text, Maybe Text, Maybe Text)]
-        let allowed (role, encoded, received, restriction) =
-                maybe True (== "unrestricted") restriction
+                IO [(GroupMemberRole, Maybe Text, Maybe Text, Maybe Text, Text, Int)]
+        let allowed (role, encoded, received, restriction, status, visible) =
+                visible == 1
+                    && status `elem` ["connected", "complete", "creator"]
+                    && maybe True (== "unrestricted") restriction
                     && privateLinkAllowed role (mergeGroupPreferences $ groupPrefsFromRow encoded received)
         unless (length rows <= cap && all allowed rows) $ Security.reject "Address is revoked or unavailable."
 
@@ -788,21 +813,28 @@ replyLocked (Gateway _ cc _ uid _ _ _) cid quote validate body = do
     submitReply cc uid cid quote validate body
 
 replyAddress :: Gateway -> Int64 -> IO () -> (Text -> Text) -> IO ()
-replyAddress gw@(Gateway cfg cc _ uid mutex _ _) cid validateRequest render = withMVar mutex $ \enabled -> do
-    let validate = validateRequest >> requirePrivateLink gw cid
+replyAddress gw cid validateRequest render =
+    withReplyAddress gw (validateRequest >> requirePrivateLink gw cid) $ \same uri ->
+        replyDirectLocked gw cid same (render uri)
+
+-- The group policy callback must be read-only and safe inside the native lock.
+replyGroupAddress :: Gateway -> Int64 -> (Config -> ChatController -> IO ()) -> (Text -> Text) -> IO ()
+replyGroupAddress gw@(Gateway cfg cc _ _ _ _ _) gid authorize render =
+    withReplyAddress gw (authorize cfg cc) $ \same uri ->
+        sendGroupLinkReply gw gid same (render uri)
+
+withReplyAddress :: Gateway -> IO () -> (IO () -> Text -> IO ()) -> IO ()
+withReplyAddress gw@(Gateway cfg cc _ uid mutex _ _) validate submit = withMVar mutex $ \enabled -> do
     unless enabled $ Security.reject "Address is revoked or unavailable."
     validate
     address <- currentAddress cc uid >>= maybe (Security.reject "Address is revoked or unavailable.") pure
     uri <- exportAddress (gatewayRegistry gw) cfg address
-    let body = render uri
-    prepareDirectText cc uid cid body
-    validate
     let sameAddress = do
             current <- currentAddress cc uid >>= maybe (Security.reject "Address is revoked or unavailable.") pure
             active <- exportAddress (gatewayRegistry gw) cfg current
             unless (active == uri) $ Security.reject "Address changed."
             validate
-    submitChecked cc uid cid sameAddress body
+    submit sameAddress uri
 
 replyInvitation :: Gateway -> Int64 -> AgentConnId -> IO () -> (Text -> Text) -> Text -> IO ()
 replyInvitation gw@(Gateway cfg cc _ uid mutex _ signals) cid origin validateRequest render unavailable = withMVar mutex $ \enabled -> do
@@ -858,17 +890,23 @@ currentRequestConnection ChatController{chatStore} uid ident operation = do
                        \ AND c.conn_type='contact' AND c.connection_id=m.connection_id AND c.connection_id=delivered.connection_id AND c.conn_status IN ('ready','snd-ready')) LIMIT 2"
                 )
                 (uid, ident, cid, body)
-        GroupCommand gid mid body ->
+        GroupCommand gid mid body _ ->
             DB.query
                 db
                 ( original
                     <> " AND i.group_id=? AND i.group_member_id=? AND i.contact_id IS NULL AND delivered.group_member_id=i.group_member_id \
+                       \ AND m.group_id=i.group_id AND m.author_group_member_id=i.group_member_id AND delivered.conn_type='member' \
+                       \ AND delivered.conn_status IN ('ready','snd-ready') AND m.forwarded_by_group_member_id IS NULL \
+                       \ AND (?=0 OR EXISTS (SELECT 1 FROM chat_item_mentions mt JOIN group_members me \
+                       \ ON me.group_id=mt.group_id AND me.member_id=mt.member_id AND me.user_id=i.user_id \
+                       \ WHERE mt.chat_item_id=i.chat_item_id AND mt.group_id=i.group_id AND me.member_category='user')) \
                        \ AND i.item_text=? AND EXISTS (SELECT 1 FROM group_members gm \
                        \ WHERE gm.user_id=i.user_id AND gm.group_id=i.group_id AND gm.group_member_id=i.group_member_id \
-                       \ AND gm.member_category<>'user' AND gm.member_status IN ('connected','complete','creator') \
+                       \ AND gm.member_category<>'user' AND gm.show_messages=1 AND gm.member_role IN ('member','moderator','admin','owner') \
+                       \ AND gm.member_status IN ('connected','complete','creator') \
                        \ AND (gm.member_restriction IS NULL OR gm.member_restriction='unrestricted')) LIMIT 2"
                 )
-                (uid, ident, gid, mid, body)
+                (uid, ident, gid, mid, fromEnum ("@" `T.isPrefixOf` T.stripStart body), body)
     case rows of
         [Only origin] -> pure origin
         _ -> Security.reject "Public request unavailable."
@@ -884,7 +922,10 @@ drainWorkerEvents :: Int -> Int -> ChatController -> WorkerSignals -> IO ()
 drainWorkerEvents = drainWorkerEventsWith Nothing 2
 
 drainWorkerEventsWith :: Maybe UserId -> Int -> Int -> Int -> ChatController -> WorkerSignals -> IO ()
-drainWorkerEventsWith selected perMember limit perSource ChatController{outputQ} signals = forever $ do
+drainWorkerEventsWith = drainConfiguredEvents Nothing
+
+drainConfiguredEvents :: Maybe Config -> Maybe UserId -> Int -> Int -> Int -> ChatController -> WorkerSignals -> IO ()
+drainConfiguredEvents policy selected perMember limit perSource ChatController{outputQ} signals = forever $ do
     (_, event) <- atomically $ readTBQueue outputQ
     let notify field = atomically $ void $ tryPutTMVar (field signals) ()
     let notice owner kind = when (Just owner == selected) $ atomically $ modifyTVar' (S.notices $ chatSession signals) (Set.insert kind)
@@ -892,56 +933,89 @@ drainWorkerEventsWith selected perMember limit perSource ChatController{outputQ}
         Right (CEvtNewChatItems User{userId = owner} items) -> forM_ (take 32 items) $ \item ->
             case publicRequest owner item of
                 Nothing -> pure ()
-                Just request@(PublicRequest _ _ stamp operation) -> do
-                    let source = case operation of
-                            DirectCommand cid _ -> Left cid
-                            GroupCommand gid _ _ -> Right gid
-                    ticks <- getMonotonicTimeNSec
-                    now <- getCurrentTime
-                    atomically $
-                        readTVar (subscriptions signals) >>= \case
-                            SubscriptionOverflow -> pure ()
-                            PendingSubscriptions _ -> do
-                                boundary <- readTVar (sessionStart signals)
-                                if freshPublicTimestamp boundary now stamp
-                                    then do
-                                        (permitted, chargeMember) <- case operation of
-                                            DirectCommand{} -> pure (True, pure ())
-                                            GroupCommand gid mid _ -> do
-                                                window <- readTVar (memberWindow signals)
-                                                let (updated, ok) = admitSource limit perMember ticks (gid, mid) window
-                                                pure (ok, writeTVar (memberWindow signals) $! updated)
-                                        let text = case operation of
-                                                DirectCommand _ body -> directCommand body
-                                                GroupCommand _ _ body -> body
-                                            queue = if text `elem` ["!help", "!ping", "!about", "!status", "!license", "!privacy"] then lightRequests else publicRequests
-                                        result <- if permitted then tryEnqueuePublic limit perSource ticks source (publicWindow signals) (queue signals) request else pure RateLimited
-                                        -- Commit both windows atomically. A group already over
-                                        -- budget cannot evict other groups' member allowances.
-                                        unless permitted $ S.incrementCount $ S.memberDenied $ chatSession signals
-                                        when (result /= RateLimited) chargeMember
+                Just request@(PublicRequest _ _ stamp operation) -> when (maybe True (== owner) selected) $ do
+                    let (source, enabled, myth, light) = case operation of
+                            DirectCommand cid input ->
+                                let command = directCommand input
+                                 in ( Left cid
+                                    , True
+                                    , if command == "!ianus" then Just (P.DirectMention cid) else Nothing
+                                    , command `elem` ["!help", "!ping", "!about", "!status", "!license", "!privacy", "!version", "!permissions"]
+                                    )
+                            GroupCommand gid mid _ action ->
+                                ( Right gid
+                                , maybe True (\cfg -> groupCommandEnabled cfg gid (groupPolicy action) && (action /= GroupSourceRequest || cfgSourceEnabled cfg)) policy
+                                , if action == GroupAphorism then Just (P.GroupMention gid mid) else Nothing
+                                , case action of GroupInformation{} -> True; _ -> False
+                                )
+                    when enabled $ do
+                        ticks <- getMonotonicTimeNSec
+                        now <- getCurrentTime
+                        let ordinary = do
+                                (permitted, chargeMember) <- case operation of
+                                    DirectCommand{} -> pure (True, pure ())
+                                    GroupCommand gid mid _ _ -> do
+                                        window <- readTVar (memberWindow signals)
+                                        let (updated, ok) = admitSource limit perMember ticks (gid, mid) window
+                                        pure (ok, writeTVar (memberWindow signals) $! updated)
+                                windows <- readTVar (classWindows signals)
+                                let queue = if light then lightRequests else publicRequests
+                                    charge kind = admitSource limit (classLimit kind) ticks source (Map.findWithDefault emptyWindow kind windows)
+                                    costs = [(kind, charge kind) | kind <- workClasses operation]
+                                    accepted = permitted && all (snd . snd) costs
+                                result <- if accepted then tryEnqueuePublic limit perSource ticks source (publicWindow signals) (queue signals) request else pure RateLimited
+                                unless permitted $ S.incrementCount $ S.memberDenied $ chatSession signals
+                                when (result /= RateLimited) $ do
+                                    chargeMember
+                                    let updates = Map.fromList [(kind, window) | (kind, (window, _)) <- costs]
+                                    writeTVar (classWindows signals) $! Map.union updates windows
+                                pure result
+                            enqueue = case myth of
+                                Nothing -> ordinary
+                                Just actor -> do
+                                    allowed <- case policy of
+                                        Nothing -> pure False
+                                        Just cfg -> P.admitMention (personality signals) (cfgPersonality cfg) ticks actor
+                                    full <- isFullTBQueue (mentionRequests signals)
+                                    if not allowed
+                                        then pure RateLimited
+                                        else
+                                            if full
+                                                then pure QueueFull
+                                                else writeTBQueue (mentionRequests signals) request >> pure Queued
+                        atomically $ do
+                            boundary <- readTVar (sessionStart signals)
+                            readTVar (subscriptions signals) >>= \case
+                                SubscriptionOverflow -> pure ()
+                                PendingSubscriptions _
+                                    | freshPublicTimestamp boundary now stamp -> do
+                                        result <- enqueue
                                         countPublic signals $ case result of
                                             Queued -> PublicQueued
                                             RateLimited -> PublicRateLimited
                                             QueueFull -> PublicQueueFull
-                                    else countPublic signals PublicExpired
+                                    | otherwise -> countPublic signals PublicExpired
         Right (CEvtSubscriptionStatus relay status conns) -> do
             now <- getCurrentTime
             atomically $ do
                 boundary <- readTVar (sessionStart signals)
                 updated <- updateSubscriptions relay status conns <$> readTVar (subscriptions signals)
                 writeTVar (subscriptions signals) $! updated
-                -- The freshness boundary is shared across subscriptions.
-                -- Keep the affected IDs for diagnostics when an unrelated
-                -- connection invalidates a queued request.
-                when (now >= boundary) $ do
-                    writeTVar (sessionStart signals) now
-                    -- A successful gate update proves that conns is bounded.
-                    case updated of
-                        SubscriptionOverflow -> writeTVar (lastSubscription signals) Nothing
-                        PendingSubscriptions _ -> do
-                            let changed = Set.fromList conns
-                            changed `seq` writeTVar (lastSubscription signals) (Just changed)
+                -- Only the delivering connection can invalidate an otherwise
+                -- fresh request. On overflow move the global barrier forward
+                -- before dropping any per-connection timestamp.
+                case updated of
+                    SubscriptionOverflow -> writeTVar (lastSubscription signals) Nothing
+                    PendingSubscriptions _ -> do
+                        previous <- readTVar (connectionStarts signals)
+                        let changed = Map.fromList [(conn, now) | conn <- conns]
+                            next = Map.unionWith max changed previous
+                        writeTVar (lastSubscription signals) (Just $ Map.keysSet changed)
+                        if Map.size next <= 16384
+                            then writeTVar (connectionStarts signals) $! next
+                            else do
+                                writeTVar (sessionStart signals) $! Map.foldl' max boundary next
+                                writeTVar (connectionStarts signals) Map.empty
         Right (CEvtReceivedContactRequest User{userId = owner} _ _) -> notify contactWake >> notice owner ContactsRead
         Right (CEvtReceivedGroupInvitation User{userId = owner} _ _ _ _) -> notify invitationWake >> notice owner GroupsRead
         Right (CEvtReceivedGroupInvitationViaGroup User{userId = owner} _ _ _ _ _) -> notify invitationWake >> notice owner GroupsRead

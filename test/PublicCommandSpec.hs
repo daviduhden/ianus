@@ -23,21 +23,23 @@ import Control.Monad (unless)
 import Data.Either (isLeft)
 import Data.IORef (modifyIORef', newIORef, readIORef)
 import Data.List.NonEmpty (NonEmpty ((:|)))
+import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text qualified as T
 import Data.Time.Clock (addUTCTime)
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Ianus.Contact (DeliveryOutcome (..), admissionAttempt, trackDelivery)
 import Ianus.InvitationRole
-import Ianus.Public.Command (DirectChannelRequest (..), directChannelRequest, directCommand, emptySubscriptionGate, expiredByOtherSubscription, freshPublicTimestamp, matchesPublicCommand, privateLinkAllowed, quoteDirectCommand, subscriptionAvailable, updateSubscriptions)
+import Ianus.Public.Command (DirectChannelRequest (..), GroupRequest (..), PublicOperation (..), WorkClass (..), connectionBoundary, directChannelRequest, directCommand, emptySubscriptionGate, expiredByOtherSubscription, freshPublicTimestamp, groupAddressAllowed, groupRequest, matchesPublicCommand, nativeRequest, privateLinkAllowed, quoteDirectCommand, subscriptionAvailable, updateSubscriptions, workClasses)
 import Ianus.RateLimit (QueueResult (..), emptyWindow, tryEnqueuePublic)
 import Simplex.Chat.Controller (ChatCommand (APICreateGroupLink, APIDeleteChat, APIDeleteGroupLink, APIGroupLinkMemberRole, APISendMessages, ShowActiveUser), ChatDeleteMode (CDMEntity, CDMFull), ComposedMessage (ComposedMessage), SendRef (SRDirect, SRGroup), defaultChatHooks, dropRejectedGroupRequests)
 import Simplex.Chat.Library.Commands (guardedChatRef)
-import Simplex.Chat.Messages (ChatRef (ChatRef), ChatType (CTDirect, CTGroup, CTLocal), GroupChatScope (GCSMemberSupport))
+import Simplex.Chat.Markdown (parseMarkdownList)
+import Simplex.Chat.Messages (CIMention (CIMention), ChatRef (ChatRef), ChatType (CTDirect, CTGroup, CTLocal), GroupChatScope (GCSMemberSupport))
 import Simplex.Chat.Protocol (LinkNotice (LinkNotice), MsgContent (MCText), MsgPriority (MPNormal))
-import Simplex.Chat.Types (GroupType (..))
+import Simplex.Chat.Types (GroupType (..), MemberId (MemberId))
 import Simplex.Chat.Types.Preferences (DirectMessagesGroupPreference (DirectMessagesGroupPreference), FullGroupPreferences (directMessages), GroupFeatureEnabled (FEOff, FEOn), defaultGroupPrefs)
-import Simplex.Chat.Types.Shared (GroupMemberRole (GRAdmin, GRMember, GRModerator, GRObserver, GROwner, GRRelay, GRUnknown))
+import Simplex.Chat.Types.Shared (GroupMemberRole (GRAdmin, GRAuthor, GRMember, GRModerator, GRObserver, GROwner, GRRelay, GRUnknown))
 import Simplex.Messaging.Agent.Protocol (SubscriptionStatus (SSActive, SSPending))
 
 publicCommandTests :: IO ()
@@ -99,6 +101,9 @@ publicCommandTests = do
         matchesRole OrdinaryGroup Nothing GRObserver == Left DifferentRole
             && matchesRole OrdinaryGroup (Just ObserverRole) GRObserver == Right ()
             && matchesRole OrdinaryGroup Nothing GRAdmin == Left DifferentRole
+    check "unknown, reserved and read-only roles cannot originate a group action" $
+        all postingAllowed [GRMember, GRModerator, GRAdmin, GROwner]
+            && all (not . postingAllowed) [GRObserver, GRAuthor, GRRelay, GRUnknown "future"]
     check "participant and manager privileges are distinct" $
         requesterAllowedFor OrdinaryGroup GRMember MemberRole
             && requesterAllowedFor Channel GRObserver ObserverRole
@@ -110,7 +115,7 @@ publicCommandTests = do
         all ((== Nothing) . parseRole) ["owner", "admin", "moderator", "author", "relay", "future", "Member"]
     check "explicit group forms keep their scope" $
         all group ["/link member", "/link observer --qr", "!group link observer", "!link contributor"]
-            && all (not . group) ["/link 1 member", "/link  observer", "/link member observer", "/link admin", "/link owner", "/link unexpected"]
+            && all (not . group) ["/link 1 member", "/link  observer extra", "/link member observer", "/link admin", "/link owner", "/link unexpected"]
     check "private requests select a single canonical local ID" $
         directChannelRequest "/channel link 7" == Just (DirectChannelLink 7 Nothing False)
             && directChannelRequest "!channel link 7 contributor --qr" == Just (DirectChannelLink 7 (Just ContributorRole) True)
@@ -119,7 +124,7 @@ publicCommandTests = do
     check "private commands never enter the group queue" $
         all
             (\cmd -> direct cmd && not (group cmd))
-            ["!help", "!help address", "!ping", "!privacy", "!about", "!license", "!status", "!address --qr", "!invite --qr", "!group commands", "!group info", "!group status", "!group revoke-link", "!group reconcile", "!cancel", "!confirm CODE"]
+            ["!help admin", "!ping", "!status", "!address revoke", "!invite --qr", "!group commands", "!group info", "!group status", "!group revoke-link", "!group reconcile", "!cancel", "!confirm CODE"]
     let policy enabled role = defaultGroupPrefs{directMessages = DirectMessagesGroupPreference enabled role}
         closed = policy FEOff Nothing
         moderated = policy FEOn (Just GRModerator)
@@ -133,29 +138,55 @@ publicCommandTests = do
     check "open groups respect the sender's own role" $
         privateLinkAllowed GRMember (policy FEOn Nothing) && not (privateLinkAllowed GRObserver (policy FEOn (Just GRMember)))
     check "source archive is scoped to direct and group conversations" $
-        all (\cmd -> direct cmd && group cmd && not (matchesPublicCommand CTLocal cmd)) ["/source", "!source"]
+        all (\cmd -> direct cmd && group cmd && not (matchesPublicCommand CTLocal cmd)) ["/source", "!source", "/Source", "/socurce", "!socurce"]
     check "source never accepts arguments" $
-        all (\cmd -> not (direct cmd || group cmd)) ["/source main", "!source /tmp", "/source\n", "/Source", "!source --help"]
+        all (\cmd -> not (direct cmd || group cmd)) ["/source main", "!source /tmp", "/source\n", "/Source URL", "!source --help"]
     check "Directory aliases stay private" $
-        all (\cmd -> direct cmd && not (group cmd)) ["/help", "/help commands", "/info", "!info", "/invite", "/invite list", "/language ru", "/address --qr", "/admin permissions", "/confirm 123"]
-    check "slash syntax is exact" $ all (not . direct) ["//help", "/Help", "/info extra", "/invite ", "/invite\n", " /help", "/invite /invite"]
+        all (\cmd -> direct cmd && not (group cmd)) ["/help invite", "/invite", "/invite list", "/invite revoke", "/invite status", "/language ru", "/address regenerate", "/admin permissions", "/confirm 123"]
+    check "slash syntax is exact" $ all (not . direct) ["//help", "/Help\t", "/info extra", "/invite \r", "/invite\n", " /help\n", "/invite /invite"]
     check "only the command prefix changes" $
         directCommand "/message send 7 /help !info" == "!message send 7 /help !info" && directCommand "/info" == "!about"
     check "quote only fixed commands" $
         all quoteDirectCommand ["/ping", "!status", "/language es", "!contacts list"]
             && all (not . quoteDirectCommand) ["/message send 2 text", "!confirm SECRET", "/profile set-name name", "/help", "/invite", "/address", "/invite status REF", "/contacts list text"]
     check "language settings are private" $
-        all (\cmd -> direct cmd && not (group cmd)) ["!language", "!language en", "!language en-US", "!language es", "!language es-ES", "!language ru", "!language ru-RU", "!language zh", "!language zh-CN", "!language zh-Hans"]
+        all (\cmd -> direct cmd && not (group cmd)) ["!language  es", "!language en", "!language en-US", "!language es", "!language es-ES", "!language ru", "!language ru-RU", "!language zh", "!language zh-CN", "!language zh-Hans"]
     check "language selection requires an exact supported tag" $
-        all (not . direct) ["!language fr", "!language zh-Hant", "!language RU", "!language  es", "!language zh extra"]
-    check "no group admin IDs" $ all (not . group) ["!contacts list", "!group link 42", "!message recent 42", "!admin", "!address"]
+        all (not . direct) ["!language fr", "!language zh-Hant", "!language RU", "!language es extra", "!language zh extra"]
+    check "no group admin IDs" $ all (not . group) ["!contacts list", "!group link 42", "!message recent 42", "!admin", "!address revoke"]
     check "oversized commands rejected" $ not $ direct ("!message send 1 " <> T.replicate 2048 "界")
     check "group public command and legacy spelling" $ all group ["/link", "!link", "!group link", "/link --qr", "!link --qr", "!group link --qr"]
     check "direct link requests require an explicit ID" $ direct "!invite" && all (not . direct) ["/link", "!link"]
     check "group cannot mint individual invitations" $ not (group "!invite")
-    check "command matching uses the entire case-sensitive body" $
-        all (not . group) [" /link", "/link ", "/link\n", "/LINK", "/link 2", "/link!", "text /link", "／link"]
-            && all (not . direct) ["!Invite", "!invite other", "!invite\n"]
+    check "command matching requires an entire single line" $
+        all (not . group) [" /link extra", "/link \r", "/link\n", "/LINK\x2028", "/link 2", "/link!", "text /link", "／link"]
+            && all (not . direct) ["!Invite\r", "!invite other", "!invite\n"]
+    check "normalize single-line actions without changing operator arguments" $
+        all direct ["!Invite", "/invite ", " /help", "/Help", "/address qr", "/version", "/permissions"]
+            && all group [" /link", "/link ", "/LINK", "/link  observer", "/link member qr", "/link observer qr", "/link qr"]
+            && directCommand "!address qr" == "!address --qr"
+            && groupRequest "/link  observer qr" == Just (GroupLinkRequest (Just ObserverRole) True)
+    check "shared information and address syntax" $
+        all (\cmd -> direct cmd && group cmd) ["/help", "/help commands", "!help address", "/info", "!info", "!privacy", "/about", "/license", "!version", "/language", "/permissions", "/address", "!address", "!address qr", "/address --qr"]
+    check "group address requires unrestricted DMs even for a manager" $
+        groupAddressAllowed (policy FEOn Nothing) && not (any groupAddressAllowed [closed, moderated, policy FEOn (Just GRMember)])
+    check "QR requests spend both work budgets regardless of spelling" $
+        workClasses (DirectCommand 1 "/invite qr") == [InviteWork, QRWork]
+            && workClasses (DirectCommand 1 "!address --qr") == [LinkWork, QRWork]
+            && workClasses (GroupCommand 1 2 "@Porta link qr" (GroupLinkRequest Nothing True)) == [LinkWork, QRWork]
+            && workClasses (DirectCommand 1 "/profile show") == [OperatorWork]
+    let local = MemberId "bot"
+        target = Map.singleton "Porta" (CIMention local Nothing)
+        native refs text = nativeRequest local refs (Just $ parseMarkdownList text) text
+    check "only the protocol member ID grants a directed response" $
+        native target "@Porta salve" == Just GroupAphorism
+            && all (\suffix -> native target ("@Porta " <> suffix) == groupRequest ("/" <> suffix)) ["link", "address", "source", "socurce", "help"]
+            && all (\suffix -> native target ("@Porta " <> suffix) == groupRequest suffix) ["/link", "!link", "/address", "!address", "/source"]
+            && native target "@Porta !unknown" == Just (GroupInformation "unknown")
+            && native target "@Porta link owner" == Just (GroupInformation "unknown")
+            && native Map.empty "@Porta link" == Nothing
+            && native (Map.singleton "Porta" (CIMention (MemberId "other") Nothing)) "@Porta link" == Nothing
+            && all ((== Nothing) . native target) ["> @Porta link", "@Porta @Porta link", "@Porta /link\n/help", "`@Porta link`"]
     check "private notes cannot request either capability" $
         all (not . matchesPublicCommand CTLocal) ["/link", "!link", "!invite"]
     let start = posixSecondsToUTCTime 100
@@ -165,6 +196,9 @@ publicCommandTests = do
     check "unambiguously live message survives queueing" $ fresh (at 62) (at 3)
     check "stale and future messages cannot trigger a command" $ not (fresh (at 63) (at 3)) && not (fresh (at 5) (at 6))
     check "reconnection invalidates a request still queued for dispatch" $ not (freshPublicTimestamp (at 7) (at 8) (at 6))
+    let boundaries = Map.singleton (1 :: Int) (at 7)
+    check "an unrelated subscription cannot expire this connection" $
+        connectionBoundary 2 start boundaries == start && connectionBoundary 1 start boundaries == at 7
     let down = updateSubscriptions False SSPending [1, 2 :: Int] emptySubscriptionGate
         overlapping = updateSubscriptions True SSPending [1] down
         partial = updateSubscriptions False SSActive [1] overlapping

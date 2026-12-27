@@ -28,6 +28,7 @@ import Data.Text qualified as T
 import Data.Time (UTCTime)
 import Data.Word (Word64)
 import Ianus.Protocol (Command (SendText), encodeRequest, parseCommand)
+import Ianus.Public.Command (groupRequest)
 import Ianus.RateLimit (admitSource, advance, emptyWindow)
 import LocalSpec (localTests)
 import LoggingSpec (loggingTests)
@@ -74,6 +75,11 @@ propPublicWindow (Positive globalRaw) (Positive localRaw) = go 0 emptyWindow []
             (updated, permitted) = admitSource global local now key window
             accepted = if expected then (now, key) : active else active
          in permitted == expected && go now updated accepted rest
+
+-- A syntactically valid command on another line must never authorize
+-- a reply to the entire message, regardless of Unicode in the first line.
+propGroupLine :: String -> Bool
+propGroupLine input = groupRequest (T.pack input <> "\n/link") == Nothing
 
 -- A byte cut can fall inside an identifier, a UTF-8 character or the
 -- declared length. No strict prefix may become a different valid send.
@@ -124,4 +130,5 @@ main = do
     result <- quickCheckWithResult stdArgs{maxSuccess = 500} propAdmissions
     public <- quickCheckWithResult stdArgs{maxSuccess = 500} propPublicWindow
     framing <- quickCheckWithResult stdArgs{maxSuccess = 500} propSendFrame
-    unless (isSuccess result && isSuccess public && isSuccess framing) exitFailure
+    singleLine <- quickCheckWithResult stdArgs{maxSuccess = 500} propGroupLine
+    unless (isSuccess result && isSuccess public && isSuccess framing && isSuccess singleLine) exitFailure

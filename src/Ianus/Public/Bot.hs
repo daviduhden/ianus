@@ -41,10 +41,11 @@ import Ianus.Control (authorizedRequest)
 import Ianus.Diagnostic qualified as D
 import Ianus.Group
 import Ianus.InvitationRole (ChatKind (..), RoleError (..), joinRole, privilegedRoleName, roleError)
+import Ianus.Personality qualified as P
 import Ianus.Profile (profileGuard)
 import Ianus.Protocol
 import Ianus.Public.Catalog
-import Ianus.Public.Command (DirectChannelRequest (..), GroupRequest (..), PublicOperation (..), directChannelRequest, directCommand, groupRequest)
+import Ianus.Public.Command (DirectChannelRequest (..), GroupRequest (..), PublicOperation (..), directChannelRequest, directCommand, groupPolicy)
 import Ianus.Public.Language (languageCommand, languageName)
 import Ianus.Public.Language qualified as L
 import Ianus.Public.QR (chatQR)
@@ -131,6 +132,7 @@ notifyLoop cfg gw = forever $ do
         writeTVar (notices s) Set.empty
         pure pending
     ticks <- getMonotonicTimeNSec
+    atomically $ P.expireMentions (gatewayPersonality gw) (cfgPersonality cfg) ticks
     atomically $ modifyTVar' (tickets s) $ M.filter (\(Ticket end _ _) -> ticks < end)
     subscribers <- M.toList <$> readTVarIO (grants s)
     forM_ subscribers $ \(cid, Grant origin since _ subs) -> do
@@ -169,7 +171,7 @@ handle sources cfg gw op quote origin stamp validate = do
     let s = gatewaySession gw
         (peer, body) = case op of
             DirectCommand cid input -> (Direct cid origin, directCommand input)
-            GroupCommand gid mid input -> (Member gid mid origin, input)
+            GroupCommand gid mid input _ -> (Member gid mid origin, input)
     lang <- languageFor cfg s peer
     let tr = L.render lang
         unavailable = tr L.Unavailable
@@ -239,6 +241,7 @@ handle sources cfg gw op quote origin stamp validate = do
             case body of
                 "!source" -> requestSource sources cfg gw peer lang (directCheck cid) answer
                 "!cancel" -> cancelHere
+                "!ianus" -> aphorism (P.DirectMention cid) answer
                 _
                     | Just (DirectChannelLink gid role qr) <- directChannelRequest body -> memberLink Channel gid role qr
                     | Just (DirectGroupLink gid role qr) <- directChannelRequest body -> memberLink OrdinaryGroup gid role qr
@@ -273,19 +276,31 @@ handle sources cfg gw op quote origin stamp validate = do
                     | otherwise -> operator body
         -- A group can receive the requested attachment, but the shared
         -- source worker must suppress busy and unavailable replies there.
-        group gid mid = case groupRequest body of
-            Just (GroupLinkRequest requested qr)
-                | groupCommandEnabled cfg gid "link" ->
-                    quietGroup s peer (if qr then "qr" else "link") $ publishMemberLink gw gid mid requested qr validate
-            Just GroupSourceRequest
-                | groupCommandEnabled cfg gid "source" ->
-                    quietGroup s peer "source" $ requestSource sources cfg gw peer lang validate (const $ pure ())
-            _ -> pure ()
-        run = case peer of
-            Direct cid _ -> direct cid
-            Member gid mid _ -> group gid mid
+        aphorism actor deliver = do
+            validate
+            phrase <- P.choosePhrase (gatewayPersonality gw) (cfgPersonality cfg) actor
+            unless (T.null phrase) $ deliver phrase
+        group gid mid action = when (groupCommandEnabled cfg gid (groupPolicy action)) $ case action of
+            GroupLinkRequest requested qr ->
+                quietGroup s peer (if qr then "qr" else "link") $ publishMemberLink gw gid mid requested qr validate
+            GroupAddressRequest qr ->
+                quietGroup s peer (if qr then "qr" else "address") $ publishAddress gw gid mid qr validate
+            GroupSourceRequest ->
+                quietGroup s peer "source" $ requestSource sources cfg gw peer lang validate (const $ pure ())
+            GroupInformation topic ->
+                quietGroup s peer ("help/" <> topic) $ publishInformation gw gid mid "help" quote validate (groupHelp lang topic)
+            GroupAphorism ->
+                aphorism (P.GroupMention gid mid) $ publishInformation gw gid mid "personality" Nothing validate
+            GroupLinkInvalidRole _ -> pure ()
+        run = case op of
+            DirectCommand cid _ -> direct cid
+            GroupCommand gid mid _ action -> group gid mid action
     -- Do not retry failed sends. Never expose upstream exceptions in chat.
     let failed (AdminError why) = case D.classifyFailure (TE.encodeUtf8 $ T.pack why) of
+            D.RoleFailure DifferentRole
+                | GroupCommand gid mid _ GroupLinkRequest{} <- op ->
+                    quietGroup s peer "role" $
+                        publishInformation gw gid mid "link" Nothing validate (L.roleMessage lang DifferentRole)
             D.RoleFailure problem -> answer $ L.roleMessage lang problem
             D.InvitationMissing -> answer $ tr L.MissingInvitation
             D.AddressMissing -> answer $ tr L.AddressUnavailable
