@@ -30,7 +30,10 @@ Simplex.Chat.Options.DB and the agent store selected by client_postgres.
 Check the Cabal plan for matching flags in all three packages. Compare
 SQLite and PostgreSQL column types, byte encodings and query limits.
 Trace guardedChatRef through each destination lock. Compare direct and
-group commands with the same numeric ID and reject scoped sends. Check
+group commands with the same numeric ID and reject scoped sends.
+Trace the notice argument through removeCustomer before the deletion lock.
+Compare both relay overrides and the effective network configuration after
+the controller reapplies parsed options for a restored identity. Check
 the default ChatHooks constructor separately from the Ianus opt-in.
 Use [the patch procedure](docs/chat-patches.md) on the pin and candidate.
 Verify a missing schema or local binding stops startup before migration.
@@ -318,7 +321,11 @@ backend branches. Check line numbers after earlier patch hunks have shifted
 the diagnostic location. When upstream removes a helper,
 review its callers on both the pinned and candidate trees. Retire a patch
 whose target disappeared from both. Compare the tree digest as well as
-each input hash in both source manifests. Keep all prepared Cabal packages
+each input hash in both source manifests. Compare the pair digest from
+each job with the resolver independently of full manifest equality. Repeat preparation must
+preserve the verified selection timestamp. Exercise a stale Cabal plan
+before compilation and review the invitation byte projections on both
+reopened stores. Keep all prepared Cabal packages
 under the selected snapshot and build outputs outside it.
 
 In controller startup and admission hooks, distinguish database options

@@ -38,8 +38,13 @@ replace the revision file only in their disposable checkouts and run even
 when neither upstream changed. Each job prepares twice from scratch,
 compares the manifests and retains its `sources.lock` artifact for 14 days.
 The job checks the manifest again after the build. A separate read-only job
-requires both successes and equal SHA-256 digests before a changed pair can
-reach the writer. A private advisory warning still requires operator triage.
+checks both job results. Each backend hashes the first two rows of its
+prepared manifest. Both hashes must match the resolver's candidate digest,
+and both complete manifest digests must match each other. The workflow
+summary lists the recorded and proposed commits and both job results.
+See the [December 2026 investigation](ci-review-2026-12-27.md) for examples
+of preparation and tool download failures.
+A private advisory warning still requires operator triage.
 
 The hosted checks use fresh build directories. They download the GHCup
 binary and metadata with bounded retries and verify both SHA-256 values.
@@ -69,14 +74,15 @@ SQL columns, relay selection and subscriber behavior. Git object IDs identify
 content. They cannot establish upstream trust, patch semantics or ABI
 compatibility. SHA-256 digests check the fixed Aeson, text-iso8601,
 direct-sqlcipher, yaml and postgresql-simple archives.
-The record also identifies the local patches, revision file, Cabal projects,
-preparation and inventory scripts, and the complete patched tree. The tree
+The record also identifies the local patches, revision file, `ianus.cabal`,
+Cabal projects, preparation and inventory scripts, and the complete patched tree. The tree
 digest excludes the manifest itself. Its inputs include relative paths,
 file types, executable flags, contents and symbolic link targets.
 
 Preparation checks each patch before applying it and verifies its result
-with a reverse dry run before the next change. Later driver patches can
-change context used by earlier ones. Every patch file must appear exactly
+with a reverse dry run before the next change. It also requires a second
+forward check to fail. The Chat series repeats both checks on the final tree.
+Later driver patches can change context used by earlier ones. Every patch file must appear exactly
 once in the explicit series. Missing files, rejected hunks, leftover
 `.orig` or `.rej` files, and unreviewed MQ native gitlinks stop selection.
 When a patch fails, compare the selected revisions and the named file in

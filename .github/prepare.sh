@@ -27,9 +27,20 @@ fi
 echo "Preparing revisions for $1"
 cat simplex.lock
 scripts/prepare-sources.sh
+selection=$(stat -c '%d:%i' vendor/current)
 cp vendor/current/sources.lock "$RUNNER_TEMP/sources.lock"
 echo "Checking repeat preparation for $1"
 scripts/prepare-sources.sh
 cmp "$RUNNER_TEMP/sources.lock" vendor/current/sources.lock
+if test "$(stat -c '%d:%i' vendor/current)" != "$selection"; then
+	echo "Repeat preparation replaced the source selection for $1" >&2
+	exit 1
+fi
+# Bind the backend output to the actual first two records, even if both
+# jobs accidentally prepared the same stale pair.
+head -n 2 "$RUNNER_TEMP/sources.lock" > "$RUNNER_TEMP/prepared-pair"
+cmp simplex.lock "$RUNNER_TEMP/prepared-pair"
+pair=$(sha256sum "$RUNNER_TEMP/prepared-pair")
+echo "pair=${pair%% *}" >> "${GITHUB_OUTPUT:?}"
 digest=$(sha256sum "$RUNNER_TEMP/sources.lock")
 echo "digest=${digest%% *}" >> "${GITHUB_OUTPUT:?}"

@@ -25,8 +25,10 @@ It uses the Haskell chat controller and messaging agent in the same process.
 The initial source has been reviewed statically. It has no published release
 or production verification. Builds use the SimpleX Chat and SimpleXMQ
 commits in [simplex.lock](simplex.lock). The [daily workflow](.github/workflows/update-simplex.yml)
-tests both upstream `master` tips together on SQLite and PostgreSQL before
-updating that file. Retain `vendor/current/sources.lock` with the build.
+tests both upstream `master` tips together on SQLite with SQLCipher and
+PostgreSQL. Both jobs must confirm the selected commits and produce matching
+source manifests before the updater can change that file.
+Retain `vendor/current/sources.lock` with the build.
 See the [daily checks](docs/dependencies.md#daily-updates) and
 [Chat patch maintenance guide](docs/chat-patches.md).
 

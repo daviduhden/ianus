@@ -25,6 +25,8 @@ name: Build and test Ianus (SQLite3/SQLCipher)
         required: true
         type: string
     outputs:
+      pair:
+        value: ${{ jobs.check.outputs.pair }}
       digest:
         value: ${{ jobs.check.outputs.digest }}
 permissions:
@@ -38,6 +40,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     outputs:
+      pair: ${{ steps.lock.outputs.pair }}
       digest: ${{ steps.lock.outputs.digest }}
     steps:
       - name: Check out Ianus

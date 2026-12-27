@@ -22,6 +22,7 @@ jobs:
     outputs:
       chat: ${{ steps.select.outputs.chat }}
       mq: ${{ steps.select.outputs.mq }}
+      pair: ${{ steps.select.outputs.pair }}
       changed: ${{ steps.select.outputs.changed }}
     steps:
       - name: Resolve public branches independently
@@ -51,6 +52,15 @@ jobs:
           }
           select_revision chat simplex-chat
           select_revision mq simplexmq
+          pair=$(sha256sum candidate)
+          echo "pair=${pair%% *}" >> "$GITHUB_OUTPUT"
+          {
+            echo "### SimpleX revisions at $GITHUB_SHA"
+            echo '    Recorded'
+            sed 's/^/    /' current
+            echo '    Candidate'
+            sed 's/^/    /' candidate
+          } >> "$GITHUB_STEP_SUMMARY"
           if cmp -s current candidate; then
             echo "Both revisions are unchanged. Testing both backends."
             echo "changed=false" >> "$GITHUB_OUTPUT"
@@ -78,20 +88,44 @@ jobs:
 
   verify:
     name: Compare backend manifests
-    needs: [sqlite, postgres]
+    needs: [resolve, sqlite, postgres]
+    if: ${{ !cancelled() && needs.resolve.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Require matching source locks
         shell: bash
         env:
+          EXPECTED: ${{ needs.resolve.outputs.pair }}
+          SQLITE_RESULT: ${{ needs.sqlite.result }}
+          POSTGRES_RESULT: ${{ needs.postgres.result }}
+          SQLITE_PAIR: ${{ needs.sqlite.outputs.pair }}
+          POSTGRES_PAIR: ${{ needs.postgres.outputs.pair }}
           SQLITE: ${{ needs.sqlite.outputs.digest }}
           POSTGRES: ${{ needs.postgres.outputs.digest }}
         run: |
-          echo "SQLite $SQLITE"
-          echo "PostgreSQL $POSTGRES"
-          [[ $SQLITE =~ ^[0-9a-f]{64}$ && $SQLITE == "$POSTGRES" ]]
-          echo "Both backends tested source lock $SQLITE"
+          {
+            echo "### Backend results"
+            echo "- SQLite3/SQLCipher $SQLITE_RESULT"
+            echo "- PostgreSQL $POSTGRES_RESULT"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [[ $SQLITE_RESULT != success || $POSTGRES_RESULT != success ]]
+          then
+            echo "::error::SQLite $SQLITE_RESULT, PostgreSQL $POSTGRES_RESULT"
+            exit 1
+          fi
+          if [[ ! $EXPECTED =~ ^[0-9a-f]{64}$ ||
+                $SQLITE_PAIR != "$EXPECTED" || $POSTGRES_PAIR != "$EXPECTED" ]]
+          then
+            echo "::error::The tested revisions differ from the selection"
+            exit 1
+          fi
+          if [[ ! $SQLITE =~ ^[0-9a-f]{64}$ || $SQLITE != "$POSTGRES" ]]; then
+            echo "::error::Backend source manifests are missing or differ"
+            exit 1
+          fi
+          echo "Both backends tested source lock $SQLITE" |
+            tee -a "$GITHUB_STEP_SUMMARY"
 
   publish:
     name: Record the tested revisions
