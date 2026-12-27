@@ -43,6 +43,7 @@ import Data.Either (isLeft)
 import Data.List (stripPrefix)
 import Data.Word (Word16, Word32)
 import Database.PostgreSQL.Simple qualified as PG
+import Database.PostgreSQL.Simple.Types (Binary (Binary))
 import System.Directory (doesFileExist)
 import System.Environment (lookupEnv)
 #else
@@ -103,6 +104,23 @@ checkProvider = do
             fail "Expected a SQLCipher identity store."
 #endif
 
+-- Keep backend differences outside the shared migration and query blocks.
+checkNewStore :: DBStore -> IO ()
+reopenOptions :: ChatDbOpts -> ChatDbOpts
+#if defined(dbPostgres)
+checkNewStore chat = withTransaction chat checkUnsignedFields
+reopenOptions options = options{dbCreateSchema = False}
+
+binaryParam :: B.ByteString -> Binary B.ByteString
+binaryParam = Binary
+#else
+checkNewStore _ = pure ()
+reopenOptions = id
+
+binaryParam :: B.ByteString -> B.ByteString
+binaryParam = id
+#endif
+
 -- Exercise both upstream migration histories and their native identity
 -- mapping without starting a controller, agent worker or network client.
 checkMigration :: ChatDbOpts -> IO ()
@@ -116,9 +134,7 @@ checkMigration options = do
                 bracket (createAgentStore (toDBOpts opts agentSuffix False []) migration >>= checked) closeDBStore $ use chat
     (uid, aid) <- openPair options $ \chat agent -> do
         unless (dbNew chat && dbNew agent) $ fail "Expected two new disposable stores."
-#if defined(dbPostgres)
-        withTransaction chat checkUnsignedFields
-#endif
+        checkNewStore chat
         agentId <- withTransaction agent createUserRecord
         now <- getCurrentTime
         created <- withTransaction chat $ \db ->
@@ -126,12 +142,7 @@ checkMigration options = do
         case created of
             Right User{userId = createdId} -> pure (createdId, agentId)
             Left _ -> fail "Cannot create a disposable identity."
-#if defined(dbPostgres)
-    let existing = options{dbCreateSchema = False}
-#else
-    let existing = options
-#endif
-    openPair existing $ \chat agent -> do
+    openPair (reopenOptions options) $ \chat agent -> do
         unless (not (dbNew chat || dbNew agent)) $ fail "Replaced an existing store."
         withTransaction chat $ \chatDB -> withTransaction agent (requireQuiescentTransfers chatDB)
         withTransaction chat $ checkInvitationFields uid
@@ -147,17 +158,17 @@ checkInvitationFields :: Int64 -> DB.Connection -> IO ()
 checkInvitationFields uid db = do
     let token = B.pack [0, 171, 255]
         queue = B.pack [255, 0, 128, 1]
-#if defined(dbPostgres)
-        params = (uid, DB.Binary token, uid, DB.Binary queue)
-#else
-        params = (uid, token, uid, queue)
-#endif
+        params = (uid, binaryParam token, uid, binaryParam queue)
     rows <-
         DB.query
             db
             ( "WITH r AS (SELECT agent_invitation_id FROM contact_requests WHERE user_id=? UNION ALL SELECT ?), "
                 <> "q AS (SELECT inv_queue_info FROM groups WHERE user_id=? AND use_relays=0 AND business_chat IS NULL UNION ALL SELECT ?) "
-                <> "SELECT " <> invitationIdentity <> ", " <> invitationBytes <> " FROM r CROSS JOIN q"
+                <> "SELECT "
+                <> invitationIdentity
+                <> ", "
+                <> invitationBytes
+                <> " FROM r CROSS JOIN q"
             )
             params ::
             IO [(Text, B.ByteString)]
