@@ -13,96 +13,92 @@
 # GNU Affero General Public License along with this program.
 # If not, see <https://www.gnu.org/licenses/>.
 diff --git a/src/Simplex/Chat/Library/Commands.hs b/src/Simplex/Chat/Library/Commands.hs
-index d72e673..f50c942 100644
+index d72e6732c67b..3eb9b7b2a58b 100644
 --- a/src/Simplex/Chat/Library/Commands.hs
 +++ b/src/Simplex/Chat/Library/Commands.hs
-@@ -457,6 +457,26 @@ execChatCommand' cmd retryNum = handleCommandError $ do
-   cxt <- chatStoreCxt
-   processChatCommand cxt (NRMInteractive' retryNum) cmd
-
-+-- Only commands with a check inside their destination lock are eligible.
-+guardedChatRef :: ChatCommand -> Maybe ChatRef
-+guardedChatRef = \case
-+  APISendMessages (SRDirect cid) False Nothing False _ -> Just (ChatRef CTDirect cid Nothing)
-+  APISendMessages (SRGroup gid Nothing False) False Nothing False _ -> mainGroup gid
-+  APICreateGroupLink gid role | permitted role -> mainGroup gid
-+  APIGroupLinkMemberRole gid role | permitted role -> mainGroup gid
-+  APIDeleteGroupLink gid -> mainGroup gid
-+  APIDeleteChat (ChatRef CTGroup gid Nothing) (CDMFull False) Nothing -> mainGroup gid
-+  _ -> Nothing
-+  where
-+    mainGroup gid = Just (ChatRef CTGroup gid Nothing)
-+    permitted role = role == GRObserver || role == GRMember
-+
-+execGuardedChatCommand :: ChatRef -> IO () -> ChatCommand -> CM' (Either ChatError ChatResponse)
-+execGuardedChatCommand expectedRef beforeMutation cmd = handleCommandError $ do
-+  unless (guardedChatRef cmd == Just expectedRef) $ throwCmdError "unsupported guarded chat operation"
-+  cxt <- chatStoreCxt
-+  processCheckedCommand (Just beforeMutation) cxt (NRMInteractive' 0) cmd
-+
- execRemoteCommand :: RemoteHostId -> ChatCommand -> ByteString -> Int -> CM' (Either ChatError ChatResponse)
- execRemoteCommand rhId cmd s retryNum = handleCommandError $ getRemoteHostClient rhId >>= \rh -> processRemoteCommand rhId rh cmd s retryNum
-
-@@ -473,7 +493,10 @@ parseChatCommand = A.parseOnly chatCommandP . B.dropWhileEnd isSpace
+@@ -473,7 +473,33 @@ parseChatCommand = A.parseOnly chatCommandP . B.dropWhileEnd isSpace
 
  -- | Chat API commands interpreted in context of a local zone
  processChatCommand :: StoreCxt -> NetworkRequestMode -> ChatCommand -> CM ChatResponse
 -processChatCommand cxt nm = \case
-+processChatCommand = processCheckedCommand Nothing
++processChatCommand = processWithGuard Nothing
 +
-+processCheckedCommand :: Maybe (IO ()) -> StoreCxt -> NetworkRequestMode -> ChatCommand -> CM ChatResponse
-+processCheckedCommand beforeMutation cxt nm = \case
++-- Only these branches check authorization under the corresponding lock.
++guardedChatRef :: ChatCommand -> Maybe ChatRef
++guardedChatRef = \case
++  APISendMessages (SRDirect cid) False Nothing False _ -> Just (ChatRef CTDirect cid Nothing)
++  APISendMessages (SRGroup gid Nothing False) False Nothing False _ -> groupRef gid
++  APICreateGroupLink gid role -> linkRef gid role
++  APIGroupLinkMemberRole gid role -> linkRef gid role
++  APIDeleteGroupLink gid -> groupRef gid
++  -- A notice can trigger removeCustomer before the group lock.
++  APIDeleteChat ref@(ChatRef CTGroup _ Nothing) (CDMFull False) Nothing -> Just ref
++  _ -> Nothing
++  where
++    groupRef gid = Just (ChatRef CTGroup gid Nothing)
++    linkRef gid role
++      | role == GRMember || role == GRObserver = groupRef gid
++      | otherwise = Nothing
++
++execGuardedChatCommand :: ChatRef -> IO () -> ChatCommand -> CM' (Either ChatError ChatResponse)
++execGuardedChatCommand targetRef verify cmd = handleCommandError $ do
++  unless (guardedChatRef cmd == Just targetRef) $ throwCmdError "unsupported guarded chat operation"
++  cxt <- chatStoreCxt
++  processWithGuard (Just verify) cxt (NRMInteractive' 0) cmd
++
++processWithGuard :: Maybe (IO ()) -> StoreCxt -> NetworkRequestMode -> ChatCommand -> CM ChatResponse
++processWithGuard mutationCheck cxt nm = \case
    ShowActiveUser -> withUser' $ pure . CRActiveUser
    CreateActiveUser NewUser {profile, pastTimestamp, userChatRelay, clientService} -> do
      forM_ profile $ \p@Profile {displayName, image} -> do
-@@ -777,13 +800,15 @@ processChatCommand cxt nm = \case
+@@ -777,13 +803,15 @@ processChatCommand cxt nm = \case
    APISendMessages sendRef live itemTTL sign cms -> withUser $ \user -> mapM_ assertAllowedContent' cms >> case sendRef of
      SRDirect chatId -> do
        mapM_ assertNoMentions cms
 -      withContactLock "sendMessage" chatId $
 +      withContactLock "sendMessage" chatId $ do
-+        mapM_ liftIO beforeMutation
++        mapM_ liftIO mutationCheck
          sendContactContentMessages user chatId live itemTTL (L.map composedMessageReq cms)
      SRGroup chatId gsScope asGroup -> do
        case gsScope of
          Just (GCSMemberSupport _) -> when asGroup $ throwCmdError "cannot send as group in support scope"
          Nothing -> pure ()
        withGroupLock "sendMessage" chatId $ do
-+        mapM_ liftIO beforeMutation
++        mapM_ liftIO mutationCheck
          (gInfo, cmrs) <- withFastStore $ \db -> do
            gik@(GIK g _) <- getGroupInfoKeys db cxt user chatId
            (gik,) <$> mapM (composedMessageReqMentions db user g) cms
-@@ -1459,6 +1484,9 @@ processChatCommand cxt nm = \case
+@@ -1459,6 +1487,9 @@ processChatCommand cxt nm = \case
          CDMFull _ -> do
            removeCustomer gInfo businessChat
            withGroupLock "deleteChat group" chatId $ do
-+            forM_ beforeMutation $ \verifyPending -> case membership of
-+              GroupMember {memberStatus = GSMemInvited} | not isOwner -> liftIO verifyPending
++            forM_ mutationCheck $ \checkInvitation -> case membership of
++              GroupMember {memberStatus = GSMemInvited} | not isOwner -> liftIO checkInvitation
 +              _ -> throwCmdError "expected pending group invitation"
              deleteCIFiles user filesInfo
              -- the roster blob file has no chat item, so it is missed by getGroupFileInfo above
              cleanupGroupRosterFile user gInfo
-@@ -3463,6 +3491,7 @@ processChatCommand cxt nm = \case
+@@ -3463,6 +3494,7 @@ processChatCommand cxt nm = \case
          runUpdateGroupProfile user gInfo p {publicGroup = Just pg {publicGroupAccess = Just access}} (isJust newClaim && domainChanged)
        Nothing -> throwChatError $ CECommandError "not a public group"
    APICreateGroupLink groupId mRole -> withUser $ \user -> withGroupLock "createGroupLink" groupId $ do
-+    mapM_ liftIO beforeMutation
++    mapM_ liftIO mutationCheck
      gInfo@GroupInfo {groupProfile} <- withFastStore $ \db -> getGroupInfo db cxt user groupId
      assertUserGroupRole gInfo GRAdmin
      when (mRole > GRMember) $ throwChatError $ CEGroupMemberInitialRole gInfo mRole
-@@ -3477,6 +3506,7 @@ processChatCommand cxt nm = \case
+@@ -3477,6 +3509,7 @@ processChatCommand cxt nm = \case
      gLink <- withFastStore $ \db -> createGroupLink db gVar user gInfo connId ccLink' groupLinkId mRole subMode
      pure $ CRGroupLinkCreated user gInfo gLink
    APIGroupLinkMemberRole groupId mRole' -> withUser $ \user -> withGroupLock "groupLinkMemberRole" groupId $ do
-+    mapM_ liftIO beforeMutation
++    mapM_ liftIO mutationCheck
      gInfo <- withFastStore $ \db -> getGroupInfo db cxt user groupId
      gLnk@GroupLink {acceptMemberRole} <- withFastStore $ \db -> getGroupLink db user gInfo
      assertUserGroupRole gInfo GRAdmin
-@@ -3487,6 +3517,7 @@ processChatCommand cxt nm = \case
+@@ -3487,6 +3520,7 @@ processChatCommand cxt nm = \case
          else pure gLnk
      pure $ CRGroupLink user gInfo gLnk'
    APIDeleteGroupLink groupId -> withUser $ \user -> withGroupLock "deleteGroupLink" groupId $ do
-+    mapM_ liftIO beforeMutation
++    mapM_ liftIO mutationCheck
      gInfo <- withFastStore $ \db -> getGroupInfo db cxt user groupId
      deleteGroupLink' user gInfo
      pure $ CRGroupLinkDeleted user gInfo

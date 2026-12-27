@@ -24,14 +24,19 @@ Ianus selects the upstream client library and backend through Cabal flags.
 
 ## Why these changes remain
 
-The review compared Chat
-[`d7fcafd`](https://github.com/simplex-chat/simplex-chat/tree/d7fcafd7aa09856f018d840536016ce8015cb6da),
-the [failed run's candidate](https://github.com/simplex-chat/simplex-chat/tree/2ef04c67267e3f00e84218a8dbe421d46805d63d)
-and [`92ed366`](https://github.com/simplex-chat/simplex-chat/tree/92ed3662d6602166cb83943c86fb42907726d404).
-The library version and minimum remote control versions changed. The patched
-modules and the local typed controller interfaces were unchanged. All three
-changes remain necessary on all three trees. Clean application alone cannot
-verify GHC diagnostics or the runtime behavior of either backend.
+The December 27 review regenerated all three changes from clean Chat
+[3026558](https://github.com/simplex-chat/simplex-chat/tree/3026558da934fd796dc66e65fde62024e5a63079).
+Relative to the [tested pin](https://github.com/simplex-chat/simplex-chat/tree/7150ace7cd9a48ccb48eff5bf5cd53136a7d7df9),
+only documentation and Node.js and Python packaging changed. Each change
+applied independently and in sequence on both trees, the December 22 and 26
+failed selections, the December 25 pair and the December 26 manual selection.
+See the [run history](ci-review-2026-12-27.md) for exact revisions.
+These are structural checks. Both hosted builds still need to verify the
+compiler diagnostics and exercise the new code.
+
+The three changes remain necessary. None has an equivalent client flag.
+The first affects compilation inside Chat. The other two depend on the
+order of effects inside Chat. Keep Ianus policy in the callbacks.
 
 1. [Constraint evidence](../patches/simplex-chat-constraint-evidence.patch)
    replaces the client warnings patch introduced in `945b69c` and revised in
@@ -58,7 +63,8 @@ verify GHC diagnostics or the runtime behavior of either backend.
    that hook before acquiring the lock. A check in Ianus alone would allow
    authorization to change while waiting. Review all six lock sites for
    earlier side effects. In particular, deletion must exclude notices and
-   owners, and Ianus must reread the same invited member under the lock.
+   owners. A notice allows `removeCustomer` to run before the group lock.
+   Ianus must reread the same invited member under the lock.
    Neither `APIGroupInfo` nor `APIGetGroupLink` may reacquire that lock.
    A stale local view of a remote permission change remains possible.
    Replace the patch when upstream provides equivalent checks inside these
@@ -84,7 +90,9 @@ its preparation entry together, and retain regression coverage.
 For each remaining change, start in the Ianus checkout. Set `CHAT` to an
 absolute path to a clean upstream Git repository containing both revisions
 and `REV` to the full candidate commit. Use a fresh set of directories for
-each patch.
+each patch. Save the previous patches and their applied source tree outside
+the checkout first. When retiring a series, remove only the reviewed files
+after saving the reference. Start every new diff from the clean export.
 
 ```sh
 set -eu
@@ -96,6 +104,15 @@ cp patches/simplex-chat-*.patch "$reference/"
 test "$(git -C "$CHAT" rev-parse --verify "$REV^{commit}")" = "$REV"
 git -C "$CHAT" archive -o "$original/chat.tar" "$REV" src
 tar -xf "$original/chat.tar" -C "$original"
+pin=$(awk '$2 == "simplex-chat" {print $1}' simplex.lock)
+git -C "$CHAT" archive -o "$reference/chat.tar" "$pin" src
+tar -xf "$reference/chat.tar" -C "$reference"
+for old in "$reference"/simplex-chat-constraint-evidence.patch \
+           "$reference"/simplex-chat-command-guards.patch \
+           "$reference"/simplex-chat-quiet-group-rejection.patch; do
+    git -C "$reference" apply --check --whitespace=error-all "$old"
+    git -C "$reference" apply --whitespace=error-all "$old"
+done
 cp -R "$original/src" "$modified/"
 git -C "$modified" init -q
 git -C "$modified" add src
@@ -107,7 +124,7 @@ the license header and normalize only empty context lines.
 
 ```sh
 git -C "$modified" diff --check
-git -C "$modified" diff --no-color --no-ext-diff -U3 > "$generated/change.diff"
+git -C "$modified" diff --no-color --no-ext-diff --abbrev=12 -U3 > "$generated/change.diff"
 test -s "$generated/change.diff"
 head -n 14 "$reference/$PATCH" > "$generated/$PATCH"
 sed 's/^ $//' "$generated/change.diff" >> "$generated/$PATCH"
@@ -120,7 +137,6 @@ reviewed implementation. Run the same review for a failed job's exact SHA
 if it differs from both commits.
 
 ```sh
-pin=$(awk '$2 == "simplex-chat" {print $1}' simplex.lock)
 set -- "$PWD"/patches/simplex-chat-constraint-evidence.patch \
        "$PWD"/patches/simplex-chat-command-guards.patch \
        "$PWD"/patches/simplex-chat-quiet-group-rejection.patch
@@ -137,6 +153,12 @@ for sha in "$pin" "$REV"; do
     done
     for patch do
         git -C "$check" apply --check --reverse "$patch"
+        if git -C "$check" apply --check "$patch" 2>"$check/recheck"; then
+            echo "Unexpected second application of $patch" >&2
+            exit 1
+        else
+            test "$?" -eq 1
+        fi
     done
 done
 ```

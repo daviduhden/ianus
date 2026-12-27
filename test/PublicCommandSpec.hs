@@ -31,10 +31,10 @@ import Ianus.Contact (DeliveryOutcome (..), admissionAttempt, trackDelivery)
 import Ianus.InvitationRole
 import Ianus.Public.Command (DirectChannelRequest (..), directChannelRequest, directCommand, emptySubscriptionGate, expiredByOtherSubscription, freshPublicTimestamp, matchesPublicCommand, privateLinkAllowed, quoteDirectCommand, subscriptionAvailable, updateSubscriptions)
 import Ianus.RateLimit (QueueResult (..), emptyWindow, tryEnqueuePublic)
-import Simplex.Chat.Controller (ChatCommand (APICreateGroupLink, APIDeleteChat, APIDeleteGroupLink, APIGroupLinkMemberRole, APISendMessages, ShowActiveUser), ChatDeleteMode (CDMFull), ComposedMessage (ComposedMessage), SendRef (SRDirect, SRGroup), defaultChatHooks, dropRejectedGroupRequests)
+import Simplex.Chat.Controller (ChatCommand (APICreateGroupLink, APIDeleteChat, APIDeleteGroupLink, APIGroupLinkMemberRole, APISendMessages, ShowActiveUser), ChatDeleteMode (CDMEntity, CDMFull), ComposedMessage (ComposedMessage), SendRef (SRDirect, SRGroup), defaultChatHooks, dropRejectedGroupRequests)
 import Simplex.Chat.Library.Commands (guardedChatRef)
 import Simplex.Chat.Messages (ChatRef (ChatRef), ChatType (CTDirect, CTGroup, CTLocal), GroupChatScope (GCSMemberSupport))
-import Simplex.Chat.Protocol (MsgContent (MCText), MsgPriority (MPNormal))
+import Simplex.Chat.Protocol (LinkNotice (LinkNotice), MsgContent (MCText), MsgPriority (MPNormal))
 import Simplex.Chat.Types (GroupType (..))
 import Simplex.Chat.Types.Preferences (DirectMessagesGroupPreference (DirectMessagesGroupPreference), FullGroupPreferences (directMessages), GroupFeatureEnabled (FEOff, FEOn), defaultGroupPrefs)
 import Simplex.Chat.Types.Shared (GroupMemberRole (GRAdmin, GRMember, GRModerator, GRObserver, GROwner, GRRelay, GRUnknown))
@@ -71,6 +71,10 @@ publicCommandTests = do
             , APICreateGroupLink 7 GRAdmin
             , APIGroupLinkMemberRole 7 GRRelay
             , APIDeleteChat destination (CDMFull True) Nothing
+            , APIDeleteChat destination (CDMFull False) (Just (LinkNotice Nothing))
+            , APIDeleteChat destination (CDMEntity False) Nothing
+            , APIDeleteChat (ChatRef CTDirect 7 Nothing) (CDMFull False) Nothing
+            , APIDeleteChat (ChatRef CTGroup 7 (Just (GCSMemberSupport Nothing))) (CDMFull False) Nothing
             , ShowActiveUser
             ]
     check "only native relay channels have channel semantics" $
