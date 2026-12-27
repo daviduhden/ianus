@@ -381,12 +381,16 @@ localTests = bracket (mkdtemp "/tmp/ianus-local-") removeDirectoryRecursive $ \d
                 incomplete = bracket (fst <$> accept sock) close $ \client -> do
                     expectFrame client Address
                     NS.sendAll client "+20\nshort"
+                escape = bracket (fst <$> accept sock) close $ \client -> do
+                    expectFrame client Status
+                    NS.sendAll client "+4\n\ESC[2J"
                 fragmented = bracket (fst <$> accept sock) close $ \client -> do
                     expectFrame client Address
                     NS.sendAll client "+8193\n"
                     mapM_ (NS.sendAll client) (replicate 2731 "abc")
             (_, payload) <- concurrently fragmented (request dir Address)
             assert "fragmented multi-block reply" $ payload == T.replicate 2731 "abc"
+            _ <- concurrently escape (expectRejected "terminal control in a success frame" $ request dir Status)
             _ <- concurrently incomplete (expectRejected "truncated successful export" $ request dir Address)
             let loseMutationReply = bracket (fst <$> accept sock) close $ \client -> do
                     hello <- NS.recv client 1

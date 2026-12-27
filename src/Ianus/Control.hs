@@ -31,6 +31,7 @@ import Control.Exception (Exception, Handler (..), IOException, bracket, bracket
 import Control.Monad (unless, void, when)
 import Data.ByteString qualified as B
 import Data.ByteString.Char8 qualified as C
+import Data.Char (isControl)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Foreign.Marshal.Alloc (allocaBytes)
@@ -157,6 +158,9 @@ requestFrame :: Command -> IO B.ByteString
 requestFrame cmd = do
     let frame = encodeRequest cmd
     when (B.length frame > requestLimit) $ reject "Request exceeds the local control limit."
+    -- Do not negotiate or submit a mutation that the daemon would decode
+    -- differently. In particular, IDs must be positive signed decimals.
+    unless (parseCommand frame == Just cmd) $ reject "Invalid control request."
     pure frame
 
 negotiate :: Socket -> Command -> IO ()
@@ -233,7 +237,12 @@ readReply sock = do
                 payload = B.drop 1 body
             unless (not (B.null body) && B.length payload <= responseLimit && declared == C.pack (show $ B.length payload)) $
                 reject "Incomplete or invalid response from the local service."
-            either (const $ reject "Invalid UTF-8 from the local service.") (pure . Right) (TE.decodeUtf8' payload)
+            text <- either (const $ reject "Invalid UTF-8 from the local service.") pure (TE.decodeUtf8' payload)
+            -- Tables use only LF and TAB. The daemon escapes controls in
+            -- user text before serialization. Refuse raw terminal escapes.
+            when (T.any (\c -> isControl c && c /= '\n' && c /= '\t') text) $
+                reject "Unexpected control character in the daemon response."
+            pure (Right text)
         -- Only fixed, recognized diagnostics cross into the operator's terminal.
         Just (45, reason) -> pure (Left $ C.unpack $ publicReason reason)
         _ -> reject "Invalid response from the local service."
