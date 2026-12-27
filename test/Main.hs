@@ -36,6 +36,7 @@ import PublicCommandSpec (publicCommandTests)
 import QRChatSpec (qrChatTests)
 import RetrySpec (retryTests)
 import SessionSpec (sessionTests)
+import SourceSpec (sourceTests)
 import StoreSpec (storeTests)
 import System.Exit (exitFailure)
 import Test.QuickCheck
@@ -108,6 +109,7 @@ main = do
     ConfigSpec.run
     localTests
     loggingTests
+    sourceTests
     profileTests
     publicCommandTests
     commandParityTests

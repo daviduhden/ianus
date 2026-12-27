@@ -18,27 +18,27 @@
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE TemplateHaskell #-}
 
-module Ianus.Public.Source (SourceQueue, withSourceWorker, requestSource) where
+module Ianus.Public.Source (SourceQueue, withSourceWorker, requestSource, sourceReport) where
 
 import Control.Concurrent.Async (link, withAsync)
 import Control.Concurrent.STM
-import Control.Exception (Handler (..), IOException, catch, catches, finally)
-import Control.Monad (forM_, forever, unless, void, when)
+import Control.Exception (Handler (..), IOException, catch, catches, finally, onException)
+import Control.Monad (forever, unless, void, when)
 import Data.ByteString.Char8 qualified as B
 import Data.FileEmbed (embedFile)
+import Data.Int (Int64)
 import Data.List.NonEmpty (NonEmpty ((:|)))
 import Data.Text qualified as T
 import GHC.Clock (getMonotonicTimeNSec)
 import Ianus.Config
 import Ianus.Contact (Gateway, gatewayPrefix, gatewaySession, withGatewayController)
-import Ianus.Database (Only (..))
 import Ianus.Group (checkSourceGroup)
 import Ianus.Public.Language (Language, translate)
 import Ianus.Public.Session (Peer (..), reference, reserveSource)
 import Ianus.Public.Session qualified as S
-import Ianus.Security (AdminError, checkPrivateDirectory, ensurePrivateDirectory, reject)
+import Ianus.Public.Source.State qualified as State
+import Ianus.Security (AdminError, reject)
 import Ianus.Simplex.Command (sendGuardedDirect, sendGuardedGroupCmd)
-import Ianus.Storage (fileStatus)
 import Simplex.Chat.Controller (ChatCommand (APISendMessages), ChatController (currentUser, smpAgent), ChatResponse (CRNewChatItems), ComposedMessage (ComposedMessage), SendRef (SRDirect, SRGroup))
 import Simplex.Chat.Messages (AChatItem (AChatItem), ChatInfo (DirectChat, GroupChat), SChatType (SCTDirect, SCTGroup))
 import Simplex.Chat.Messages.CIContent (SMsgDirection (SMDSnd))
@@ -50,11 +50,10 @@ import Simplex.Messaging.Agent.Store.DB qualified as DB
 import Simplex.Messaging.Crypto.File qualified as CF
 import Simplex.Messaging.Encoding.String (strEncode)
 import Simplex.Messaging.Transport.Client (SocksAuth (..), SocksProxyWithAuth (..))
-import System.Directory (createDirectory, doesFileExist, listDirectory, removeDirectoryRecursive)
+import System.Directory (doesFileExist)
 import System.Exit (ExitCode (ExitSuccess))
-import System.FilePath ((</>))
 import System.IO (IOMode (ReadWriteMode), withFile)
-import System.Process (CreateProcess (..), StdStream (UseHandle), proc, waitForProcess, withCreateProcess)
+import System.Process (CreateProcess (..), StdStream (UseHandle), interruptProcessGroupOf, proc, waitForProcess, withCreateProcess)
 import System.Timeout (timeout)
 
 -- One pending job can wait while another runs. A job captures the original
@@ -67,19 +66,29 @@ withSourceWorker :: Gateway -> (SourceQueue -> IO a) -> IO a
 withSourceWorker gw use = do
     jobs <- newEmptyTMVarIO
     let session = gatewaySession gw
-        worker = forever $ do
-            next <- timeout 60000000 $ atomically $ do
-                job <- takeTMVar jobs
-                writeTVar (S.sourceQueued session) False
-                writeTVar (S.sourceBusy session) True
-                pure job
-            let action = maybe (void $ reap gw) id next
-            void (timeout 40000000 action)
-                `finally` atomically (writeTVar (S.sourceBusy session) False)
-                `catches` [ Handler $ \(_ :: IOException) -> pure ()
-                          , Handler $ \(_ :: AdminError) -> pure ()
+        locked = State.withSourceAccess (S.sourceBusy session) True
+        denied = atomically $ S.incrementCount (S.sourceDenied session)
+        supervised micros action =
+            (timeout micros action >>= maybe denied pure)
+                `catches` [ Handler $ \(_ :: IOException) -> denied
+                          , Handler $ \(_ :: AdminError) -> denied
                           ]
-    withAsync worker $ \thread -> link thread >> use (SourceQueue jobs)
+        cleanup = supervised 5000000 $ void $ scan gw True
+        worker = forever $ do
+            tick <- registerDelay 60000000
+            next <-
+                atomically $
+                    (Just <$> takeTMVar jobs)
+                        `orElse` (readTVar tick >>= check >> pure Nothing)
+            void $ locked $ case next of
+                Nothing -> cleanup
+                Just job -> do
+                    atomically $ writeTVar (S.sourceQueued session) False
+                    supervised 40000000 job `finally` cleanup
+    -- Reconcile before serving requests, even when downloads are disabled.
+    void $ locked cleanup
+    withAsync worker (\thread -> link thread >> use (SourceQueue jobs))
+        `finally` void (locked cleanup)
 
 -- Repeat the checks before charging, after dequeue, after the download
 -- and inside the guarded send. The validation hook runs under locks and
@@ -96,21 +105,22 @@ requestSource (SourceQueue jobs) cfg gw peer lang validate answer = do
                 Member gid _ _ -> checkSourceGroup cfg cc gid
         run = do
             withGatewayController gw $ \_ cc -> checkPeer cc
-            ready <- reap gw
-            if not ready
+            summary <- scan gw True
+            if State.pending summary /= 0
                 then busy
                 else do
-                    let root = gatewayPrefix gw <> ".source-tmp"
-                    ensurePrivateDirectory root
-                    dir <- (root </>) . T.unpack <$> reference
-                    createDirectory dir
-                    checkPrivateDirectory dir
+                    owner <- withGatewayController gw $ \_ cc -> activeOwner cc
+                    dir <- State.newSourceJob (sourceRoot gw) owner . T.unpack =<< reference
                     ok <- prepare cfg dir `catch` \(_ :: IOException) -> pure False
                     if ok
                         then withGatewayController gw $ \_ cc -> do
-                            checkPeer cc
-                            sendArchive cc peer (checkPeer cc) (dir </> "ianus.tar.gz")
-                        else removeDirectoryRecursive dir >> unavailable
+                            path <- State.readyArchive owner dir
+                            let stillEligible = do
+                                    activeOwner cc >>= \current -> unless (current == owner) $ reject "Source owner changed."
+                                    checkPeer cc
+                            stillEligible
+                            sendArchive cc peer stillEligible path
+                        else unavailable
     eligible <-
         if cfgSourceEnabled cfg
             then (withGatewayController gw (\_ cc -> checkPeer cc) >> pure True) `catch` \(_ :: AdminError) -> pure False
@@ -150,42 +160,60 @@ prepare cfg dir = do
                 { cwd = Just dir
                 , env = Just [("PATH", "/usr/bin:/bin:/usr/local/bin")]
                 , close_fds = True
+                , create_group = True
                 , std_in = UseHandle sink
                 , std_out = UseHandle sink
                 , std_err = UseHandle sink
                 }
-    result <- timeout 26000000 $ withFile "/dev/null" ReadWriteMode $ \sink -> withCreateProcess (child sink) $ \_ _ _ handle -> waitForProcess handle
+    result <- timeout 26000000 $ withFile "/dev/null" ReadWriteMode $ \sink ->
+        withCreateProcess (child sink) $ \_ _ _ handle ->
+            waitForProcess handle `onException` interruptProcessGroupOf handle
     pure (result == Just ExitSuccess)
 
--- The agent reads the original file asynchronously, including on restart.
--- Never reuse its pathname. Remove only private per-job directories that
--- have no nonterminal agent send, even after an uncertain submission.
-reap :: Gateway -> IO Bool
-reap gw = do
-    let root = gatewayPrefix gw <> ".source-tmp"
-    fileStatus root >>= \case
-        Nothing -> pure True
-        Just _ -> do
-            checkPrivateDirectory root
-            jobs <- listDirectory root
-            forM_ jobs $ \name -> do
-                unless (length name == 20 && all (\c -> elem c ("0123456789abcdef" :: String)) name) $
-                    reject "Unexpected source temporary directory entry."
-                let dir = root </> name
-                checkPrivateDirectory dir
-                pending <- withGatewayController gw $ \_ cc ->
-                    readTVarIO (currentUser cc) >>= \case
-                        Just user@User{activeUser = True} -> withTransaction (agentClientStore $ smpAgent cc) $ \db ->
-                            DB.query
-                                db
-                                "SELECT 1 FROM snd_files WHERE user_id=? AND path=? AND deleted=0 AND COALESCE(failed,0)=0 AND status NOT IN ('complete','error') LIMIT 1"
-                                (aUserId user, dir </> "ianus.tar.gz") ::
-                                IO [Only Int]
-                        _ -> reject "No active source transfer owner."
-                when (null pending) $ removeDirectoryRecursive dir
-            -- A surviving transfer owns its input across restarts. Defer
-            -- another download until all such inputs have been released.
-            null <$> listDirectory root
+sourceRoot :: Gateway -> FilePath
+sourceRoot gw = gatewayPrefix gw <> ".source-tmp"
+
+activeOwner :: ChatController -> IO Int64
+activeOwner cc =
+    readTVarIO (currentUser cc) >>= \case
+        Just user@User{activeUser = True} -> pure (aUserId user)
+        _ -> reject "No active source transfer owner."
+
+-- A prepared send has already stored the absolute path. Even after an
+-- unconfirmed send the agent may need it to resume encryption on restart.
+-- Treat every unknown status and multiple records as pending.
+scan :: Gateway -> Bool -> IO State.SourceSummary
+scan gw clean = withGatewayController gw $ \_ cc -> do
+    owner <- activeOwner cc
+    let lookupTransfer :: FilePath -> IO State.Transfer
+        lookupTransfer path = do
+            rows <- withTransaction (agentClientStore $ smpAgent cc) $ \db ->
+                DB.query
+                    db
+                    "SELECT deleted, COALESCE(failed,0), status FROM snd_files WHERE user_id=? AND path=? LIMIT 2"
+                    (owner, path)
+            pure $ State.classifyTransfer rows
+    State.reconcile clean (sourceRoot gw) owner lookupTransfer
+        `catch` \(_ :: DB.SQLError) -> reject "Cannot inspect source transfers."
+
+-- Local socket only. Never return agent identifiers, paths or peer names.
+sourceReport :: Gateway -> Bool -> IO T.Text
+sourceReport gw clean = do
+    let session = gatewaySession gw
+    report <- State.withSourceAccess (S.sourceBusy session) False $ scan gw clean
+    queued <- readTVarIO (S.sourceQueued session)
+    when (clean && report == Nothing) $ reject "Source worker busy."
+    let field label value = label <> "=" <> T.pack (show (value :: Int))
+    pure $
+        T.intercalate
+            "\n"
+            [ field "owned" (maybe 0 State.owned report)
+            , field "pending" (maybe 0 State.pending report)
+            , field "reclaimable" (maybe 0 State.reclaimable report)
+            , field "removed" (maybe 0 State.removed report)
+            , field "busy" (maybe 1 (const 0) report)
+            , field "queued" (fromEnum queued)
+            ]
 
 sendArchive :: ChatController -> Peer -> IO () -> FilePath -> IO ()
 sendArchive cc peer validate path = do

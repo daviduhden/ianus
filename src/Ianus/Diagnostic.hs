@@ -58,6 +58,7 @@ classifyFailure msg
     publicReasons =
         [ "Local control request timed out."
         , "Invalid control request."
+        , "Source worker busy."
         , "Remote administration is disabled."
         , "Invalid operator permissions."
         , "Operator not found."
