@@ -21,7 +21,10 @@ import Control.Exception (bracket, try)
 import Control.Monad (unless)
 import Control.Monad.Except (runExceptT)
 import Data.ByteString qualified as B
+import Data.Int (Int64)
+import Data.Text (Text)
 import Data.Time.Clock (getCurrentTime)
+import Ianus.Database (invitationBytes, invitationIdentity)
 import Ianus.Security (AdminError)
 import Ianus.Storage
 import Simplex.Chat.Options.DB (ChatDbOpts (..), agentSuffix, chatDBFunctions, chatSuffix, toDBOpts)
@@ -31,6 +34,7 @@ import Simplex.Chat.Types (AgentUserId (..), User (User, activeUser, userId), aU
 import Simplex.Messaging.Agent.Env.SQLite (createAgentStore)
 import Simplex.Messaging.Agent.Store.AgentStore (createUserRecord, getUserIds)
 import Simplex.Messaging.Agent.Store.Common (DBStore (dbNew))
+import Simplex.Messaging.Agent.Store.DB qualified as DB
 import Simplex.Messaging.Agent.Store.Interface (closeDBStore)
 import Simplex.Messaging.Agent.Store.Shared (MigrationConfig (MigrationConfig), MigrationConfirmation (MCYesUp))
 #if defined(dbPostgres)
@@ -42,7 +46,6 @@ import Database.PostgreSQL.Simple qualified as PG
 import System.Directory (doesFileExist)
 import System.Environment (lookupEnv)
 #else
-import Simplex.Messaging.Agent.Store.DB qualified as DB
 import Simplex.Messaging.Agent.Store.SQLite.DB (TrackQueries (TQOff))
 import System.IO (IOMode (ReadMode), withBinaryFile)
 #endif
@@ -58,7 +61,12 @@ checkProvider :: IO ()
 checkProvider = do
     result <- try requireEncryptionBackend :: IO (Either AdminError ())
     unless (either (const True) (const False) result) $ fail "Unexpected SQLCipher provider."
-    lookupEnv "IANUS_CI_PG_SOCKET" >>= mapM_ checkPostgres
+    socket <- lookupEnv "IANUS_CI_PG_SOCKET"
+    hosted <- lookupEnv "GITHUB_ACTIONS"
+    case socket of
+        Just path -> checkPostgres path
+        Nothing | hosted == Just "true" -> fail "Missing disposable PostgreSQL socket in Actions."
+        Nothing -> pure ()
 
 -- Only the isolated cluster created by the hosted job is eligible. Never
 -- fall back to a default server or use an operator's connection string.
@@ -126,11 +134,35 @@ checkMigration options = do
     openPair existing $ \chat agent -> do
         unless (not (dbNew chat || dbNew agent)) $ fail "Replaced an existing store."
         withTransaction chat $ \chatDB -> withTransaction agent (requireQuiescentTransfers chatDB)
+        withTransaction chat $ checkInvitationFields uid
         users <- withTransaction chat getUsers
         agents <- withTransaction agent getUserIds
         case users of
             [u@User{activeUser = True, userId = restored}] | restored == uid && aUserId u == aid && agents == [aid] -> pure ()
             _ -> fail "Reopening changed the chat and agent identity mapping."
+
+-- Project the actual columns after migration. Supply synthetic binary values
+-- without creating a contact, an invitation or a network connection.
+checkInvitationFields :: Int64 -> DB.Connection -> IO ()
+checkInvitationFields uid db = do
+    let token = B.pack [0, 171, 255]
+        queue = B.pack [255, 0, 128, 1]
+#if defined(dbPostgres)
+        params = (uid, DB.Binary token, uid, DB.Binary queue)
+#else
+        params = (uid, token, uid, queue)
+#endif
+    rows <-
+        DB.query
+            db
+            ( "WITH r AS (SELECT agent_invitation_id FROM contact_requests WHERE user_id=? UNION ALL SELECT ?), "
+                <> "q AS (SELECT inv_queue_info FROM groups WHERE user_id=? AND use_relays=0 AND business_chat IS NULL UNION ALL SELECT ?) "
+                <> "SELECT " <> invitationIdentity <> ", " <> invitationBytes <> " FROM r CROSS JOIN q"
+            )
+            params ::
+            IO [(Text, B.ByteString)]
+    unless (rows == [("00ABFF", queue)]) $
+        fail "Unexpected invitation identity or queue encoding after migration."
 
 -- checkProvider also runs SQLite registry tests in their own directory.
 -- The files below model identity layout without opening them as stores.

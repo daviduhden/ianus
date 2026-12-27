@@ -214,8 +214,11 @@ The hosted PostgreSQL job gives the unit suite a fresh cluster on a
 private Unix socket through `IANUS_CI_PG_SOCKET`. It applies the Chat and
 MQ migrations, creates a linked user, closes both stores, and verifies
 the identity after reopening with schema creation disabled. It also checks
-unsigned field conversions at and beyond their limits. This fixture uses
-no relay. Leave the CI variable unset for local tests.
+unsigned field conversions at and beyond their limits. Both backend
+suites check the invitation ID and queue projections with synthetic bytes
+against the reopened Chat schema. A hosted PostgreSQL run fails if the
+socket variable is missing. This fixture uses no relay.
+Leave the CI variable unset for local tests.
 
 Use the [private relay lab](validation.md) and a disposable local cluster
 with a fresh ianus_test database, port 5432, trusted private Unix socket
