@@ -29,7 +29,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 CURRENT = ROOT / "vendor/current"
 SIMPLEX = {"simplex-chat", "simplexmq"}
-SNAPSHOT_ARCHIVES = {"aeson", "direct-sqlcipher", "postgresql-simple", "text-iso8601", "yaml"}
+SNAPSHOT_ARCHIVES = {
+    "aeson",
+    "direct-sqlcipher",
+    "postgresql-simple",
+    "text-iso8601",
+    "yaml",
+}
 NATIVE = {"blst", "libbbs", "libntruprime", "libsecp256k1"}
 
 
@@ -62,7 +68,9 @@ def tree_digest(root):
             if path == root / "sources.lock":
                 continue
             name = path.relative_to(root)
-            require(not path.name.endswith((".rej", ".orig")), f"Patch residue at {name}")
+            require(
+                not path.name.endswith((".rej", ".orig")), f"Patch residue at {name}"
+            )
             mode = path.lstat().st_mode
             if stat.S_ISLNK(mode):
                 value = b"link " + os.fsencode(os.readlink(path))
@@ -99,7 +107,9 @@ def read_lock(current=CURRENT):
         records[name] = sha
     require(
         (ROOT / "simplex.lock").read_bytes()
-        == "".join(f"{records[name]} {name}\n" for name in ("simplex-chat", "simplexmq")).encode(),
+        == "".join(
+            f"{records[name]} {name}\n" for name in ("simplex-chat", "simplexmq")
+        ).encode(),
         "Prepared SimpleX revisions differ from simplex.lock",
     )
     for name in SIMPLEX | NATIVE | {"sqlcipher-simple"}:
@@ -107,14 +117,22 @@ def read_lock(current=CURRENT):
     for name in SNAPSHOT_ARCHIVES:
         require(len(records[name]) == 64, "Expected an archive digest for " + name)
     inputs = {
-        "simplex.lock", "ianus.cabal", "cabal.project", "cabal.project.postgres",
-        "scripts/prepare-sources.sh", "scripts/build-record.py",
+        "simplex.lock",
+        "ianus.cabal",
+        "cabal.project",
+        "cabal.project.postgres",
+        "scripts/prepare-sources.sh",
+        "scripts/build-record.py",
     }
     inputs.update(str(p.relative_to(ROOT)) for p in (ROOT / "patches").glob("*.patch"))
-    expected = inputs | SIMPLEX | NATIVE | SNAPSHOT_ARCHIVES | {"sqlcipher-simple", "tree"}
+    expected = (
+        inputs | SIMPLEX | NATIVE | SNAPSHOT_ARCHIVES | {"sqlcipher-simple", "tree"}
+    )
     require(records.keys() == expected, "Source or patch set differs from preparation")
     for name in sorted(inputs):
-        require(digest(ROOT / name) == records[name], f"Preparation input changed: {name}")
+        require(
+            digest(ROOT / name) == records[name], f"Preparation input changed: {name}"
+        )
     require(tree_digest(current) == records["tree"], "Prepared source tree changed")
     return records
 

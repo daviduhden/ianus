@@ -58,11 +58,11 @@ cleanup_build() {
 }
 trap cleanup_build EXIT
 record="$stage/build.cdx.json"
-dpkg-query -W -f='${db:Status-Status} ${binary:Package} ${Version}\n' > "$stage/packages"
-awk '$1 == "installed" {print $2, $3}' "$stage/packages" > "$stage/native.txt"
+dpkg-query -W -f='${db:Status-Status} ${binary:Package} ${Version}\n' >"$stage/packages"
+awk '$1 == "installed" {print $2, $3}' "$stage/packages" >"$stage/native.txt"
 python3 -B scripts/build-record.py inventory --revision "$GITHUB_SHA" \
 	--environment "${ImageOS:?}-${ImageVersion:?}" --native "$stage/native.txt" \
-	--binary "$binary" > "$record"
+	--binary "$binary" >"$record"
 version=$("$binary" version)
 echo "$version"
 case "$version" in
@@ -106,7 +106,7 @@ if test -n "$(find "$feed" -type l -print -quit)"; then
 	exit 1
 fi
 status=0
-python3 -B scripts/build-record.py review "$record" "$feed" > "$stage/review" || status=$?
+python3 -B scripts/build-record.py review "$record" "$feed" >"$stage/review" || status=$?
 case "$status" in
 0) echo "No package names matched the Haskell advisory export" ;;
 1)

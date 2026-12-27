@@ -22,7 +22,7 @@ cat simplex.lock
 # Standalone dispatch uses the recorded pair. Only a reusable call can
 # supply a replacement in this disposable checkout.
 if test -n "${CHAT_REV:-}${MQ_REV:-}"; then
-	printf '%s simplex-chat\n%s simplexmq\n' "${CHAT_REV:?}" "${MQ_REV:?}" > simplex.lock
+	printf '%s simplex-chat\n%s simplexmq\n' "${CHAT_REV:?}" "${MQ_REV:?}" >simplex.lock
 fi
 echo "Preparing revisions for $1"
 cat simplex.lock
@@ -38,9 +38,9 @@ if test "$(stat -c '%d:%i' vendor/current)" != "$selection"; then
 fi
 # Bind the backend output to the actual first two records, even if both
 # jobs accidentally prepared the same stale pair.
-head -n 2 "$RUNNER_TEMP/sources.lock" > "$RUNNER_TEMP/prepared-pair"
+head -n 2 "$RUNNER_TEMP/sources.lock" >"$RUNNER_TEMP/prepared-pair"
 cmp simplex.lock "$RUNNER_TEMP/prepared-pair"
 pair=$(sha256sum "$RUNNER_TEMP/prepared-pair")
-echo "pair=${pair%% *}" >> "${GITHUB_OUTPUT:?}"
+echo "pair=${pair%% *}" >>"${GITHUB_OUTPUT:?}"
 digest=$(sha256sum "$RUNNER_TEMP/sources.lock")
-echo "digest=${digest%% *}" >> "${GITHUB_OUTPUT:?}"
+echo "digest=${digest%% *}" >>"${GITHUB_OUTPUT:?}"

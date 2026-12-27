@@ -26,11 +26,11 @@ fi
 {
 	read -r chat_rev chat_name
 	read -r mq_rev mq_name
-} < simplex.lock
+} <simplex.lock
 test "$chat_name" = simplex-chat && test "$mq_name" = simplexmq || exit 1
 for pin in "$chat_rev" "$mq_rev"; do
 	case "$pin" in
-		*[!0123456789abcdef]*) exit 1 ;;
+	*[!0123456789abcdef]*) exit 1 ;;
 	esac
 	test "${#pin}" = 40
 done
@@ -44,7 +44,7 @@ trap 'exit 1' HUP INT TERM
 inputs() {
 	sha256sum simplex.lock ianus.cabal cabal.project cabal.project.postgres scripts/prepare-sources.sh scripts/build-record.py patches/*.patch
 }
-inputs > "$stage/inputs"
+inputs >"$stage/inputs"
 
 # A second forward application must be rejected. Only a patch mismatch
 # (exit 1) is expected here. Preserve diagnostics for other Git errors.
@@ -69,7 +69,7 @@ apply_patch() {
 	git -c apply.ignoreWhitespace=no apply --directory="$1" --whitespace=error-all "$2"
 	git -c apply.ignoreWhitespace=no apply --directory="$1" --reverse --check "$2"
 	reject_reapplication "$1" "$2"
-	printf '%s\n' "$2" >> "$stage/applied"
+	printf '%s\n' "$2" >>"$stage/applied"
 }
 
 unpack() {
@@ -131,8 +131,8 @@ native_source() {
 	test ! -L "$mq/cbits" && test ! -L "$mq/cbits/$1" || exit 1
 	snapshot_repo "$2" "$link" "$1" "$mq/cbits/$1"
 }
-git -C "$stage/simplexmq.git" ls-tree FETCH_HEAD:cbits > "$stage/cbits"
-awk -F '\t' '/^160000 / {print $2}' "$stage/cbits" > "$stage/native"
+git -C "$stage/simplexmq.git" ls-tree FETCH_HEAD:cbits >"$stage/cbits"
+awk -F '\t' '/^160000 / {print $2}' "$stage/cbits" >"$stage/native"
 printf '%s\n' blst libbbs libntruprime libsecp256k1 | diff -u - "$stage/native"
 native_source blst supranational/blst
 native_source libbbs simplex-chat/libbbs
@@ -154,14 +154,14 @@ done
 set -- patches/simplex-chat-constraint-evidence.patch \
 	patches/simplex-chat-command-guards.patch \
 	patches/simplex-chat-quiet-group-rejection.patch
-for change do
+for change; do
 	printf 'Checking independent application of %s at %s\n' "$change" "$chat_rev"
 	git -c apply.ignoreWhitespace=no apply --directory="$chat" --whitespace=error-all --check "$change"
 done
-for change do
+for change; do
 	apply_patch "$chat" "$change"
 done
-for change do
+for change; do
 	git -c apply.ignoreWhitespace=no apply --directory="$chat" --reverse --check "$change"
 	reject_reapplication "$chat" "$change"
 done
@@ -205,12 +205,12 @@ apply_patch "$stage/snapshot/direct-sqlcipher" patches/direct-sqlcipher-https.pa
 # The lock names inputs, including patches in a stable order. Its digest
 # names the snapshot directory. Only the final rename switches both Cabal
 # paths together. Keep vendor/current fixed throughout a build.
-sort "$stage/applied" > "$stage/series"
+sort "$stage/applied" >"$stage/series"
 printf '%s\n' patches/*.patch | diff -u - "$stage/series"
-inputs > "$stage/final"
+inputs >"$stage/final"
 cmp "$stage/inputs" "$stage/final"
-cat "$stage/inputs" >> "$stage/snapshot/sources.lock"
-python3 -B scripts/build-record.py tree "$stage/snapshot" >> "$stage/snapshot/sources.lock"
+cat "$stage/inputs" >>"$stage/snapshot/sources.lock"
+python3 -B scripts/build-record.py tree "$stage/snapshot" >>"$stage/snapshot/sources.lock"
 fingerprint=$(sha256sum "$stage/snapshot/sources.lock")
 snapshot="snapshot-${fingerprint%% *}"
 mv -T "$stage/snapshot" "$stage/$snapshot"
