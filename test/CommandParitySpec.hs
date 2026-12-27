@@ -81,6 +81,11 @@ commandParityTests = do
             ]
     forM_ cases $ \(body, permission, command) -> do
         check "Chat operation or grant differs from the reviewed mapping." $ parseOperator body == Just (permission, command)
+        let guardedSeparately = case command of
+                SendText{} -> True
+                CreateInvitation -> True
+                _ -> False
+        check "Remote command does not match daemon endpoint policy." $ allowedAtChatEndpoint command /= guardedSeparately
         let frame = encodeRequest command
         check "Chat operation did not survive the CLI wire protocol." $ parseCommand frame == Just command
         check "Truncated operation accepted." $ isNothing (parseCommand $ B.init frame)
@@ -89,6 +94,12 @@ commandParityTests = do
     forM_
         [ "!operators add 42"
         , "!diagnostics"
+        , "!source cleanup"
+        , "!source status"
+        , "!transfers status"
+        , "!personality status"
+        , "!group permissions 42"
+        , "!channel link 42"
         , "!storage status"
         , "!limits status"
         , "!run"

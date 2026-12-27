@@ -23,6 +23,7 @@ module Ianus.Protocol (
     requestLimit,
     mutating,
     allowedInGroupMode,
+    allowedAtChatEndpoint,
 ) where
 
 import Control.Monad (guard)
@@ -133,6 +134,47 @@ allowedInGroupMode cmd = case cmd of
     GroupLink -> True
     ProfileShow -> True
     ProfileUpdate -> True
+    ProfileSet _ _ -> True
+    _ -> False
+
+-- The remote adapter validates the contact, grant and confirmation before
+-- dispatch. Keep an independent ceiling here so adding a socket verb cannot
+-- expose local resources to chat. Sends and invitation creation have their
+-- own guarded paths in Public.Bot and must never use raw local dispatch.
+allowedAtChatEndpoint :: Command -> Bool
+allowedAtChatEndpoint cmd = case cmd of
+    Status -> True
+    Contacts -> True
+    ContactsAfter _ -> True
+    ContactShow _ -> True
+    Pending -> True
+    PendingAfter _ -> True
+    Accept _ -> True
+    RejectRequest _ -> True
+    Remove _ -> True
+    Recent _ -> True
+    Groups -> True
+    GroupsAfter _ -> True
+    GroupInvitations -> True
+    GroupInvitationsAfter _ -> True
+    GroupLinkInfo _ -> True
+    GroupStatus _ -> True
+    GroupLinkFor _ -> True
+    GroupLinkRole (Just _) _ -> True
+    GroupSetLinkRole _ _ -> True
+    GroupAccept _ -> True
+    GroupReject _ -> True
+    GroupReconcile _ -> True
+    GroupRevokeLink _ -> True
+    GroupLeave _ -> True
+    Invitations -> True
+    InvitationsAfter _ -> True
+    RevokeInvitation _ -> True
+    Revoke -> True
+    Regenerate -> True
+    ProfileShow -> True
+    ProfileUpdate -> True
+    ProfileSet Image path -> T.null path
     ProfileSet _ _ -> True
     _ -> False
 

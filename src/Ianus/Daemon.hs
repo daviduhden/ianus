@@ -31,7 +31,7 @@ import Ianus.Group qualified as Group
 import Ianus.LinkRegistry (registryStatus)
 import Ianus.Logging
 import Ianus.Profile qualified as P
-import Ianus.Protocol (ProfileField (..), allowedInGroupMode, mutating)
+import Ianus.Protocol (ProfileField (..), allowedAtChatEndpoint, allowedInGroupMode, mutating)
 import Ianus.Public.Bot (auditSummary, operatorCommand)
 import Ianus.Public.Session (clearOperator, endpoint, serialized)
 import Ianus.Security
@@ -78,7 +78,10 @@ runDaemonWithConfig conf runtime reload = withPrivateOutput $ \emit -> do
                 let session = gatewaySession gateway
                     execute = dispatch conf reload gateway (pure ())
                     local cmd = if mutating cmd then serialized session (execute cmd) else execute cmd
-                atomically $ writeTVar (endpoint session) (Just $ dispatch conf reload gateway)
+                    remote check cmd
+                        | allowedAtChatEndpoint cmd = dispatch conf reload gateway check cmd
+                        | otherwise = reject "Invalid control request."
+                atomically $ writeTVar (endpoint session) (Just remote)
                 notifyReady
                 emit Ready
                 serve (cfgRequestsPerMinute conf) stopping listener local
