@@ -31,33 +31,37 @@ import Data.IORef (newIORef, readIORef, writeIORef)
 import Data.Int (Int64)
 import Data.List (find, sort)
 import Data.List.NonEmpty (NonEmpty ((:|)))
+import Data.Map.Strict qualified as Map
 import Data.Text (Text)
+import Data.Text qualified as T
 import Data.Text.Encoding (encodeUtf8)
 import Ianus.Config
 import Ianus.Contact (gatewayRegistry, gatewaySession, requirePrivateLink)
 import Ianus.Control (authorizedRequest)
 import Ianus.Database (Only (..), postgres)
-import Ianus.Group (groupInvitationLinkAs, groupLinkInfo, revocationGuard, revokeGroupChecked, setLinkRoleChecked)
+import Ianus.Group (groupInvitationLinkAs, groupLinkInfo, groupPermissions, revocationGuard, revokeGroupChecked, setLinkRoleChecked)
 import Ianus.GroupQueues (QueuePolicy (..), knownGroupQueues)
 import Ianus.InvitationRole (JoinRole (..), RoleError (DifferentRole), roleError)
 import Ianus.LinkRegistry (LinkKind (..), recordLink, recordNewLink, registryStatus, requireRegistryWritable)
+import Ianus.Personality (phrases)
 import Ianus.Protocol (Command (OperatorAdd, OperatorRemove))
 import Ianus.Public.Bot (operatorCommand)
-import Ianus.Public.Catalog (directHelp)
+import Ianus.Public.Catalog (directHelp, groupHelp)
 import Ianus.Public.Language (Language (English, SimplifiedChinese))
 import Ianus.Public.Session (serialized)
 import Ianus.Security (AdminError (..))
 import Ianus.Simplex
 import Ianus.Storage (addressRevoked, clearRevocation, databasePrefix, recordRevocation)
 import ProfileIntegration (profileIntegration)
-import Simplex.Chat.Controller (ChatCommand (APIAddMember, APIConnect, APICreateGroupLink, APIDeleteChat, APIDeleteGroupLink, APIListGroups, APIListMembers, APIMembersRole, APINewGroup, APISendMessages, APISetChatItemTTL, APISetChatTTL, APIShowMyAddress, APIUpdateChatItem, ListContacts, ShowActiveUser), ChatController (chatStore), ChatDeleteMode (CDMFull), ChatResponse (CRActiveUser, CRChatItemUpdated, CRCmdOk, CRContactsList, CRGroupCreated, CRGroupLinkCreated, CRGroupLinkDeleted, CRGroupMembers, CRGroupsList, CRMembersRoleUser, CRNewChatItems, CRSentConfirmation, CRSentGroupInvitation, CRSentInvitation, CRUserContactLink), ComposedMessage (ComposedMessage), SendRef (SRDirect, SRGroup), UpdatedMessage (UpdatedMessage))
+import Simplex.Chat.Controller (ChatCommand (APIAddMember, APIConnect, APICreateGroupLink, APIDeleteChat, APIDeleteGroupLink, APIListGroups, APIListMembers, APIMembersRole, APINewGroup, APISendMessages, APISetChatItemTTL, APISetChatTTL, APIShowMyAddress, APIUpdateChatItem, APIUpdateGroupProfile, ListContacts, ShowActiveUser), ChatController (chatStore), ChatDeleteMode (CDMFull), ChatResponse (CRActiveUser, CRChatItemUpdated, CRCmdOk, CRContactsList, CRGroupCreated, CRGroupLinkCreated, CRGroupLinkDeleted, CRGroupMembers, CRGroupUpdated, CRGroupsList, CRMembersRoleUser, CRNewChatItems, CRSentConfirmation, CRSentGroupInvitation, CRSentInvitation, CRUserContactLink), ComposedMessage (ComposedMessage), SendRef (SRDirect, SRGroup), UpdatedMessage (UpdatedMessage))
 import Simplex.Chat.Library.Commands (execGuardedChatCommand)
 import Simplex.Chat.Messages (ChatRef (ChatRef), ChatType (CTDirect, CTGroup), aChatItemId)
 import Simplex.Chat.Protocol (MsgContent (MCText), MsgPriority (MPNormal))
 import Simplex.Chat.Store (AddressSettings (AddressSettings, autoReply), UserContactLink (UserContactLink, addressSettings), withTransaction)
 import Simplex.Chat.Store.Direct (getDirectChatTTL)
 import Simplex.Chat.Store.Messages (getChatItemTTL)
-import Simplex.Chat.Types (Group (Group), GroupInfo (GroupInfo, membership), GroupLink (GroupLink, connLinkContact), GroupMember (GroupMember, memberRole), GroupProfile (GroupProfile), IsContact (contactId'), Profile (Profile, fullName), User (User, profile, userId), fromLocalProfile, groupId', groupMemberId', memberActive)
+import Simplex.Chat.Types (Group (Group), GroupInfo (GroupInfo, membership), GroupLink (GroupLink, connLinkContact), GroupMember (GroupMember, memberRole), GroupProfile (GroupProfile, groupPreferences), IsContact (contactId'), Profile (Profile, fullName), User (User, profile, userId), fromLocalProfile, groupId', groupMemberId', memberActive)
+import Simplex.Chat.Types.Preferences (DirectMessagesGroupPreference (DirectMessagesGroupPreference), GroupFeatureEnabled (FEOn), GroupPreferences (directMessages), emptyGroupPrefs)
 import Simplex.Chat.Types.Shared (GroupMemberRole (GRAdmin, GRMember, GRObserver))
 import Simplex.Messaging.Agent.Protocol (ACreatedConnLink (ACCL), ConnReqUriData (crSmpQueues), ConnectionMode (CMInvitation), ConnectionRequestUri (CRInvitationUri), CreatedConnLink (CCLink), SConnectionMode (SCMContact, SCMInvitation), SMPQueue (qServer), simplexConnReqUri)
 import Simplex.Messaging.Agent.Store.DB qualified as DB
@@ -70,7 +74,6 @@ import System.FilePath ((</>))
 import Control.Exception (bracket)
 import Database.PostgreSQL.Simple qualified as PG
 import Data.ByteString.Char8 qualified as BC
-import Data.Text qualified as T
 import Data.List (isPrefixOf, stripPrefix)
 import System.Environment (getEnvironment, lookupEnv)
 #else
@@ -160,7 +163,7 @@ runGatewayTests example root = do
     exported <- readFixtureLink
     check "group export returned the original owner-provisioned URI" (encodeUtf8 exported == expectedGroupLink)
     check "group export remains stable across restart" . (== exported) =<< readFixtureLink
-    let automatic = config{cfgRequestsPerMinute = 30, cfgStorageDirectory = root </> "automatic-registry", cfgGroupEnabled = True, cfgGroupAutoAccept = True}
+    let automatic = config{cfgRequestsPerMinute = 30, cfgMemberLimit = 8, cfgPublicPerConversation = 12, cfgStorageDirectory = root </> "automatic-registry", cfgGroupEnabled = True, cfgGroupAutoAccept = True}
         botPrefix = root </> "automatic-group-bot"
         runAutomatic :: (Gateway -> IO a) -> IO a
         runAutomatic action = withGateway automatic botPrefix key True action
@@ -227,6 +230,8 @@ runGatewayTests example root = do
                 check "a changed pin suspends the same local group topology" . (== QueuesUnauthorized) =<< knownGroupQueues changed bot localId
             check "reconcile observed the stored link" . (== "link-available") =<< reconcileGroup gw localId
             link <- groupInvitationLink gw
+            concurrentLinks <- concurrently (groupInvitationLinkFor gw localId) (groupInvitationLinkFor gw localId)
+            check "concurrent readers reuse the same listener" $ concurrentLinks == (link, link)
             sendChatCmd cc (APISendMessages (SRGroup gid Nothing False) False Nothing False (ComposedMessage Nothing Nothing (MCText "/link") mempty MPNormal :| [])) >>= \case
                 Right CRNewChatItems{} -> pure ()
                 _ -> fail "Could not request the group link."
@@ -250,16 +255,56 @@ runGatewayTests example root = do
                         DB.query db "SELECT COUNT(*) FROM chat_items WHERE user_id=? AND group_id=? AND item_sent=0 AND msg_content_tag='text' AND item_text<>?" (ordinaryId, memberGid, link) :: IO [Only Int]
                 before <- incoming
                 baseline <- otherText
-                forM_ ["!address", "!help", "!group commands", "!source", "/link"] $ \body ->
-                    sendChatCmd participant (APISendMessages (SRGroup memberGid Nothing False) False Nothing False (ComposedMessage Nothing Nothing (MCText body) mempty MPNormal :| [])) >>= \case
-                        Right CRNewChatItems{} -> pure ()
-                        _ -> fail "Ordinary member could not post the group command."
+                let posted text = withTransaction (chatStore participant) $ \db -> do
+                        hits <- DB.query db "SELECT 1 FROM chat_items WHERE user_id=? AND group_id=? AND item_sent=0 AND item_text=? LIMIT 1" (ordinaryId, memberGid, text :: Text) :: IO [Only Int]
+                        pure (hits == [Only 1])
+                    post body =
+                        sendChatCmd participant (APISendMessages (SRGroup memberGid Nothing False) False Nothing False (ComposedMessage Nothing Nothing (MCText body) mempty MPNormal :| [])) >>= \case
+                            Right CRNewChatItems{} -> pure ()
+                            _ -> fail "Ordinary member could not post the group command."
+                forM_ ["!address", "!help", "!group commands", "!source", "/link"] post
+                eventually "short group help is available" $ posted (groupHelp English "help")
                 eventually "ordinary member received a fresh group reply" $ do
                     after <- incoming
                     pure $ case (before, after) of
                         ([Only old], [Only new]) -> new == old + 1
                         _ -> False
-                check "no group address, help or source failure text" . (== baseline) =<< otherText
+                afterHelp <- otherText
+                check "only the requested help, no restricted address or source failure" $ case (baseline, afterHelp) of
+                    ([Only old], [Only new]) -> new == old + 1
+                    _ -> False
+                check "DM policy blocks even an owner's address request" . T.isInfixOf "address=off" =<< groupPermissions gw localId
+                let prefs = emptyGroupPrefs{directMessages = Just $ DirectMessagesGroupPreference FEOn Nothing}
+                sendChatCmd cc (APIUpdateGroupProfile gid group{groupPreferences = Just prefs}) >>= \case
+                    Right CRGroupUpdated{} -> pure ()
+                    _ -> fail "Could not open group DMs."
+                eventually "bot observed the new audience policy" $ T.isInfixOf "address=on" <$> groupPermissions gw localId
+                post "/address"
+                eventually "address matches the existing permanent contact" $ posted address
+            -- The protocol ID, not the bot's profile name, identifies the
+            -- target. Use an arbitrary sender-local label in this message.
+            let mention body =
+                    sendChatCmd
+                        cc
+                        ( APISendMessages
+                            (SRGroup gid Nothing False)
+                            False
+                            Nothing
+                            False
+                            (ComposedMessage Nothing Nothing (MCText body) (Map.singleton "Porta" botMember) MPNormal :| [])
+                        )
+                        >>= \case
+                            Right CRNewChatItems{} -> pure ()
+                            _ -> fail "Could not send a native mention."
+                recentReplies = withTransaction (chatStore cc) $ \db ->
+                    DB.query db "SELECT item_text FROM chat_items WHERE user_id=? AND group_id=? AND item_sent=0 AND msg_content_tag='text' ORDER BY chat_item_id DESC LIMIT 12" (ownerId, gid) :: IO [Only Text]
+            mention "@Porta /version"
+            eventually "directed command has priority over conversation" $
+                elem (Only $ groupHelp English "version") <$> recentReplies
+            mention "@Porta salve"
+            eventually "a conversational mention produces a signed catalog entry" $ do
+                replies <- recentReplies
+                pure $ any (\line -> Only ("*" <> line <> "*\n\n— Ianus") `elem` replies) phrases
             void $ reconcileGroup gw localId
             check "repeated reconciliation preserved the capability" . (== link) =<< groupInvitationLinkFor gw localId
             pure (gid, botMember, localId, link, target)
@@ -463,6 +508,8 @@ runGatewayTests example root = do
             eventually "Pong quotes this peer's command" $ withTransaction (chatStore cc) $ \db -> do
                 hits <- DB.query db "SELECT 1 FROM chat_items reply JOIN chat_items request ON request.user_id=reply.user_id AND request.contact_id=reply.contact_id AND request.shared_msg_id=reply.quoted_shared_msg_id WHERE reply.user_id=? AND reply.contact_id=? AND reply.item_sent=0 AND reply.item_text='Pong' AND request.chat_item_id=? AND request.item_sent=1 LIMIT 1" (peerUid, target, pingId) :: IO [Only Int]
                 pure (hits == [Only 1])
+            void $ post Nothing "!address"
+            eventually "private contact receives the existing permanent address" (receivedReply original)
             void $ post Nothing "/source"
             eventually "disabled source downloads stay offline" (receivedReply offlineSource)
             void $ post Nothing "/help"
@@ -569,6 +616,15 @@ runGatewayTests example root = do
         check "revoked address" . (== Nothing) =<< getAddress gw
     rotated <- server config $ \gw -> do
         check "revoked address stayed absent" . (== Nothing) =<< getAddress gw
+        peer "IanusPeerA" "peer-a" $ \User{userId = peerUid} cc -> do
+            target <- onlyContactId cc
+            sendChatCmd cc (APISendMessages (SRDirect target) False Nothing False (ComposedMessage Nothing Nothing (MCText "/address qr") mempty MPNormal :| [])) >>= \case
+                Right CRNewChatItems{} -> pure ()
+                _ -> fail "Could not request the revoked address."
+            eventually "a revoked address returns no bearer" $ withTransaction (chatStore cc) $ \db -> do
+                hits <- DB.query db "SELECT 1 FROM chat_items WHERE user_id=? AND contact_id=? AND item_sent=0 AND item_text='Address unavailable.' LIMIT 1" (peerUid, target) :: IO [Only Int]
+                pure (hits == [Only 1])
+            check "chat did not republish a revoked address" . (== Nothing) =<< getAddress gw
         fresh <- rotateAddress gw (recordRevocation root) (clearRevocation root)
         addressRevoked root >>= check "published rotation cleared revocation intent" . not
         check "regeneration changed the address" (fresh /= original)
