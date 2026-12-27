@@ -130,9 +130,7 @@ commandParityTests = do
     check "Invalid grant accepted." $ all (isNothing . parsePermissions) ["", "administrator,", "groups.read,groups.read", "status.read,invalid", "contacts.*"]
     check "Explicit mailbox grants unavailable." $ parsePermissions "messages.read,messages.send" == Just [MessagesRead, MessagesSend]
     let admin = helpText English False [ContactsRead, GroupsRead] "admin"
-        member = helpText Spanish True [] ""
     check "Unauthorized management in read-only help." $ "!contacts show ID" `T.isInfixOf` admin && not ("!contacts remove" `T.isInfixOf` admin)
-    check "Wrong commands exposed in group help." $ "!link" `T.isInfixOf` member && not (any (`T.isInfixOf` member) ["!address", "!help", "!status", "!group info", "!invite", "!admin", "!group revoke-link"])
     check "Operator details exposed to groups." $ not $ "!contacts list" `T.isInfixOf` helpText English True [ContactsRead] "admin"
     forM_ [(English, "en", "English (US)"), (Spanish, "es", "Español (España)"), (Russian, "ru", "Русский"), (SimplifiedChinese, "zh", "简体中文")] $ \(lang, tag, label) -> do
         forM_ [GroupRoles, ChannelRoles, ChannelReadOnly, NoContributorLink, DifferentRole, UnsupportedRole, PrivilegedRole, UnknownRole] $ \problem -> do
@@ -147,6 +145,13 @@ commandParityTests = do
             -- A visible argument can still fall outside the clickable action.
             -- Check the tokens recognized by SimpleX, not just the spelling.
             actions text = [cmd | Markdown.FormattedText (Just (Markdown.Command cmd)) _ <- maybe [] id (Markdown.parseMaybeMarkdownList text)]
+        let member = groupHelp lang "commands"
+        check "Missing group actions." $ all (`T.isInfixOf` member) ["/help", "/link", "!link", "/address", "/source"]
+        forM_ ["", "commands", "link", "address", "source"] $ \topic -> do
+            let text = groupHelp lang topic
+            check "Group help empty or too long." $ not (T.null text) && B.length (TE.encodeUtf8 text) <= 4096
+            check "Wrong commands exposed in group help." $
+                not (any (`T.isInfixOf` text) ["!status", "!group info", "!invite", "!admin", "!group revoke-link", "/invite", "/admin", "/group revoke-link"])
         check "Private help lacks a next step." $ all (flip T.isInfixOf quick) ["/invite", "/address", "**", "\n\n"]
         check "SimpleX split a multi-word help action." $ all (\cmd -> elem cmd (actions quick)) ["help commands", "help language"]
         check "SimpleX lost the language command argument." $ elem ("language " <> tag) (actions $ directHelp lang [] "language")

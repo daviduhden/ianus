@@ -23,6 +23,7 @@ module Ianus.Public.Catalog (
     needsConfirmation,
     helpText,
     directHelp,
+    groupHelp,
     directInformation,
     information,
 ) where
@@ -36,10 +37,12 @@ import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
+import Data.Version (showVersion)
 import Ianus.InvitationRole (parseRole)
 import Ianus.Protocol (Command (..), ProfileField (..), mutating, parseContactId)
 import Ianus.Public.Language (Language (..))
 import Ianus.Public.Language qualified as L
+import Paths_ianus (version)
 
 data Permission
     = StatusRead
@@ -206,16 +209,69 @@ information language input = case input of
     "!source" -> Just "https://github.com/daviduhden/ianus"
     "!license" -> Just "GNU AGPLv3 · https://www.gnu.org/licenses/agpl-3.0.html"
     "!ping" -> Just "Pong"
+    "!version" -> Just $ "Ianus " <> T.pack (showVersion version)
+    "!permissions" ->
+        Just $
+            L.translate
+                language
+                "Private chat. Manage your own invitations here. Operator commands require a separate grant."
+                "Chat privado. Gestiona tus propias invitaciones aquí. Los comandos de operador requieren autorización aparte."
+                "Личный чат. Здесь можно управлять своими приглашениями. Команды оператора требуют отдельных прав."
+                "私聊中可以管理自己的邀请。操作员命令需要另行授权。"
     "!status" -> Just $ tr L.PublicStatus
     "!privacy" -> Just $ tr L.Privacy
     _ -> Nothing
   where
     tr = L.render language
 
--- The group catalog is for local reference only. Help replies are private.
+-- Keep group help independent of private grants and contact data.
+groupHelp :: Language -> Text -> Text
+groupHelp lang topic = case topic of
+    "link" ->
+        link
+            <> "\n"
+            <> tr
+                "One reusable link. Channels use observer. Requests never change an existing role."
+                "Un enlace reutilizable. Los canales usan observer. Las solicitudes nunca cambian un rol existente."
+                "Одна постоянная ссылка. Для каналов используется observer. Запрос не меняет текущую роль."
+                "只有一个可重复使用的链接。频道使用 observer。请求不会更改现有角色。"
+    "address" ->
+        address
+            <> "\n"
+            <> tr
+                "My permanent contact address, only where everyone can send direct messages."
+                "Mi dirección de contacto permanente, solo si todos pueden enviar mensajes directos."
+                "Мой постоянный адрес, только если всем разрешены личные сообщения."
+                "仅当所有人都能发送私信时才提供我的长期联系地址。"
+    "source" -> "/source · !source · GitHub main (ianus.tar.gz)"
+    "language" -> L.languageName lang
+    "permissions" ->
+        tr
+            "Active participants can request enabled commands here while I am an admin or owner. Group roles grant no operator access."
+            "Los participantes activos pueden usar los comandos habilitados si soy administrador o propietario. Los roles del grupo no dan acceso de operador."
+            "Активные участники могут использовать разрешённые команды, пока я администратор или владелец. Роли группы не дают прав оператора."
+            "当我是管理员或群主时，活跃成员可以使用已启用的命令。群组角色不授予操作员权限。"
+    "info" -> groupHelp lang "about"
+    _
+        | topic `elem` ["about", "version", "license", "privacy"], Just text <- information lang ("!" <> topic) -> text
+        | topic `elem` ["", "help", "group", "commands"] ->
+            T.intercalate
+                "\n"
+                [ tr "Send a new message with / or !" "Envía un mensaje nuevo con / o !" "Отправьте новое сообщение с / или !" "请用 / 或 ! 发送新消息"
+                , link
+                , address
+                , "/help · /info · /about · /version · /source"
+                , "/language · /permissions · /privacy · /license"
+                ]
+        | otherwise -> L.render lang L.NoTopic <> " · !help"
+  where
+    tr = L.translate lang
+    link = "/link · !link · `/link [member|observer] [qr]`"
+    address = "/address · !address · `/address qr`"
+
 helpText :: Language -> Bool -> [Permission] -> Text -> Text
 helpText language group grants topic
-    | group = if topic `elem` ["", "group", "link", "source"] then "/link [ROLE] [--qr] · !link [ROLE] [--qr] · !group link [ROLE] [--qr] · /source · !source" else ""
+    | group = groupHelp language topic
     | T.null topic = T.intercalate "\n" (intro : common ++ contextual ++ operators)
     | null details = tr L.NoTopic
     | otherwise = T.intercalate "\n" details
@@ -315,7 +371,7 @@ directHelp lang grants topic = case topic of
                 "_Отправляйте каждую команду отдельным текстовым сообщением._"
                 "_请将每条命令作为一条新的文本消息发送。_"
             ]
-    "commands" -> paragraphs [linesOf [commands, start, info], linesOf [invite, pending, manage, address, qr "/address", channelLink, "/'help link'"], linesOf $ [languages, privacy, status, ping, source, license] ++ operator]
+    "commands" -> paragraphs [linesOf [commands, start, info], linesOf [invite, pending, manage, address, qr "/address", channelLink, "/'help link'"], linesOf $ [languages, privacy, status, ping, source, license, "/version · /permissions · /about"] ++ operator]
     "invite" ->
         paragraphs
             [ linesOf [invite, qr "/invite", pending, checkRef, revoke]
