@@ -12,7 +12,7 @@
 .\" You should have received a copy of the
 .\" GNU Affero General Public License along with this program.
 .\" If not, see <https://www.gnu.org/licenses/>.
-.Dd December 14, 2026
+.Dd December 27, 2026
 .Dt IANUS 1
 .Os
 .Sh NAME
@@ -32,9 +32,36 @@ Direct mode gives multiple clients a reusable personal contact address.
 The active service processes administration requests on a private Unix socket.
 A mutation waits for acknowledgement that the service can read its request.
 Use the matching CLI and daemon release for administrative changes.
-Use
-.Fl Fl json
-for machine-readable administrative replies.
+Place global options before the command.
+.Bl -tag -width Ds
+.It Fl Fl config Ar file
+Select the TOML file for configuration checks, initialization and startup.
+This option does not select a running daemon.
+.It Fl Fl runtime-dir Ar directory
+Use an absolute runtime directory to select the local control socket.
+The default is
+.Pa /run/ianus .
+.It Fl Fl json
+On success, write a JSON object with numeric
+.Sy version
+1 and a command-specific
+.Sy result .
+Entity IDs are strings.
+JSON exports contain the actual links.
+This option is unavailable for help, QR rendering, template generation,
+.Cm init
+and
+.Cm run .
+.El
+Use positive decimal IDs from the corresponding local list.
+An invitation reference returned in a private chat is scoped to that
+chat session.
+It cannot serve as a local invitation ID.
+Where shown, supply
+.Fl Fl yes
+as the final argument.
+Acceptance, invitation creation and message submission can take effect
+without this flag.
 .Sh COMMANDS
 .Bl -tag -width Ds
 .It Cm init
@@ -63,6 +90,11 @@ List eligible local group IDs.
 .It Cm group link-info Ar group-id
 Inspect chat type, listener state and join role without disclosing the link.
 An unknown role means that no effective role could be verified.
+.It Cm group permissions Ar group-id
+Show the active management role and group command policy without a link.
+The controller checks current membership and relay policy again on export.
+.It Cm channel link Ar group-id Op Fl Fl qr
+Export an observer link for a verified channel.
 .It Cm group status Ar group-id
 Inspect the current lifecycle state of this local group.
 .Cm group show
@@ -164,6 +196,26 @@ Report registry capacity through the protected control socket.
 PostgreSQL counts UTF-8 link bytes and SQLite counts database pages.
 .It Cm limits status
 Report the configured global and per-conversation request budgets.
+.It Cm transfers status
+Inspect aggregate source worker and retained input counts.
+No transfer identity, file path or recipient is disclosed.
+.It Cm source status
+Show the same counts and the source download policy.
+.It Cm source cleanup Fl Fl dry-run
+Count unused source directories without deleting them.
+.It Cm source cleanup Fl Fl yes
+Ask the daemon to recheck the inputs and remove only those safe to release.
+Pending transfers retain their source files.
+.It Cm personality status
+Show active mention settings, cooldowns and budgets.
+.It Cm personality phrases
+List the original Latin compositions built into this executable.
+.It Cm config show
+Print a summary of the selected configuration without credentials, profile
+text, relay endpoints or local paths.
+.It Cm config validate Op Fl Fl deployment
+Alias for
+.Cm config check .
 .It Cm config check Op Fl Fl deployment
 Validate the TOML configuration, check the state location and read any
 configured profile image using the caller's permissions.
@@ -176,6 +228,8 @@ Verify relay reachability and existing database access separately.
 Write the example configuration to standard output.
 .It Cm operators list | show Ar id
 Inspect grants for this daemon session.
+All operator subcommands also accept the singular
+.Cm operator .
 .It Cm operators add Ar id Fl Fl role Ar role Fl Fl yes
 Grant a verified contact a role or comma-separated permissions.
 Requires local remote administration opt-in.
@@ -184,7 +238,11 @@ Revoke the grant and pending confirmations.
 .It Cm operators audit
 Show aggregate remote dispatch results by permission.
 .It Cm help chat
-Print the remote command catalog.
+Print the group, private and authorized operator command catalogs.
+.It Cm help Ar category
+Show related commands.
+The equivalent form is
+.Ar category Fl Fl help .
 .It Cm version , help
 Display the version or usage.
 .El
@@ -196,7 +254,12 @@ in a direct chat for a short guide,
 for the command list or
 .Cm /info
 for project information.
-Private commands also accept the exclamation mark prefix.
+Both private and group commands accept the exclamation mark prefix.
+Send one command per new text message.
+Quoted, forwarded, edited and historical messages cannot trigger commands.
+Try
+.Cm !help
+if the client handles slash commands locally.
 Send
 .Cm !help language
 for language choices.
@@ -211,11 +274,17 @@ Use
 with a fresh code in the original conversation for sensitive operations.
 An accepted contact can send
 .Cm !invite
-to obtain a new one-use invitation in that direct chat.
+to obtain a new one-use invitation in that direct chat when the address
+is active and shared groups allow it.
+Use
+.Cm !invite list
+before requesting another invitation after a missing reply.
 Send
-.Cm /source
+.Cm /source ,
+.Cm !source ,
+.Cm /socurce
 or
-.Cm !source
+.Cm !socurce
 without arguments to receive ianus.tar.gz from the public GitHub main
 branch via XFTP in the same private chat or managed group.
 The bot allows one attempt per conversation every 30 minutes and one
@@ -226,8 +295,25 @@ to false to disable downloads.
 An active member can send
 .Cm /link
 in a managed group to request its current link in the same group.
-Append a role and optionally --qr.
-Use /link ID or /channel link ID privately with a linked membership.
+A role argument must agree with the admission role of an existing listener.
+To request a read-only link as a QR code, send
+.Cm !link observer qr .
+Use
+.Cm !address
+for the permanent contact address.
+Group publication requires that everyone can send direct messages and
+Ianus can post SimpleX links.
+A revoked address remains unavailable until an operator replaces it.
+In groups, select the bot from the native mention menu before a command
+if your client intercepts slash commands.
+A conversational mention can receive an original Latin aphorism signed
+by Ianus, subject to the configured limits.
+These compositions are inspired by Roman mythology.
+Use
+.Cm !link Ar id
+or
+.Cm !channel link Ar id
+privately with a linked membership.
 SimpleX cannot guarantee Contributor admission through channel relays.
 .Sh ENVIRONMENT
 .Ev CREDENTIALS_DIRECTORY
@@ -272,6 +358,32 @@ The default maximum file size is 1,000,000,000 bytes, configurable with
 .It Pa /run/ianus/control.sock
 Local administration socket.
 .El
+.Sh EXIT STATUS
+A successful command exits with status 0.
+Handled errors exit with status 1.
+Treat all nonzero statuses as failures.
+Read standard output only after success.
+Diagnostics go to standard error.
+Do not retry unconfirmed changes automatically.
+.Sh EXAMPLES
+Check the local configuration without starting the service.
+.Bd -literal -offset indent
+ianus --json config validate
+.Ed
+.Pp
+Inspect group policy and listener state without disclosing a link.
+Replace 42 with a local group ID.
+.Bd -literal -offset indent
+ianus group list
+ianus group permissions 42
+ianus --json group link-info 42
+.Ed
+.Pp
+Preview source cleanup without removing any files.
+.Bd -literal -offset indent
+ianus transfers status
+ianus source cleanup --dry-run
+.Ed
 .Sh SECURITY
 The socket and service account confer administrative authority.
 Keep the state directory, credential and backups private.
