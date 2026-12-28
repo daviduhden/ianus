@@ -91,6 +91,10 @@ def tree_digest(root):
 def read_lock(current=CURRENT):
     if current == CURRENT:
         require(current.is_symlink(), "Missing snapshot symlink")
+        require(
+            os.readlink(current) == current.resolve().name,
+            "Unexpected snapshot redirect",
+        )
     require(current.resolve().parent == ROOT / "vendor", "Unexpected snapshot location")
     require(not (current / "sources.lock").is_symlink(), "Unexpected source lock link")
     records = {}
@@ -98,7 +102,10 @@ def read_lock(current=CURRENT):
         current.resolve().name == "snapshot-" + digest(current / "sources.lock"),
         "Source record differs from snapshot name",
     )
-    for line in (current / "sources.lock").read_text().splitlines():
+    manifest = (current / "sources.lock").read_bytes()
+    pins = (ROOT / "simplex.lock").read_bytes()
+    require(manifest.startswith(pins), "Source manifest must start with simplex.lock")
+    for line in manifest.decode("ascii").splitlines():
         sha, name = line.split()
         require(
             re.fullmatch(r"[a-f0-9]{40}(?:[a-f0-9]{24})?", sha), "Invalid source digest"
@@ -106,7 +113,7 @@ def read_lock(current=CURRENT):
         require(name not in records, "Duplicate source name")
         records[name] = sha
     require(
-        (ROOT / "simplex.lock").read_bytes()
+        pins
         == "".join(
             f"{records[name]} {name}\n" for name in ("simplex-chat", "simplexmq")
         ).encode(),
@@ -129,12 +136,33 @@ def read_lock(current=CURRENT):
         inputs | SIMPLEX | NATIVE | SNAPSHOT_ARCHIVES | {"sqlcipher-simple", "tree"}
     )
     require(records.keys() == expected, "Source or patch set differs from preparation")
+    # sha256sum emits two spaces for local files. Git, archive and tree
+    # records use one. Reject alternate encodings and incomplete last rows.
+    canonical = "".join(
+        sha + ("  " if name in inputs else " ") + name + "\n"
+        for name, sha in records.items()
+    )
+    require(manifest == canonical.encode(), "Noncanonical source manifest")
     for name in sorted(inputs):
+        require(not (ROOT / name).is_symlink(), f"Linked preparation input: {name}")
         require(
             digest(ROOT / name) == records[name], f"Preparation input changed: {name}"
         )
     require(tree_digest(current) == records["tree"], "Prepared source tree changed")
     return records
+
+
+def verify_snapshot():
+    """Keep the selected directory stable during an offline integrity check."""
+    fd = os.open(ROOT / "vendor", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        records = read_lock()
+        for name in ("simplex-chat", "simplexmq", "tree"):
+            print(f"Verified {name} at {records[name]}")
+        print("Verified sources.lock SHA-256", digest(CURRENT / "sources.lock"))
+    finally:
+        os.close(fd)
 
 
 def select_snapshot(link):
@@ -461,6 +489,7 @@ def run_evidence(run):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("verify")
     select = commands.add_parser("select")
     select.add_argument("link", type=Path)
     tree = commands.add_parser("tree")
@@ -492,6 +521,9 @@ def main():
     audit.add_argument("record", type=Path)
     audit.add_argument("advisories", type=Path)
     args = parser.parse_args()
+    if args.command == "verify":
+        verify_snapshot()
+        return 0
     if args.command == "select":
         select_snapshot(args.link)
         return 0

@@ -75,6 +75,9 @@ rejects stale revisions and changes to the prepared tree. Prepare again
 after editing `ianus.cabal`, either project file, the patch series or the
 preparation and inventory scripts. Preparing identical inputs verifies
 the existing selection without replacing its symlink.
+Run `scripts/prepare-sources.sh --verify` between builds to check the selected
+snapshot offline and print the revisions and SHA-256 digests. A failed
+check leaves the selection in place for inspection.
 Use a fresh build directory after switching revisions or backends.
 Upstream changes can break a patch, package
 constraint, schema assumption or runtime behavior. Stop on failure, review

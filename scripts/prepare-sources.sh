@@ -18,6 +18,12 @@ set -eu
 umask 077
 export LC_ALL=C
 test -f ianus.cabal
+if test "$#" -eq 1 && test "$1" = --verify; then
+	exec python3 -B scripts/build-record.py verify
+elif test "$#" -ne 0; then
+	echo "Usage: scripts/prepare-sources.sh [--verify]" >&2
+	exit 2
+fi
 if test -L vendor; then
 	echo "vendor must be a directory inside the checkout." >&2
 	exit 1
@@ -46,11 +52,18 @@ inputs() {
 }
 inputs >"$stage/inputs"
 
-# A second forward application must be rejected. Only a patch mismatch
-# (exit 1) is expected here. Preserve diagnostics for other Git errors.
-reject_reapplication() {
-	if git -c apply.ignoreWhitespace=no apply --directory="$1" --whitespace=error-all --check "$2" 2>"$stage/recheck"; then
-		echo "Patch still applies after preparation: $2 in $1" >&2
+# Keep local Git preferences from changing whitespace or hunk matching.
+strict_apply() {
+	git -c apply.ignoreWhitespace=no -c core.whitespace=blank-at-eol,blank-at-eof,space-before-tab \
+		apply --whitespace=error-all "$@"
+}
+
+# Only a patch mismatch (exit 1) is expected. Preserve other Git errors.
+expect_mismatch() {
+	reason=$1
+	shift
+	if strict_apply --check "$@" 2>"$stage/recheck"; then
+		echo "$reason: $*" >&2
 		exit 1
 	else
 		status=$?
@@ -65,10 +78,10 @@ apply_patch() {
 	printf 'Checking %s in %s\n' "$2" "${1#"$stage/snapshot"/}"
 	test -f "$2" && test ! -L "$2" || exit 1
 	# Check and apply only forward. The reverse dry run verifies the postimage.
-	git -c apply.ignoreWhitespace=no apply --directory="$1" --whitespace=error-all --check "$2"
-	git -c apply.ignoreWhitespace=no apply --directory="$1" --whitespace=error-all "$2"
-	git -c apply.ignoreWhitespace=no apply --directory="$1" --reverse --check "$2"
-	reject_reapplication "$1" "$2"
+	strict_apply --directory="$1" --check "$2"
+	strict_apply --directory="$1" "$2"
+	strict_apply --directory="$1" --reverse --check "$2"
+	expect_mismatch "Patch still applies after preparation" --directory="$1" "$2"
 	printf '%s\n' "$2" >>"$stage/applied"
 }
 
@@ -156,14 +169,15 @@ set -- patches/simplex-chat-constraint-evidence.patch \
 	patches/simplex-chat-quiet-group-rejection.patch
 for change; do
 	printf 'Checking independent application of %s at %s\n' "$change" "$chat_rev"
-	git -c apply.ignoreWhitespace=no apply --directory="$chat" --whitespace=error-all --check "$change"
+	expect_mismatch "Chat patch already present or ambiguous" --directory="$chat" --reverse "$change"
+	strict_apply --directory="$chat" --check "$change"
 done
 for change; do
 	apply_patch "$chat" "$change"
 done
 for change; do
-	git -c apply.ignoreWhitespace=no apply --directory="$chat" --reverse --check "$change"
-	reject_reapplication "$chat" "$change"
+	strict_apply --directory="$chat" --reverse --check "$change"
+	expect_mismatch "Chat patch still applies after the series" --directory="$chat" "$change"
 done
 
 apply_patch "$mq" patches/simplexmq-retry.patch

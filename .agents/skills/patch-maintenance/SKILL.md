@@ -47,6 +47,9 @@ inventory. Chat supplies its own GHC 9.14 support since 676efa9.
 Compare the library stanza and both client_postgres branches before
 updating the Chat patches. Verify each patch independently on clean
 sources, then check the series in preparation order and test that a second application fails.
+Require a reverse dry run to fail on the clean Chat tree and succeed after
+the series. Run scripts/prepare-sources.sh --verify outside the exclusive
+build lock when authorized. Compare its digest with an independent manifest.
 Keep the TLS deprecation exception confined to Transport.Finished. Compare
 client Finished bytes on full and resumed TLS 1.2 and TLS 1.3 before
 changing either accessor.
