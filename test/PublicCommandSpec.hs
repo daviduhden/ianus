@@ -180,6 +180,9 @@ publicCommandTests = do
         native refs text = nativeRequest local refs (Just $ parseMarkdownList text) text
     check "only the protocol member ID grants a directed response" $
         native target "@Porta salve" == Just GroupAphorism
+            && native target "@Porta, /link" == groupRequest "/link"
+            && native (Map.singleton "Porta Roma" (CIMention local Nothing)) "@'Porta Roma': /link" == groupRequest "/link"
+            && native target "@'Porta Roma': /link" == Nothing
             && all (\suffix -> native target ("@Porta " <> suffix) == groupRequest ("/" <> suffix)) ["link", "address", "source", "socurce", "help"]
             && all (\suffix -> native target ("@Porta " <> suffix) == groupRequest suffix) ["/link", "!link", "/address", "!address", "/source"]
             && native target "@Porta !unknown" == Just (GroupInformation "unknown")

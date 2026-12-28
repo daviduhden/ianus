@@ -38,6 +38,9 @@ conversion, and cover reloading an existing identity.
 For private slash aliases keep the original spelling in PublicRequest
 through the final stored-item comparison. Normalize the command for
 routing only. Check multi-word actions with Simplex.Chat.Markdown.
+Match commandStr and memberName by field name across both Chat revisions.
+Review new flags separately for changes to tap behavior. Check punctuation
+and quoted display names against the native parser and the stored member ID.
 Native quotes must use the validated incoming item in the same direct
 chat and a fixed command allowlist. Exclude free text, confirmation
 codes and bearer links. Keep group admission independent.

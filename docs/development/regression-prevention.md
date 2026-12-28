@@ -59,6 +59,12 @@ before interpreting a successful check as a published change.
 The following incidents are tied to the linked runs. They illustrate
 failure mechanisms and do not qualify later code.
 
+- [Both unit test builds failed](https://github.com/daviduhden/ianus/actions/runs/52224588059)
+  after [Chat added an edit flag](https://github.com/simplex-chat/simplex-chat/commit/4db67d5feefdc0d48d7b099507b2f3040f91c981)
+  to Markdown commands. The source manifests matched. In
+  `CommandParitySpec`, a positional pattern caused GHC-27346 and left three
+  uses of `elem` ambiguous. Match the named command field and check the
+  parsed multi-word actions against the [reviewed revisions](patch-maintenance.md).
 - [Both preparations failed](https://github.com/daviduhden/ianus/actions/runs/50972020252)
   after MQ [removed an unused subscription lookup](https://github.com/simplex-chat/simplexmq/commit/165ac049c35a476a1cb1f43da78cb2e6ea7d054a).
   A PostgreSQL patch lost its target in `AgentStore.hs` before either

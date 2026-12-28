@@ -57,7 +57,7 @@ import Data.Time.Clock (UTCTime, diffUTCTime)
 import Ianus.InvitationRole (JoinRole, parseRole, postingAllowed, privilegedRoleName)
 import Ianus.Protocol (parseContactId)
 import Ianus.Public.Language (languageCommand)
-import Simplex.Chat.Markdown (Format (Mention), FormattedText (FormattedText), mentionedNames)
+import Simplex.Chat.Markdown (Format (Mention, memberName), FormattedText (FormattedText), mentionedNames)
 import Simplex.Chat.Messages (AChatItem (AChatItem), CIDirection (CIDirectRcv, CIGroupRcv), CIMention (CIMention), CIMeta (CIMeta, forwardedByMember, itemDeleted, itemEdited, itemForwarded, itemId, itemLive, itemTs, showGroupAsSender), ChatInfo (DirectChat, GroupChat), ChatItem (ChatItem, chatDir, content, file, formattedText, mentions, meta, quotedItem), ChatType (CTDirect, CTGroup), SChatType (SCTDirect, SCTGroup))
 import Simplex.Chat.Messages.CIContent (CIContent (CIRcvMsgContent), SMsgDirection (SMDRcv))
 import Simplex.Chat.Protocol (MsgContent (MCText))
@@ -222,7 +222,7 @@ nativeRequest local targets formatting body = case Map.toList targets of
     [(name, CIMention target _)] | target == local -> do
         parts <- formatting
         guard (mentionedNames parts == [name])
-        [token] <- pure [t | FormattedText (Just (Mention label)) t <- parts, label == name]
+        [token] <- pure [t | FormattedText (Just Mention{memberName = label}) t <- parts, label == name]
         directedRequest token body
     _ -> Nothing
 

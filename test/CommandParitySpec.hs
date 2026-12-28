@@ -144,7 +144,12 @@ commandParityTests = do
             privateAdmin = directHelp lang [ContactsRead] "admin"
             -- A visible argument can still fall outside the clickable action.
             -- Check the tokens recognized by SimpleX, not just the spelling.
-            actions text = [cmd | Markdown.FormattedText (Just (Markdown.Command cmd)) _ <- maybe [] id (Markdown.parseMaybeMarkdownList text)]
+            actions :: T.Text -> [T.Text]
+            actions text =
+                [ cmd
+                | Markdown.FormattedText (Just Markdown.Command{Markdown.commandStr = cmd}) _ <-
+                    maybe [] id (Markdown.parseMaybeMarkdownList text)
+                ]
         let member = groupHelp lang "commands"
         check "Missing group actions." $ all (`T.isInfixOf` member) ["/help", "/link", "!link", "/address", "/source"]
         forM_ ["", "commands", "link", "address", "source"] $ \topic -> do
