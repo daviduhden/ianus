@@ -53,6 +53,11 @@ can replace the plan. Retain the same project and environment for testing.
 Leave `IANUS_CI_PG_SOCKET` unset outside CI. Without the hosted cluster the
 PostgreSQL unit suite skips the live migration and unsigned decoder checks.
 Review the hosted result before qualifying those paths.
+After reopening both identity stores, the migration fixture runs the
+direct and group authorization queries against missing messages. It also
+checks the agent's send table with a synthetic transfer. A canceled send
+during encryption must retain its input. Completion releases it, and
+neither a different owner nor a different path may match the row.
 
 ```sh
 python3 -B scripts/build-record.py guarded cabal test --project-file="$project" \

@@ -49,6 +49,7 @@ module Ianus.Contact (
     replyInvitation,
     drainWorkerEventsWith,
     matchesPublicCommand,
+    currentRequestConnection,
     freshPublicTimestamp,
     SubscriptionGate,
     emptySubscriptionGate,
@@ -137,6 +138,7 @@ import Simplex.Chat.Types (AgentConnId, ConnReqInvitation, GroupInfo (membership
 import Simplex.Chat.Types.Preferences (groupPrefsFromRow, mergeGroupPreferences)
 import Simplex.Chat.Types.Shared (GroupMemberRole)
 import Simplex.Messaging.Agent.Protocol (ConnReqUriData (crSmpQueues), ConnectionRequestUri (CRContactUri, CRInvitationUri), CreatedConnLink (CCLink), SMPQueue (qServer), UserId, simplexConnReqUri)
+import Simplex.Messaging.Agent.Store.Common (DBStore)
 import Simplex.Messaging.Agent.Store.DB qualified as DB
 import Simplex.Messaging.Encoding.String (strEncode)
 import Simplex.Messaging.Protocol (SMPServer)
@@ -668,7 +670,7 @@ sendGroupReply (Gateway _ cc _ uid _ _ _) gid quote authorize body = do
 -- seen IDs in a sliding range ending at the highest ID and discard
 -- older work, even if unseen. Failed dispatches also consume their ID.
 publicInvitations :: Gateway -> (PublicOperation -> Maybe Int64 -> AgentConnId -> UTCTime -> IO () -> IO ()) -> IO ()
-publicInvitations (Gateway _ cc _ uid _ _ signals) handle = loop 0 Set.empty
+publicInvitations (Gateway _ ChatController{chatStore} _ uid _ _ signals) handle = loop 0 Set.empty
   where
     loop high seen = do
         PublicRequest owner ident stamp operation <- atomically $ do
@@ -686,7 +688,7 @@ publicInvitations (Gateway _ cc _ uid _ _ signals) handle = loop 0 Set.empty
                 let next = max high ident
                     recent = Set.insert ident $ Set.filter (> next - 256) seen
                     validate = do
-                        origin <- currentRequestConnection cc uid ident operation
+                        origin <- currentRequestConnection chatStore uid ident operation
                         (boundary, available, changed) <-
                             atomically $
                                 (,,)
@@ -869,8 +871,8 @@ replyInvitation gw@(Gateway cfg cc _ uid mutex _ signals) cid origin validateReq
 -- An edit, moderation or removal may arrive while a request waits behind
 -- another operation. The original message tag also excludes synthesized
 -- chat items created by an update to a missing message.
-currentRequestConnection :: ChatController -> UserId -> Int64 -> PublicOperation -> IO AgentConnId
-currentRequestConnection ChatController{chatStore} uid ident operation = do
+currentRequestConnection :: DBStore -> UserId -> Int64 -> PublicOperation -> IO AgentConnId
+currentRequestConnection store uid ident operation = do
     let original =
             "SELECT delivered.agent_conn_id FROM chat_items i JOIN messages m ON m.message_id=i.created_by_msg_id \
             \ JOIN msg_deliveries md ON md.message_id=m.message_id JOIN connections delivered ON delivered.connection_id=md.connection_id AND delivered.user_id=i.user_id \
@@ -879,7 +881,7 @@ currentRequestConnection ChatController{chatStore} uid ident operation = do
             \ AND COALESCE(i.item_edited,0)=0 AND i.item_live IS NULL AND i.fwd_from_tag IS NULL \
             \ AND i.quoted_content IS NULL AND i.forwarded_by_group_member_id IS NULL \
             \ AND i.show_group_as_sender=0 AND i.group_scope_tag IS NULL AND i.group_scope_group_member_id IS NULL"
-    rows <- withTransaction chatStore $ \db -> case operation of
+    rows <- withTransaction store $ \db -> case operation of
         DirectCommand cid body ->
             DB.query
                 db

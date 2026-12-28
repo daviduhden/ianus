@@ -185,14 +185,8 @@ activeOwner cc =
 scan :: Gateway -> Bool -> IO State.SourceSummary
 scan gw clean = withGatewayController gw $ \_ cc -> do
     owner <- activeOwner cc
-    let lookupTransfer :: FilePath -> IO State.Transfer
-        lookupTransfer path = do
-            rows <- withTransaction (agentClientStore $ smpAgent cc) $ \db ->
-                DB.query
-                    db
-                    "SELECT deleted, COALESCE(failed,0), status FROM snd_files WHERE user_id=? AND path=? LIMIT 2"
-                    (owner, path)
-            pure $ State.classifyTransfer rows
+    let lookupTransfer path = withTransaction (agentClientStore $ smpAgent cc) $ \db ->
+            State.storedTransfer db owner path
     State.reconcile clean (sourceRoot gw) owner lookupTransfer
         `catch` \(_ :: DB.SQLError) -> reject "Cannot inspect source transfers."
 

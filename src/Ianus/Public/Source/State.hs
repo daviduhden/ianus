@@ -17,6 +17,7 @@
 module Ianus.Public.Source.State (
     SourceSummary (..),
     Transfer (..),
+    storedTransfer,
     classifyTransfer,
     archiveName,
     withSourceAccess,
@@ -33,6 +34,7 @@ import Data.List (sort)
 import Data.Text (Text)
 import Ianus.Security (checkPrivateDirectory, ensurePrivateDirectory, reject)
 import Ianus.Storage (fileStatus, privateRegularFile)
+import Simplex.Messaging.Agent.Store.DB qualified as DB
 import System.Directory (listDirectory, removeDirectory)
 import System.FilePath ((</>))
 import System.Posix.Directory qualified as Posix
@@ -48,6 +50,14 @@ data SourceSummary = SourceSummary
     , removed :: !Int
     }
     deriving (Eq, Show)
+
+storedTransfer :: DB.Connection -> Int64 -> FilePath -> IO Transfer
+storedTransfer db owner path =
+    classifyTransfer
+        <$> DB.query
+            db
+            "SELECT deleted, COALESCE(failed,0), status FROM snd_files WHERE user_id=? AND path=? LIMIT 2"
+            (owner, path)
 
 -- An interrupted encryption can resume from the original path. MQ marks
 -- unfinished sends deleted before its cleanup manager removes the row.

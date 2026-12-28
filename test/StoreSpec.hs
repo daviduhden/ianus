@@ -24,7 +24,10 @@ import Data.ByteString qualified as B
 import Data.Int (Int64)
 import Data.Text (Text)
 import Data.Time.Clock (getCurrentTime)
+import Ianus.Contact (currentRequestConnection)
 import Ianus.Database (invitationBytes, invitationIdentity)
+import Ianus.Public.Command (GroupRequest (GroupLinkRequest), PublicOperation (DirectCommand, GroupCommand))
+import Ianus.Public.Source.State (Transfer (..), storedTransfer)
 import Ianus.Security (AdminError)
 import Ianus.Storage
 import Simplex.Chat.Options.DB (ChatDbOpts (..), agentSuffix, chatDBFunctions, chatSuffix, toDBOpts)
@@ -146,11 +149,45 @@ checkMigration options = do
         unless (not (dbNew chat || dbNew agent)) $ fail "Replaced an existing store."
         withTransaction chat $ \chatDB -> withTransaction agent (requireQuiescentTransfers chatDB)
         withTransaction chat $ checkInvitationFields uid
+        checkMissingRequests chat uid
+        withTransaction agent $ checkTransferFields aid
         users <- withTransaction chat getUsers
         agents <- withTransaction agent getUserIds
         case users of
             [u@User{activeUser = True, userId = restored}] | restored == uid && aUserId u == aid && agents == [aid] -> pure ()
             _ -> fail "Reopening changed the chat and agent identity mapping."
+
+-- Run the real delivery and native mention joins against each migrated
+-- schema. Only the expected absence of a request may fail authorization.
+checkMissingRequests :: DBStore -> Int64 -> IO ()
+checkMissingRequests chat uid = do
+    let denied operation = do
+            result <- try @AdminError $ currentRequestConnection chat uid 1 operation
+            case result of
+                Left _ -> pure ()
+                Right _ -> fail "An absent chat item authorized a reply."
+    denied $ DirectCommand 1 "/invite"
+    denied $ GroupCommand 1 1 "@Porta /link" (GroupLinkRequest Nothing False)
+
+-- No worker runs against these disposable stores. Check the actual MQ
+-- column types, the ownership filter and a cancellation during encryption.
+checkTransferFields :: Int64 -> DB.Connection -> IO ()
+checkTransferFields aid db = do
+    let path = "/fixture/ianus.tar.gz"
+        token = binaryParam (B.pack [0, 128, 255])
+    DB.execute
+        db
+        ( "INSERT INTO snd_files (snd_file_entity_id, user_id, num_recipients, key, nonce, path, status, deleted)"
+            <> " VALUES (?, ?, 1, ?, ?, ?, 'encrypting', 1)"
+        )
+        (token, aid, token, token, path)
+    held <- storedTransfer db aid path
+    otherOwner <- storedTransfer db (aid + 1) path
+    otherPath <- storedTransfer db aid (path <> ".other")
+    DB.execute db "UPDATE snd_files SET status='complete' WHERE user_id=? AND path=?" (aid, path)
+    released <- storedTransfer db aid path
+    unless (held == Pending && released == Released && otherOwner == Unrecorded && otherPath == Unrecorded) $
+        fail "Source cleanup lost its agent owner, pathname or transfer status."
 
 -- Project the actual columns after migration. Supply synthetic binary values
 -- without creating a contact, an invitation or a network connection.
