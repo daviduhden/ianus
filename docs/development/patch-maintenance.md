@@ -38,8 +38,9 @@ order of effects inside Chat. Keep Ianus policy in the callbacks.
    replaces the client warnings patch introduced in `945b69c` and revised in
    `623a92e` and `0110051`. GHC can report constraints that enforce a public
    type boundary as redundant in an implementation. The existing
-   `constraints` dependency provides `withDict` to use that evidence without
-   changing the protocol and chat direction cases. Check `UserProtocol` in
+   `constraints` dependency provides `withDict`. Each affected module enables
+   `TypeApplications` and `ScopedTypeVariables`, so `Dict @(UserProtocol p)`
+   can name the caller's constraint directly. Check `UserProtocol` in
    `Operators` and `Library.Commands`, `ChatTypeI` in
    `Library.Internal.mkChatItem_`, and `ChatTypeQuotable` in
    `Store.Messages.getChatItemQuote_`. Keep the latter's type variable
@@ -53,7 +54,8 @@ order of effects inside Chat. Keep Ianus policy in the callbacks.
    `19fd16e` and `7192b86`. Ianus supplies a native `ChatRef` and a read-only
    check through `Ianus.Simplex.Command`. In `Library.Commands` only the
    approved send, link and invitation deletion forms can reach this path.
-   The interpreter runs the check under the destination lock. The ordinary
+   The interpreter lifts the callback into the controller monad once and
+   runs it under the destination lock. The ordinary
    typed entry point bypasses `preCmdHook`, and the parsed entry point runs
    that hook before acquiring the lock. A check in Ianus alone would allow
    authorization to change while waiting. Review all six lock sites for
@@ -61,6 +63,10 @@ order of effects inside Chat. Keep Ianus policy in the callbacks.
    owners. A notice allows `removeCustomer` to run before the group lock.
    Ianus must reread the same invited member under the lock.
    Neither `APIGroupInfo` nor `APIGetGroupLink` may reacquire that lock.
+   Since [the upstream deletion change](https://github.com/simplex-chat/simplex-chat/commit/cc6becb4912952cdd8169e0872c608eec70a26b3),
+   `deleteGroupLink_` can acquire a separate user contact lock after the
+   group check. Leave that lock to Chat so a pending update to the link
+   can finish. Never acquire it in the check or wrap deletion with it.
    A stale local view of a remote permission change remains possible.
    Replace the patch when upstream provides equivalent checks inside these
    locks. Review `PublicCommandSpec` and the private `GatewaySpec` fixture.
@@ -75,6 +81,26 @@ order of effects inside Chat. Keep Ianus policy in the callbacks.
    behavior for other clients. Remove the patch when the hook can discard an
    invitation without either side effect.
 
+## Structural review of the regenerated series
+
+The three patches above were regenerated separately from the candidate
+in the last row. Each applies independently and in the listed order on
+all three Chat trees. Each reverse check succeeded on the final tree and
+each second forward application failed. The four MQ patches also applied
+in preparation order to each corresponding MQ tree.
+
+| Source | SimpleX Chat | SimpleXMQ |
+|---|---|---|
+| [Previous successful update](https://github.com/daviduhden/ianus/actions/runs/52107843984) | `3026558da934fd796dc66e65fde62024e5a63079` | `f667956c6a93cbb2119c31c087f7d2018204f932` |
+| [Failed update](https://github.com/daviduhden/ianus/actions/runs/52224588059) | `cc6becb4912952cdd8169e0872c608eec70a26b3` | `9e1e7740f1c1e7096cf585ea5b634f7a17623a14` |
+| Candidate reviewed on December 28, 2026 | `3fd286b2a678121af3bea70f883f9d1da6317560` | `ad705f55510defbded8849c1293cf018285458fb` |
+
+The failed run had already applied the previous patches. The changes
+to remote file commands and Markdown in Chat do not affect these six
+guarded operations. MQ's reporting changes target the server. Its
+7.2.2.0 version satisfies Chat's `simplexmq >=6.3` bound. Both client
+builds and their tests still need independent CI results for any new pair.
+
 ## Regenerating a change
 
 Read the original intent with `git log --follow -p -- patches/FILE.patch`.
@@ -82,19 +108,17 @@ Inspect both upstream revisions, the CPP branches, and every Ianus caller.
 If a native interface now suffices, migrate the callers, remove the patch and
 its preparation entry together, and retain regression coverage.
 
-For each remaining change, start in the Ianus checkout. Set `CHAT` to an
+Start in the Ianus checkout. Set `CHAT` to an
 absolute path to a clean upstream Git repository containing both revisions
-and `REV` to the full candidate commit. Use a fresh set of directories for
-each patch. Save the previous patches and their applied source tree outside
-the checkout first. When retiring a series, remove only the reviewed files
-after saving the reference. Start every new diff from the clean export.
+and `REV` to the full candidate commit. Save the previous patches and
+their applied source tree outside the checkout once. Inspect the reference
+before removing the reviewed series.
 
 ```sh
 set -eu
 umask 077
 original=$(mktemp -d)
 reference=$(mktemp -d)
-modified=$(mktemp -d)
 generated=$(mktemp -d)
 cp patches/simplex-chat-*.patch "$reference/"
 test "$(git -C "$CHAT" rev-parse --verify "$REV^{commit}")" = "$REV"
@@ -109,6 +133,13 @@ for old in "$reference"/simplex-chat-constraint-evidence.patch \
     git -C "$reference" apply --check --whitespace=error-all "$old"
     git -C "$reference" apply --whitespace=error-all "$old"
 done
+```
+
+After saving and reviewing the reference, remove the reviewed patch files
+from the checkout. Repeat the next block for each remaining change.
+
+```sh
+modified=$(mktemp -d)
 cp -R "$original/src" "$modified/"
 git -C "$modified" init -q
 git -C "$modified" add src
@@ -125,6 +156,10 @@ test -s "$generated/change.diff"
 head -n 14 "$reference/$PATCH" > "$generated/$PATCH"
 sed 's/^ $//' "$generated/change.diff" >> "$generated/$PATCH"
 git -C "$original" apply --check --whitespace=error-all "$generated/$PATCH"
+check=$(mktemp -d)
+cp -R "$original/src" "$check/"
+git -C "$check" apply --whitespace=error-all "$generated/$PATCH"
+diff -r "$modified/src" "$check/src"
 ```
 
 Review the generated file, replace the intended patch, and verify the

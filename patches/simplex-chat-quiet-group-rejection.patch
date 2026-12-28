@@ -13,7 +13,7 @@
 # GNU Affero General Public License along with this program.
 # If not, see <https://www.gnu.org/licenses/>.
 diff --git a/src/Simplex/Chat/Controller.hs b/src/Simplex/Chat/Controller.hs
-index 953d6f9014df..70c73bde8ae3 100644
+index 494fb35925e9..d51fa7398c9e 100644
 --- a/src/Simplex/Chat/Controller.hs
 +++ b/src/Simplex/Chat/Controller.hs
 @@ -268,11 +268,13 @@ data ChatHooks = ChatHooks
@@ -22,7 +22,7 @@ index 953d6f9014df..70c73bde8ae3 100644
      -- acceptMember hook can be used to accept or reject member connecting via group link without API calls
 -    acceptMember :: Maybe (GroupInfo -> GroupLinkInfo -> Profile -> IO (Either GroupRejectionReason (GroupAcceptance, GroupMemberRole)))
 +    acceptMember :: Maybe (GroupInfo -> GroupLinkInfo -> Profile -> IO (Either GroupRejectionReason (GroupAcceptance, GroupMemberRole))),
-+    -- Discard refused invitations before recording a member or sending a rejection.
++    -- Discard a denied join before creating a member or sending a reply.
 +    dropRejectedGroupRequests :: Bool
    }
 
@@ -33,23 +33,25 @@ index 953d6f9014df..70c73bde8ae3 100644
  data PresetServers = PresetServers
    { operators :: NonEmpty PresetOperator,
 diff --git a/src/Simplex/Chat/Library/Subscriber.hs b/src/Simplex/Chat/Library/Subscriber.hs
-index f847604c9341..5f99e87ce3b5 100644
+index f847604c9341..4e356e91f363 100644
 --- a/src/Simplex/Chat/Library/Subscriber.hs
 +++ b/src/Simplex/Chat/Library/Subscriber.hs
-@@ -1666,7 +1666,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
+@@ -1666,8 +1666,8 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                      dropRequest invId
                      messageWarning $ "processContactConnMessage (group " <> groupName' gInfo <> "): ignored join request because host is no longer admin"
                  | otherwise -> do
 -                  acceptMember_ <- asks $ acceptMember . chatHooks . config
-+                  ChatHooks {acceptMember = acceptMember_, dropRejectedGroupRequests = quietRejection} <- asks $ chatHooks . config
-                   maybe (pure $ Right (GAAccepted, gLinkMemRole)) (\am -> liftIO $ am gInfo gli p) acceptMember_ >>= \case
+-                  maybe (pure $ Right (GAAccepted, gLinkMemRole)) (\am -> liftIO $ am gInfo gli p) acceptMember_ >>= \case
++                  joinHooks <- asks $ chatHooks . config
++                  maybe (pure $ Right (GAAccepted, gLinkMemRole)) (\am -> liftIO $ am gInfo gli p) (acceptMember joinHooks) >>= \case
                      Right (acceptance, useRole) -> do
                        let profileMode = ExistingIncognito <$> incognitoMembershipProfile gInfo
+                       mem <- acceptGroupJoinRequestAsync user uclId g invId chatVRange p (Just reqHeader) xContactId_ Nothing welcomeMsgId_ acceptance useRole profileMode memberKey_ Nothing
 @@ -1675,6 +1675,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                        createInternalChatItem user (CDGroupRcv gInfo' scopeInfo mem') (CIRcvGroupEvent RGEInvitedViaGroupLink) Nothing
                        toView $ CEvtAcceptingGroupJoinRequestMember user gInfo' mem'
                      Left rjctReason
-+                      | quietRejection -> dropRequest invId
++                      | dropRejectedGroupRequests joinHooks -> dropRequest invId
                        | v < groupJoinRejectVersion -> do
                            dropRequest invId
                            messageWarning $ "processContactConnMessage (group " <> groupName' gInfo <> "): joining of " <> displayName <> " is blocked"

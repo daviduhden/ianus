@@ -13,7 +13,7 @@
 # GNU Affero General Public License along with this program.
 # If not, see <https://www.gnu.org/licenses/>.
 diff --git a/src/Simplex/Chat/Library/Commands.hs b/src/Simplex/Chat/Library/Commands.hs
-index d72e6732c67b..3eb9b7b2a58b 100644
+index d3acd4d021a1..9f8a6e489cd3 100644
 --- a/src/Simplex/Chat/Library/Commands.hs
 +++ b/src/Simplex/Chat/Library/Commands.hs
 @@ -473,7 +473,33 @@ parseChatCommand = A.parseOnly chatCommandP . B.dropWhileEnd isSpace
@@ -21,33 +21,33 @@ index d72e6732c67b..3eb9b7b2a58b 100644
  -- | Chat API commands interpreted in context of a local zone
  processChatCommand :: StoreCxt -> NetworkRequestMode -> ChatCommand -> CM ChatResponse
 -processChatCommand cxt nm = \case
-+processChatCommand = processWithGuard Nothing
++processChatCommand = processChecked Nothing
 +
-+-- Only these branches check authorization under the corresponding lock.
++-- Restrict callbacks to branches that hold the exact destination lock.
 +guardedChatRef :: ChatCommand -> Maybe ChatRef
 +guardedChatRef = \case
 +  APISendMessages (SRDirect cid) False Nothing False _ -> Just (ChatRef CTDirect cid Nothing)
-+  APISendMessages (SRGroup gid Nothing False) False Nothing False _ -> groupRef gid
-+  APICreateGroupLink gid role -> linkRef gid role
-+  APIGroupLinkMemberRole gid role -> linkRef gid role
-+  APIDeleteGroupLink gid -> groupRef gid
-+  -- A notice can trigger removeCustomer before the group lock.
++  APISendMessages (SRGroup gid Nothing False) False Nothing False _ -> groupTarget gid
++  APICreateGroupLink gid role -> linkTarget gid role
++  APIGroupLinkMemberRole gid role -> linkTarget gid role
++  APIDeleteGroupLink gid -> groupTarget gid
++  -- With a notice, removeCustomer could mutate the group before the lock.
 +  APIDeleteChat ref@(ChatRef CTGroup _ Nothing) (CDMFull False) Nothing -> Just ref
 +  _ -> Nothing
 +  where
-+    groupRef gid = Just (ChatRef CTGroup gid Nothing)
-+    linkRef gid role
-+      | role == GRMember || role == GRObserver = groupRef gid
-+      | otherwise = Nothing
++    groupTarget gid = Just (ChatRef CTGroup gid Nothing)
++    linkTarget gid GRMember = groupTarget gid
++    linkTarget gid GRObserver = groupTarget gid
++    linkTarget _ _ = Nothing
 +
 +execGuardedChatCommand :: ChatRef -> IO () -> ChatCommand -> CM' (Either ChatError ChatResponse)
-+execGuardedChatCommand targetRef verify cmd = handleCommandError $ do
-+  unless (guardedChatRef cmd == Just targetRef) $ throwCmdError "unsupported guarded chat operation"
++execGuardedChatCommand expected verify cmd = handleCommandError $ do
++  unless (guardedChatRef cmd == Just expected) $ throwCmdError "unsupported guarded chat operation"
 +  cxt <- chatStoreCxt
-+  processWithGuard (Just verify) cxt (NRMInteractive' 0) cmd
++  processChecked (Just (liftIO verify)) cxt (NRMInteractive' 0) cmd
 +
-+processWithGuard :: Maybe (IO ()) -> StoreCxt -> NetworkRequestMode -> ChatCommand -> CM ChatResponse
-+processWithGuard mutationCheck cxt nm = \case
++processChecked :: Maybe (CM ()) -> StoreCxt -> NetworkRequestMode -> ChatCommand -> CM ChatResponse
++processChecked beforeMutation cxt nm = \case
    ShowActiveUser -> withUser' $ pure . CRActiveUser
    CreateActiveUser NewUser {profile, pastTimestamp, userChatRelay, clientService} -> do
      forM_ profile $ \p@Profile {displayName, image} -> do
@@ -57,14 +57,14 @@ index d72e6732c67b..3eb9b7b2a58b 100644
        mapM_ assertNoMentions cms
 -      withContactLock "sendMessage" chatId $
 +      withContactLock "sendMessage" chatId $ do
-+        mapM_ liftIO mutationCheck
++        sequence_ beforeMutation
          sendContactContentMessages user chatId live itemTTL (L.map composedMessageReq cms)
      SRGroup chatId gsScope asGroup -> do
        case gsScope of
          Just (GCSMemberSupport _) -> when asGroup $ throwCmdError "cannot send as group in support scope"
          Nothing -> pure ()
        withGroupLock "sendMessage" chatId $ do
-+        mapM_ liftIO mutationCheck
++        sequence_ beforeMutation
          (gInfo, cmrs) <- withFastStore $ \db -> do
            gik@(GIK g _) <- getGroupInfoKeys db cxt user chatId
            (gik,) <$> mapM (composedMessageReqMentions db user g) cms
@@ -72,8 +72,8 @@ index d72e6732c67b..3eb9b7b2a58b 100644
          CDMFull _ -> do
            removeCustomer gInfo businessChat
            withGroupLock "deleteChat group" chatId $ do
-+            forM_ mutationCheck $ \checkInvitation -> case membership of
-+              GroupMember {memberStatus = GSMemInvited} | not isOwner -> liftIO checkInvitation
++            forM_ beforeMutation $ \verifyInvitation -> case membership of
++              GroupMember {memberStatus = GSMemInvited} | not isOwner -> verifyInvitation
 +              _ -> throwCmdError "expected pending group invitation"
              deleteCIFiles user filesInfo
              -- the roster blob file has no chat item, so it is missed by getGroupFileInfo above
@@ -82,7 +82,7 @@ index d72e6732c67b..3eb9b7b2a58b 100644
          runUpdateGroupProfile user gInfo p {publicGroup = Just pg {publicGroupAccess = Just access}} (isJust newClaim && domainChanged)
        Nothing -> throwChatError $ CECommandError "not a public group"
    APICreateGroupLink groupId mRole -> withUser $ \user -> withGroupLock "createGroupLink" groupId $ do
-+    mapM_ liftIO mutationCheck
++    sequence_ beforeMutation
      gInfo@GroupInfo {groupProfile} <- withFastStore $ \db -> getGroupInfo db cxt user groupId
      assertUserGroupRole gInfo GRAdmin
      when (mRole > GRMember) $ throwChatError $ CEGroupMemberInitialRole gInfo mRole
@@ -90,7 +90,7 @@ index d72e6732c67b..3eb9b7b2a58b 100644
      gLink <- withFastStore $ \db -> createGroupLink db gVar user gInfo connId ccLink' groupLinkId mRole subMode
      pure $ CRGroupLinkCreated user gInfo gLink
    APIGroupLinkMemberRole groupId mRole' -> withUser $ \user -> withGroupLock "groupLinkMemberRole" groupId $ do
-+    mapM_ liftIO mutationCheck
++    sequence_ beforeMutation
      gInfo <- withFastStore $ \db -> getGroupInfo db cxt user groupId
      gLnk@GroupLink {acceptMemberRole} <- withFastStore $ \db -> getGroupLink db user gInfo
      assertUserGroupRole gInfo GRAdmin
@@ -98,7 +98,7 @@ index d72e6732c67b..3eb9b7b2a58b 100644
          else pure gLnk
      pure $ CRGroupLink user gInfo gLnk'
    APIDeleteGroupLink groupId -> withUser $ \user -> withGroupLock "deleteGroupLink" groupId $ do
-+    mapM_ liftIO mutationCheck
++    sequence_ beforeMutation
      gInfo <- withFastStore $ \db -> getGroupInfo db cxt user groupId
      deleteGroupLink' user gInfo
      pure $ CRGroupLinkDeleted user gInfo
