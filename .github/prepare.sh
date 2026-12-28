@@ -36,6 +36,38 @@ if test "$(stat -c '%d:%i' vendor/current)" != "$selection"; then
 	echo "Repeat preparation replaced the source selection for $1" >&2
 	exit 1
 fi
+
+# Corrupt only a disposable copy. Require the specific rejection so an
+# unrelated failure (missing file, broken verifier) cannot pass this check.
+echo "Checking offline source verification for $1"
+fixture=$(mktemp -d "$RUNNER_TEMP/verify.XXXXXXXX")
+trap 'rm -rf -- "${fixture:?}"' EXIT
+cp -a scripts patches vendor simplex.lock ianus.cabal cabal.project cabal.project.postgres "$fixture/"
+(
+	cd "$fixture"
+	reject_snapshot() {
+		if sh scripts/prepare-sources.sh --verify 2>diagnostic; then
+			echo "Expected verification to reject: $1" >&2
+			exit 1
+		else
+			test "$?" -eq 2
+			cat diagnostic
+			grep -Fxq "Build record input error: $1" diagnostic
+		fi
+	}
+	sh scripts/prepare-sources.sh --verify
+	cp simplex.lock pins
+	printf '\n' >>simplex.lock
+	reject_snapshot "Source manifest must start with simplex.lock"
+	mv pins simplex.lock
+	touch vendor/current/unexpected.rej
+	reject_snapshot "Patch residue at unexpected.rej"
+	rm vendor/current/unexpected.rej
+	printf '\n' >>vendor/current/simplex-chat/simplex-chat.cabal
+	reject_snapshot "Prepared source tree changed"
+	printf '\n' >>vendor/current/sources.lock
+	reject_snapshot "Source record differs from snapshot name"
+)
 # Bind the backend output to the actual first two records, even if both
 # jobs accidentally prepared the same stale pair.
 head -n 2 "$RUNNER_TEMP/sources.lock" >"$RUNNER_TEMP/prepared-pair"

@@ -37,7 +37,10 @@ Both reusable workflows receive that pair in separate read-only jobs. They
 replace the revision file only in their disposable checkouts and run even
 when neither upstream changed. Each job prepares twice from scratch,
 compares the manifests and retains its `sources.lock` artifact for 14 days.
-The job checks the manifest again after the build. A separate read-only job
+Each job checks that changes to the pins, patch residue, changed source
+bytes and a modified manifest invalidate a disposable copy. After preparation
+succeeds, the job verifies the selected tree again even if compilation
+fails, unless the run is canceled. A separate read-only job
 checks both job results. Each backend hashes the first two rows of its
 prepared manifest. Both hashes must match the resolver's candidate digest,
 and both complete manifest digests must match each other. The workflow
@@ -58,7 +61,8 @@ Check the first HTTP error before investigating solver or compiler output.
 
 Only the isolated writer receives repository write access. It constructs
 the two rows from the resolver outputs without checking out or executing
-upstream files. It skips unchanged pairs. GitHub creates a single commit
+upstream files. It skips unchanged pairs and verifies the reconstructed file
+against the resolver's SHA-256 digest. GitHub creates a single commit
 for a changed pair only if `main` still points at the tested Ianus revision.
 If a build fails or the branch advances, inspect the run and start a fresh
 dispatch after addressing the cause. The next daily run resolves both tips
@@ -79,7 +83,15 @@ Cabal projects, preparation and inventory scripts, and the complete patched tree
 digest excludes the manifest itself. Its inputs include relative paths,
 file types, executable flags, contents and symbolic link targets.
 
-Preparation checks each patch before applying it and verifies its result
+Use `scripts/prepare-sources.sh --verify` to validate the existing selection
+without downloading or changing files. Run it outside a guarded build.
+It checks the relative selection link, manifest name and encoding, the
+first two rows against the lock, input hashes and tree contents. Retain
+an independent copy of the expected manifest for comparison. An offline
+check cannot authenticate a replacement of both the tree and its record.
+
+Preparation rejects Chat patches whose reverse already applies to the clean
+export. It checks each patch before applying it and verifies its result
 with a reverse dry run before the next change. It also requires a second
 forward check to fail. The Chat series repeats both checks on the final tree.
 Later driver patches can change context used by earlier ones. Every patch file must appear exactly

@@ -68,4 +68,7 @@ jobs:
       - name: Build and test postgresql
         run: sh .github/check.sh postgresql
       - name: Verify the tested snapshot
-        run: cmp "$RUNNER_TEMP/sources.lock" vendor/current/sources.lock
+        if: ${{ !cancelled() && steps.lock.outcome == 'success' }}
+        run: |
+          cmp "$RUNNER_TEMP/sources.lock" vendor/current/sources.lock
+          scripts/prepare-sources.sh --verify

@@ -43,9 +43,11 @@ jobs:
           select_revision() {
             local url="https://github.com/simplex-chat/$2.git"
             local row sha
+            echo "Resolving $url refs/heads/master"
             row=$(git ls-remote --exit-code "$url" refs/heads/master)
             sha=${row%%$'\t'*}
             [[ $sha =~ ^[0-9a-f]{40}$ ]]
+            [[ $row == "$sha"$'\t'refs/heads/master ]]
             printf '%s %s\n' "$sha" "$2" >> candidate
             echo "$1=$sha" >> "$GITHUB_OUTPUT"
             echo "Selected $2 at $sha"
@@ -106,8 +108,13 @@ jobs:
         run: |
           {
             echo "### Backend results"
+            echo "Expected revision pair SHA-256 $EXPECTED"
             echo "- SQLite3/SQLCipher $SQLITE_RESULT"
+            echo "  - Pair ${SQLITE_PAIR:-unavailable}"
+            echo "  - Manifest ${SQLITE:-unavailable}"
             echo "- PostgreSQL $POSTGRES_RESULT"
+            echo "  - Pair ${POSTGRES_PAIR:-unavailable}"
+            echo "  - Manifest ${POSTGRES:-unavailable}"
           } >> "$GITHUB_STEP_SUMMARY"
           if [[ $SQLITE_RESULT != success || $POSTGRES_RESULT != success ]]
           then
@@ -157,9 +164,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CHAT: ${{ needs.resolve.outputs.chat }}
           MQ: ${{ needs.resolve.outputs.mq }}
+          EXPECTED: ${{ needs.resolve.outputs.pair }}
         run: |
           [[ $CHAT =~ ^[0-9a-f]{40}$ && $MQ =~ ^[0-9a-f]{40}$ ]]
           printf '%s simplex-chat\n%s simplexmq\n' "$CHAT" "$MQ" > candidate
+          [[ $EXPECTED =~ ^[0-9a-f]{64}$ ]]
+          echo "$EXPECTED  candidate" | sha256sum --check -
           gh api graphql -f query="$QUERY" \
             -f repo="$GITHUB_REPOSITORY" -f head="$GITHUB_SHA" \
             -f data="$(base64 -w0 candidate)" \
