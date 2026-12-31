@@ -100,15 +100,19 @@ python3 scripts/build-record.py inventory \
 
 The CycloneDX 1.5 inventory includes test and build dependencies, Cabal unit
 IDs and edges, local source identifiers, patch hashes, MQ native gitlinks,
-the SQLCipher C file hash and the executable hash. Host packages describe
-the build environment. Verify actual binary linkage, static libraries,
-license notices and architecture separately. Check the inventory with a
-CycloneDX schema validator before distribution. The tool checks the
-selected snapshot name, patch hashes, core package paths, manifest versions,
-client and SQLCipher flags and compiler/Cabal versions. The backend check,
-evidence and inventory commands all reject plans that predate the current
-selection or name a different toolchain. Identical repeat preparation
-preserves the selection timestamp. These checks cannot authenticate source contents,
+the SQLCipher wrapper and amalgamation hashes and the executable hash. Host
+packages describe the build environment. Verify actual binary linkage,
+static libraries, license notices and architecture separately. Check the
+inventory with a CycloneDX schema validator before distribution. The tool
+checks the selected snapshot name, patch hashes, core package paths, manifest
+versions, generated upstream flags, expected local packages, client and
+SQLCipher flags and compiler/Cabal versions. The check-backend, evidence and
+inventory commands all reject plans that predate the current selection or
+name a different toolchain; check-backend also verifies the selected source
+manifest and tree. Identical repeat preparation preserves the selection
+timestamp. Hosted builds capture the solved plan before `cabal list-bin`
+can replace it and pass that captured plan to evidence and inventory
+collection. These checks cannot authenticate source contents,
 a supplied revision, the correspondence of an arbitrary binary to a plan,
 or the completeness of the host inventory.
 

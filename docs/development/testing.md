@@ -193,10 +193,10 @@ Use one reviewed commit for all stages.
 
 | Suite | Coverage |
 |---|---|
-| ianus-unit / ConfigSpec | Template rejection, unsupported fields, malformed values, limits, loopback fixture guard, invitation host policies for clearnet, onion and dual relays, host selection with and without SOCKS, issued-link checks for aliases, port and CA, separate peer transport and a failed SOCKS listener with a direct TCP sentinel |
+| ianus-unit / ConfigSpec | Template rejection, unsupported fields, malformed values, limits, loopback fixture guard, invitation host policies for clearnet, onion and dual relays, host selection with and without SOCKS, IPv6 authority encoding on both API generations, issued-link checks for aliases, port and CA, bounded agent queue configuration on newer MQ, separate peer transport and a failed SOCKS listener with a direct TCP sentinel |
 | ianus-unit / LocalSpec | Protected real Unix socket, framing, malformed input, interprocess lock, durable revocation, terminal control characters and rolling rate window |
 | ianus-unit / LoggingSpec | Redaction of linked and synchronous exception payloads, operator errors and process-control exceptions |
-| ianus-unit / StoreSpec | Chat and agent migrations, identity mapping after reopen, SQLCipher headers or PostgreSQL unsigned bounds on hosted runners, migration from pre-marker state, orphan sidecars, symlinks, multiple hard links and loss of both stores |
+| ianus-unit / StoreSpec | Chat and agent migrations, identity mapping after reopen, SQLCipher headers or PostgreSQL unsigned bounds on hosted runners, backend-specific group invitation query execution, migration from pre-marker state, orphan sidecars, symlinks, multiple hard links and loss of both stores |
 | ianus-unit / ProfileSpec | Avatar size, dimensions, path permissions and metadata removal |
 | ianus-unit / RetrySpec | Early wake and cancellation of the MQ retry worker |
 | ianus-unit / LinkRegistrySpec | Persistent URI recording, duplicate and capacity checks |

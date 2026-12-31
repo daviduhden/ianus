@@ -23,14 +23,18 @@ If not, see <https://www.gnu.org/licenses/>.
 # Patch maintenance
 
 Start with `simplex.lock`, `scripts/prepare-sources.sh`, `scripts/build-record.py`, `patches`, `cabal.project`.
-Read patch history and check official interfaces first. Compare clean source copies at full commit IDs. Follow the patch guide for removal or regeneration.
+Read patch history and check official interfaces first. Compare clean source copies at full commit IDs. Follow the patch guide for removal or regeneration. Detect the selected upstream API generation from source markers, never from branch names; reject incompatible Chat/MQ pairs. Keep legacy and builder variants for IPv6 and ShortByteString fields explicit and verify that the unselected variant fails. Keep the generated `vendor/current/upstream.project` inside the verified tree and update its documentation when adding a compatibility flag.
 
 ## Review procedure and regression risks
 
 Compare every native directory in simplexmq.cabal with the gitlinks in
 the selected MQ tree. Keep the approved repositories in prepare-sources.sh
 and the required NATIVE set in build-record.py in sync. Recheck both
-Client.hs import blocks when refreshing the Dict warning patch.
+Client.hs import blocks when refreshing the Dict warning patch and anchor
+shared hunks only on context common to both API generations. Keep the
+`base64-bytestring` fork pin in `cabal.project` for the builder API. When
+updating direct-sqlcipher, verify the tar digest, both C sources and the
+OpenSSL at-exit wrapper recorded by the build inventory.
 Verify one ShortByteString encoder and decoder in each driver and the
 extra Binary pair in PostgreSQL. Remove the matching MQ instances together.
 Check the upstream KeyHash and THOnionHost payload types in both server
@@ -48,8 +52,12 @@ Compare the library stanza and both client_postgres branches before
 updating the Chat patches. Verify each patch independently on clean
 sources, then check the series in preparation order and test that a second application fails.
 Require a reverse dry run to fail on the clean Chat tree and succeed after
-the series. Run scripts/prepare-sources.sh --verify outside the exclusive
-build lock when authorized. Compare its digest with an independent manifest.
+the series. Regenerate Chat patches from clean current sources rather than
+editing old hunk line numbers, and test them on the pinned and candidate
+pairs. Run scripts/prepare-sources.sh --verify outside the exclusive
+build lock when authorized. Compare its digest with an independent manifest
+and verify stale preparation directories, changed inputs and incompatible
+API pairs are rejected.
 Keep the TLS deprecation exception confined to Transport.Finished. Compare
 client Finished bytes on full and resumed TLS 1.2 and TLS 1.3 before
 changing either accessor.

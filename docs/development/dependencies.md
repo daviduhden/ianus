@@ -23,6 +23,16 @@ The [revision file](../../simplex.lock) contains exactly two rows, each
 with a full lowercase Git commit ID followed by its source name.
 `scripts/prepare-sources.sh` fetches those commits and verifies the IDs
 before applying any patches. A stale local snapshot must be prepared again.
+It rejects stale `vendor/.prepare.*` directories rather than reusing or
+silently deleting interrupted work.
+
+The script detects the selected upstream API generation from source
+markers. SimpleX Chat and SimpleXMQ must use the same encoding generation;
+an incompatible pair stops before any patch is applied. It selects the
+matching MQ patch variants, verifies that the unselected variants do not
+apply, and writes `vendor/current/upstream.project` with the matching
+compile-time compatibility flags. `cabal.project` imports that generated
+file. The file is covered by the snapshot tree digest and input checks.
 
 ## Daily updates
 
@@ -35,16 +45,22 @@ selection on demand, use `gh workflow run update-simplex.yml --ref main`.
 The resolver compares the candidate with the file at the triggering commit.
 Both reusable workflows receive that pair in separate read-only jobs. They
 replace the revision file only in their disposable checkouts and run even
-when neither upstream changed. Each job prepares twice from scratch,
-compares the manifests and retains its `sources.lock` artifact for 14 days.
-Each job checks that changes to the pins, patch residue, changed source
-bytes and a modified manifest invalidate a disposable copy. After preparation
-succeeds, the job verifies the selected tree again even if compilation
-fails, unless the run is canceled. A separate read-only job
-checks both job results. Each backend hashes the first two rows of its
-prepared manifest. Both hashes must match the resolver's candidate digest,
-and both complete manifest digests must match each other. The workflow
-summary lists the recorded and proposed commits and both job results.
+when neither upstream changed. No shared build, dependency or prepared-source
+cache is restored between runs; each check builds from a fresh runner state
+and verifies its own source manifest. Each job prepares twice from scratch,
+compares the manifests, checks that repeat preparation preserves the
+selection inode and timestamp, and retains its `sources.lock` artifact for
+14 days. Each job checks that changes to the pins, patch residue, changed
+source bytes, changed generated upstream flags, changed preparation inputs
+and a modified manifest invalidate a disposable copy. A failed preparation
+keeps a private diagnostic log artifact and adds the failing revisions and
+recent patch diagnostics to the run summary. After preparation succeeds,
+the job verifies the selected tree again even if compilation fails, unless
+the run is canceled. A separate read-only job checks both job results. Each
+backend hashes the first two rows of its prepared manifest. Both hashes must
+match the resolver's candidate digest, and both complete manifest digests
+must match each other. The workflow summary lists the recorded and proposed
+commits and both job results.
 See the [regression guide](regression-prevention.md) for examples
 of preparation and tool download failures.
 A private advisory warning still requires operator triage.
@@ -86,9 +102,12 @@ file types, executable flags, contents and symbolic link targets.
 Use `scripts/prepare-sources.sh --verify` to validate the existing selection
 without downloading or changing files. Run it outside a guarded build.
 It checks the relative selection link, manifest name and encoding, the
-first two rows against the lock, input hashes and tree contents. Retain
-an independent copy of the expected manifest for comparison. An offline
-check cannot authenticate a replacement of both the tree and its record.
+first two rows against the lock, input hashes, generated upstream flags and
+tree contents. `scripts/build-record.py check-backend` also verifies the
+selected source record, local package origins and the expected driver set
+for both backends. Retain an independent copy of the expected manifest for
+comparison. An offline check cannot authenticate a replacement of both the
+tree and its record.
 
 Preparation rejects Chat patches whose reverse already applies to the clean
 export. It checks each patch before applying it and verifies its result
@@ -109,9 +128,28 @@ against the independently selected MQ commit. A matching version bound
 does not establish protocol compatibility. Inspect changes to pending
 event order, shutdown, migrations and remote control requirements.
 The three local Chat changes cover constraint evidence, command guards
-and quiet group rejection. MQ removed the unused subscription helper in
+and quiet group rejection. The local MQ changes cover retry jitter and
+cancellation, IPv6 authority bracketing, GHC 9.14 warnings and TLS Finished
+access, PostgreSQL field instances and the SQLite ShortByteString field
+instances. IPv6 and SQLite ShortByteString changes have explicit legacy and
+builder variants selected by the detected API generation; see
+[patch maintenance](patch-maintenance.md#simplexmq-patches-and-revision-specific-variants).
+MQ removed the unused subscription helper in
 [165ac04](https://github.com/simplex-chat/simplexmq/commit/165ac049c35a476a1cb1f43da78cb2e6ea7d054a).
 Do not reintroduce a guard for that obsolete definition.
+
+The builder API changed `strEncode` and `smpEncode` to return a
+`SizedBuilder` and added `strEncodeBytes`, `smpEncodeBytes` and
+`Encoding.Builder`. Ianus routes these differences through
+`Ianus.Upstream`: encoding helpers switch to the byte-producing API, the
+legacy server encoder uses `buildBytes`, and `toDBOpts` passes the new
+`cacheStatements` argument as `False`. Ianus uses bounded dynamic SQL for
+invitation reconciliation, so enabling the new per-connection statement
+cache could retain one prepared statement per distinct ID list for the
+process lifetime. The same module adapts the SQLite `DB.open` argument in
+tests. Newer MQ also allows an effectively unbounded agent message queue
+through `msgQLimit`; `Ianus.Network` sets it to the previous `tbqSize`
+bound so the long-running gateway keeps bounded backpressure.
 
 The MQ library builds native sources from blst, libbbs, libntruprime and
 libsecp256k1. Preparation fetches each exact gitlink from its approved
@@ -136,10 +174,19 @@ when refreshing either dependency. The array parser extracts the element
 type in the Array branch and passes it to the private parser. Preserve
 the element delimiter and OID, and the original field for nested arrays.
 
-The ShortByteString patch keeps MQ field conversions with their SQLCipher
-and PostgreSQL class definitions. Apply it after both driver patches and
-the MQ PostgreSQL patch. Preserve strict conversion and the separate
-PostgreSQL Binary instances. No stored representation changes.
+The `base64-bytestring` fork is pinned in `cabal.project` at
+`7d4eb383db1ff7876331e8cc568eee199717429f`, matching the current
+Chat/MQ project files. It adds `encodeInto` and `encodedLength`, which
+`Simplex.Messaging.Encoding.Builder` uses. The fork keeps package version
+1.2.1.0, so without the source-repository pin the solver would select the
+Hackage release that lacks those functions.
+
+The driver-only ShortByteString patch keeps conversions with the SQLCipher
+and PostgreSQL class definitions. The selected MQ variant removes the
+matching MQ SQLite orphan instances. Apply the driver part after both
+driver patches and the MQ PostgreSQL patch, then apply the selected MQ
+variant. Preserve strict conversion and the separate PostgreSQL Binary
+instances. No stored representation changes.
 
 The helper switches `vendor/current` to a completed snapshot directory named
 from the SHA-256 digest of its source record. Earlier snapshots remain
@@ -184,11 +231,17 @@ and systemlib is disabled. SQLite alone accepts unknown pragmas silently.
 Ianus checks cipher_version on an in-memory connection before opening an
 encrypted database pair. MQ links libcrypto and uses portable blst C and
 assembly. OpenSSL development headers must match the target architecture.
-Source preparation verifies the pinned direct-sqlcipher archive. Its Cabal
-package compiles the tracked `cbits/sqlite3.c` amalgamation, so it does not
-fetch the unused SQLCipher submodule or its historical Git objects.
-The patched library lives in `vendor/current/direct-sqlcipher` so old
-prepared trees can coexist with the GHC 9.14 build. The Typeable patch
+Source preparation verifies the pinned direct-sqlcipher archive at
+`4cd53db5ffebb43e2431afddd567bb73bf1b4135` (SHA-256
+`ce218b9152b15fbaccae04fac2478debf2a0cb3b2dd3416ceb0c5b6443075fe6`). Its
+Cabal package compiles `cbits/direct-sqlcipher.c`, a wrapper around the
+tracked `cbits/sqlite3.c` amalgamation that registers an OpenSSL initializer
+with `OPENSSL_INIT_NO_ATEXIT` so OpenSSL remains usable at process exit.
+It does not fetch the unused SQLCipher submodule or its historical Git
+objects. The build inventory records both the wrapper and amalgamation
+SHA-256 values. The patched library lives in
+`vendor/current/direct-sqlcipher` so old prepared trees can coexist with the
+GHC 9.14 build. The Typeable patch
 removes redundant derivations for SQLData and SQLError. GHC provides
 both instances automatically and diagnoses explicit derivation under
 `-Wderiving-typeable`. The same adjustment applies to the local Aeson
@@ -310,14 +363,15 @@ checks apply to the queues backing issued links. A peer can choose a
 different reply server. Independent host and proxy controls govern egress.
 
 
-`patches/simplexmq-ipv6.patch` covers the authority encoder independently
-of retry behavior. A numeric IPv6 address may occupy the last position in a multi-host server
-URI. The historical encoder appended the service port to its plain
-IPv6 spelling, so parsing a generated URI could change the address or lose
-the port. The authority encoder brackets that final literal whenever a port
-is present, including in the legacy single-host encoder. Existing clearnet
-and onion names and TLS or SOCKS destination bytes retain their spelling.
-ConfigSpec exercises the patched public and authenticated-server encoders.
-Recheck every MQ patch in preparation order at each commit.
-Test real IPv6 link exchange with
-the operator's private relay before deploying the change.
+The MQ IPv6 patch has legacy and builder variants selected by the detected
+API generation. A numeric IPv6 address may occupy the last position in a
+multi-host server URI. The historical encoder appended the service port to
+its plain IPv6 spelling, so parsing a generated URI could change the address
+or lose the port. The authority encoder brackets that final literal whenever
+a port is present, including in the legacy single-host encoder. Existing
+clearnet and onion names and TLS or SOCKS destination bytes retain their
+spelling. ConfigSpec exercises the patched public and authenticated-server
+encoders through the compatibility helper.
+Recheck every selected or alternate MQ patch in preparation order at each
+commit. Test real IPv6 link exchange with the operator's private relay
+before deploying the change.

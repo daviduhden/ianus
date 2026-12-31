@@ -19,6 +19,20 @@ If not, see <https://www.gnu.org/licenses/>.
 
 ## 0.1.0.0 (unreleased)
 
+Repaired the daily SimpleX update path for the `SizedBuilder` encoding and
+prepared-statement refactors. Source preparation now selects reviewed
+revision-bound MQ patch variants, rejects incompatible Chat/MQ API pairs,
+records compatibility flags in the verified snapshot and reports failing
+patches with exact revisions. Ianus uses a small upstream compatibility
+module for encoding, database options and SQLite test connections, keeps the
+agent message queue bounded and avoids caching unbounded dynamic invitation
+SQL. The PostgreSQL group invitation query now uses the backend length
+function, with hosted migration coverage. The direct-sqlcipher snapshot is
+pinned to the OpenSSL at-exit wrapper revision, and the
+`base64-bytestring` fork used by the builder API is pinned in the Cabal
+project. Hosted preparation failures keep private diagnostic artifacts and
+a short summary.
+
 Added optional existing-identity enforcement, private link inspection and
 queue diagnostics. Confirmation checks now follow the socket handshake.
 Personal invitation lists use bounded batches. PostgreSQL deployments can

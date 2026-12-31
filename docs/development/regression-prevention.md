@@ -39,7 +39,9 @@ gh api "repos/{owner}/{repo}/actions/runs/$RUN/artifacts" --jq '.artifacts[] | [
 
 Record the triggering revision, attempt, both selected SHAs, runner image,
 native packages and toolchain. Compare both prepared manifests, including
-the tree and patch digests. Check the [update protocol](dependencies.md#daily-updates)
+the tree and patch digests. Failed preparation jobs also retain a
+`<backend>-prepare-<attempt>` artifact and summarize the recorded revisions
+and recent diagnostics. Check the [update protocol](dependencies.md#daily-updates)
 before interpreting a successful check as a published change.
 
 ## Diagnose the first failure
@@ -59,6 +61,21 @@ before interpreting a successful check as a published change.
 The following incidents are tied to the linked runs. They illustrate
 failure mechanisms and do not qualify later code.
 
+- [Both source preparations failed](https://github.com/daviduhden/ianus/actions/runs/52901366089)
+  and [the preceding daily run](https://github.com/daviduhden/ianus/actions/runs/52679028463)
+  after SimpleXMQ changed `strEncode` and `strEncodeServer` to
+  `SizedBuilder` in [7c9068d](https://github.com/simplex-chat/simplexmq/commit/7c9068d8ae2526fb2fec0e4bcde3ecffa7f67ff0).
+  The old `simplexmq-ipv6.patch` failed at `Protocol.hs:1425`; the build
+  warnings and SQLite ShortByteString patches would also have failed on
+  their changed import context. The new `Encoding.Builder` module also
+  requires the pinned `base64-bytestring` fork. The repair selects explicit
+  legacy and builder MQ patch variants, verifies the unselected variant
+  fails, writes API flags into the verified snapshot, adapts Ianus through
+  `Ianus.Upstream`, and keeps `simplex.lock` at the last passing pair until
+  both backend checks succeed. Use the preparation diagnostic artifact and
+  the revision lines in the job log to identify the failing patch and
+  source commit. The [last successful automatic run](https://github.com/daviduhden/ianus/actions/runs/52449859285)
+  tested the previous pinned pair before this upstream change.
 - [Both unit test builds failed](https://github.com/daviduhden/ianus/actions/runs/52224588059)
   after [Chat added an edit flag](https://github.com/simplex-chat/simplex-chat/commit/4db67d5feefdc0d48d7b099507b2f3040f91c981)
   to Markdown commands. The source manifests matched. In

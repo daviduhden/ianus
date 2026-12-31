@@ -145,9 +145,11 @@ build and SQLite deployment scripts select SQLite by default.
    ianus_TOKEN_chat_schema, ianus_TOKEN_agent_schema and
    ianus_TOKEN_links_schema. TOKEN is the
    32-character lowercase hex value in the binding. The daemon requires
-   initialized state. On reopen it checks all three schema owners and core
-   tables before migrations. The monitor stops the controller on a
-   detected disconnect.
+   initialized state. On reopen it checks all three schema owners and the
+   expected core tables before migrations; it does not validate every
+   column, trigger or row at startup. The offline check below performs the
+   deeper registry audit. The monitor stops the controller on a detected
+   disconnect.
 
 ## Lock supervision
 

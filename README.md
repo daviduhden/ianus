@@ -80,7 +80,9 @@ access is optional and disabled by default.
 Treat links and QR codes as credentials. Everyone in the conversation can
 copy a public reply. Requesting source contacts GitHub and may return code
 different from the deployed version. Back up the Chat and messaging stores,
-link registry and local markers together.
+link registry and local markers together. Source preparation verifies the
+exact revision pair, selects reviewed patches for the detected upstream API
+generation and keeps a failed update from changing `simplex.lock`.
 
 Read the [security policy](SECURITY.md) for private reporting and the
 [documentation index](docs/README.md) for operations, security and development.

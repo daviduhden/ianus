@@ -70,11 +70,14 @@ snapshot. The daemon does not perform updates. Chat users can request
 a separate source archive when enabled.
 
 Inspect and retain `vendor/current/sources.lock` with the build plan. It
-records the revisions selected for that preparation. A guarded build
-rejects stale revisions and changes to the prepared tree. Prepare again
-after editing `ianus.cabal`, either project file, the patch series or the
-preparation and inventory scripts. Preparing identical inputs verifies
-the existing selection without replacing its symlink.
+records the revisions selected for that preparation. Preparation also
+writes `vendor/current/upstream.project` with the compile-time flags that
+match the selected upstream APIs; the manifest tree digest covers it.
+A guarded build rejects stale revisions and changes to the prepared tree.
+Preparation refuses stale `vendor/.prepare.*` directories from interrupted
+runs. Prepare again after editing `ianus.cabal`, either project file, the
+patch series or the preparation and inventory scripts. Preparing identical
+inputs verifies the existing selection without replacing its symlink.
 Run `scripts/prepare-sources.sh --verify` between builds to check the selected
 snapshot offline and print the revisions and SHA-256 digests. A failed
 check leaves the selection in place for inspection.

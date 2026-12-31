@@ -31,10 +31,14 @@ Resolve master once per upstream in the daily job. Check that the two
 reusable workflows use the same candidate pair and distinct concurrency
 groups. Compare both source lock digests before allowing publication.
 Keep the writer isolated from checkout, build code and artifacts. Require
-the tested main head for the atomic update. Check that unchanged revisions
-still run both builds and skip the commit. Compare upstream manifests,
-constructors, migrations and gitlinks when reviewing an automated update.
-Keep standalone dispatch for both builds and the manual knowledge check.
+the tested main head for the atomic update and validate the GraphQL commit
+response. Check that unchanged revisions still run both builds and skip the
+commit. Compare upstream manifests, constructors, migrations and gitlinks
+when reviewing an automated update. Inspect the preparation diagnostic
+artifact and step summary for the failing backend, revisions, patch and
+upstream file; preparation prints the selected API generation and rejects
+incompatible Chat/MQ pairs. Keep standalone dispatch for both builds and
+the manual knowledge check.
 Review workflow
 dependency changes with read-only graph access and no PR checkout. Verify each
 action SHA against its publisher's release and check advisories manually.
@@ -51,7 +55,10 @@ Check GHCup metadata and its digest against the selected tool releases.
 For hosted PostgreSQL tests, verify pgcrypto availability and restrict
 IANUS_CI_PG_SOCKET to the fresh cluster in the private job directory.
 Verify that every Cabal step uses the selected project and that the binary reports the
-expected backend before running unit tests.
+expected backend before running unit tests. Check that the solved plan is
+captured before `cabal list-bin` and that inventory uses the captured plan,
+and that SQLite jobs unset PostgreSQL test socket variables. A prepared
+snapshot must include `upstream.project` matching the selected APIs.
 
 ## Compare both builds
 

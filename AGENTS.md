@@ -69,9 +69,12 @@ Haskell process. It manages group links for one persistent identity.
   logs. Review the integration fixture and read-only SQL after admission or
   schema changes.
 - Build the pair in `simplex.lock` and verify `vendor/current/sources.lock`.
-  Resolve each master independently once in the daily updater. Only that
-  updater may publish new pins after both reusable checks produce identical
-  source locks. Keep both backend and knowledge workflows manually available.
+  Source preparation must reject incompatible upstream API generations, keep
+  `vendor/current/upstream.project` in the verified tree, and select only the
+  reviewed revision-bound patch variants. Resolve each master independently
+  once in the daily updater. Only that updater may publish new pins after
+  both reusable checks produce identical source locks. Keep both backend and
+  knowledge workflows manually available.
 
 ## Maintaining agent knowledge
 

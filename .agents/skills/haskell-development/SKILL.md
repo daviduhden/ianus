@@ -29,8 +29,11 @@ Trace imports and constraints through callers, then compare the two solver plans
 
 Keep GHC2024 in the common Ianus settings. Check local helper types under
 MonoLocalBinds when migrating modules and keep extensions outside the
-edition, such as DataKinds and LambdaCase, explicit where needed. Build
-both test suites with each backend to cover conditional modules.
+edition, such as DataKinds and LambdaCase, explicit where needed. Put the
+small upstream API-generation differences in `Ianus.Upstream` and guard them
+with the CPP flags written to `vendor/current/upstream.project`; do not
+disable warnings to bridge an upstream change. Build both test suites with
+each backend to cover conditional modules and both upstream API generations.
 When refreshing the Typeable patches, preserve decoder constraints
 and runtime casts. Verify the patched SQLCipher path against the source
 inventory and the Cabal plan.

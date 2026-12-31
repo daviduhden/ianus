@@ -31,7 +31,11 @@ Compare each constructor, exported module, record label, migration, SQL column
 and response case against the revisions in `simplex.lock` and the prepared source manifest.
 Inspect Simplex.Chat, Library.Commands, Library.Subscriber and Store.Profiles.
 Trace new and restored profiles separately. Check exception paths between opening
-each store, starting workers and entering the administration loop.
+each store, starting workers and entering the administration loop. Keep the
+encoding and database-option differences in `Ianus.Upstream`; keep the new
+agent message queue bounded with `msgQLimit` when the field exists, and keep
+the SQLite statement cache disabled for Ianus's bounded dynamic invitation
+SQL.
 
 ## Controller locks and network options
 

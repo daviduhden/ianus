@@ -30,7 +30,11 @@ Compare all three driver selections before tracing identity binding, opening, mi
 Review both branches of Ianus.Database and Ianus.StoreOptions against
 Simplex.Chat.Options.DB and the agent store selected by client_postgres.
 Check the Cabal plan for matching flags in all three packages. Compare
-SQLite and PostgreSQL column types, byte encodings and query limits.
+SQLite and PostgreSQL column types, byte encodings and query limits. Use
+backend-specific SQL fragments such as `invitationLength` instead of
+SQLite-only functions on PostgreSQL bytea columns; the migrated invitation
+query is exercised on both hosted backends. Keep the SQLite statement cache
+disabled unless every dynamic query is converted to a bounded prepared set.
 
 ## PostgreSQL driver and binding
 
@@ -65,8 +69,9 @@ input. Both a missing value and a column past the declared count must
 return ColumnOutOfBounds with the one-based column number.
 
 Keep direct-sqlcipher on the checksum-verified archive path. Check which C
-sources its Cabal manifest compiles before updating the SQLCipher pin. The
-tracked amalgamation does not require the separate gitlink or its history.
+sources its Cabal manifest compiles before updating the SQLCipher pin and
+record both the OpenSSL wrapper and the amalgamation hashes. The tracked
+amalgamation does not require the separate gitlink or its history.
 
 When auditing SQLite qualifier warnings, trace writes through the pointer
 returned by string functions. Shadow-table lookup copies the base name
