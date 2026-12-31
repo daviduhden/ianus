@@ -39,6 +39,7 @@ import Ianus.Public.Session qualified as S
 import Ianus.Public.Source.State qualified as State
 import Ianus.Security (AdminError, reject)
 import Ianus.Simplex.Command (sendGuardedDirect, sendGuardedGroupCmd)
+import Ianus.Upstream (encodeBytes)
 import Simplex.Chat.Controller (ChatCommand (APISendMessages), ChatController (currentUser, smpAgent), ChatResponse (CRNewChatItems), ComposedMessage (ComposedMessage), SendRef (SRDirect, SRGroup))
 import Simplex.Chat.Messages (AChatItem (AChatItem), ChatInfo (DirectChat, GroupChat), SChatType (SCTDirect, SCTGroup))
 import Simplex.Chat.Messages.CIContent (SMsgDirection (SMDSnd))
@@ -48,7 +49,6 @@ import Simplex.Chat.Types (IsContact (contactId'), User (User, activeUser, userI
 import Simplex.Messaging.Agent.Client (agentClientStore)
 import Simplex.Messaging.Agent.Store.DB qualified as DB
 import Simplex.Messaging.Crypto.File qualified as CF
-import Simplex.Messaging.Encoding.String (strEncode)
 import Simplex.Messaging.Transport.Client (SocksAuth (..), SocksProxyWithAuth (..))
 import System.Directory (doesFileExist)
 import System.Exit (ExitCode (ExitSuccess))
@@ -151,7 +151,7 @@ prepare cfg dir = do
                 SocksIsolateByAuth -> pure "isolate"
                 SocksAuthNull -> pure ""
                 _ -> reject "Unsupported source proxy authentication."
-            pure (B.unpack $ strEncode endpoint, isolation)
+            pure (B.unpack $ encodeBytes endpoint, isolation)
     systemPython <- doesFileExist "/usr/bin/python3"
     let python = if systemPython then "/usr/bin/python3" else "/usr/local/bin/python3"
         program = B.unpack $(embedFile "scripts/source-archive.py")

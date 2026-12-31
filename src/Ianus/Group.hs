@@ -72,7 +72,7 @@ import Data.Text qualified as T
 import Data.Text.Encoding (decodeUtf8')
 import Ianus.Config
 import Ianus.Contact (Gateway, gatewayGroupLimiter, gatewayPrefix, gatewayRegistry, replyDirectLocked, replyGroupAddress, sendGroupLinkReply, sendGroupReply, withGatewayController)
-import Ianus.Database (Only (..), Query, invitationBytes)
+import Ianus.Database (Only (..), Query, invitationBytes, invitationLength)
 import Ianus.Group.Authorization (linkManager, managedGroup, validGroupURI, validLink)
 import Ianus.GroupQueues (QueuePolicy (..), knownGroupQueues, knownLinkQueues)
 import Ianus.InvitationRole
@@ -84,6 +84,7 @@ import Ianus.RateLimit (admit)
 import Ianus.Security (AdminError (..), reject)
 import Ianus.Simplex.Command (sendChatCmd, sendGuardedGroupCmd)
 import Ianus.Storage (groupLinkAttempted, recordGroupLinkAttempt)
+import Ianus.Upstream (encodeBytes)
 import Simplex.Chat.Controller (ChatCommand (APICreateGroupLink, APIDeleteChat, APIDeleteGroupLink, APIGetGroupLink, APIGroupInfo, APIGroupLinkMemberRole, APIJoinGroup, APILeaveGroup), ChatConfig (channelSubscriberRole), ChatController (chatStore, config, currentUser), ChatDeleteMode (CDMFull), ChatError (ChatErrorStore), ChatResponse (CRGroupDeletedUser, CRGroupInfo, CRGroupLink, CRGroupLinkCreated, CRGroupLinkDeleted, CRLeftMemberUser, CRUserAcceptedGroupSent))
 import Simplex.Chat.Messages (ChatRef (ChatRef), ChatType (CTGroup))
 import Simplex.Chat.Store (StoreError (SEGroupLinkNotFound, SEGroupNotFound), withTransaction)
@@ -93,7 +94,7 @@ import Simplex.Chat.Types.Shared (GroupMemberRole (GRMember, GRObserver, GROwner
 import Simplex.Messaging.Agent.Protocol (ConnShortLink (CSLContact), ConnectionRequestUri (CRInvitationUri), ContactConnType (CCTChannel), CreatedConnLink (CCLink), simplexConnReqUri, simplexShortLink)
 import Simplex.Messaging.Agent.Store.Common (DBStore)
 import Simplex.Messaging.Agent.Store.DB qualified as DB
-import Simplex.Messaging.Encoding.String (strDecode, strEncode)
+import Simplex.Messaging.Encoding.String (strDecode)
 import Simplex.Messaging.Protocol (SMPServer)
 import System.Timeout (timeout)
 
@@ -603,12 +604,12 @@ localURI allowed cfg gid info@GroupInfo{groupId, groupProfile = GroupProfile{pub
         case (chatKind info, publicGroup, short) of
             (Just OrdinaryGroup, _, _)
                 | acceptMemberRole `elem` [GRMember, GRObserver] ->
-                    render (strEncode $ simplexConnReqUri uri)
+                    render (encodeBytes $ simplexConnReqUri uri)
             -- A channel is joined through the published short link. A
             -- regular contact URI would bypass prepared-group handling.
             (Just Channel, Just PublicGroupProfile{groupLink}, Just sl@(CSLContact _ CCTChannel srv _))
                 | acceptMemberRole == GRObserver && shortLinkDataSet && sl == groupLink && allowed srv ->
-                    render (strEncode $ simplexShortLink sl)
+                    render (encodeBytes $ simplexShortLink sl)
             _ -> Nothing
     | otherwise = Nothing
   where
@@ -668,7 +669,7 @@ recordRestoredLinks registry cfg prefix store uid = page 0
                 case (registry, token, uri) of
                     (Just archive, Just t, Just u)
                         | validGroupURI cfg t u ->
-                            either (const groupUnavailable) (recordLink archive GeneratedLink) (decodeUtf8' $ strEncode $ simplexConnReqUri u)
+                            either (const groupUnavailable) (recordLink archive GeneratedLink) (decodeUtf8' $ encodeBytes $ simplexConnReqUri u)
                     _ -> pure ()
                 -- Even an unexportable row is evidence of a past link. Losing
                 -- it later must not authorize automatic replacement.
@@ -757,7 +758,9 @@ invitationPermitted cc uid gid = do
             ( "SELECT "
                 <> invitationBytes
                 <> " FROM groups WHERE user_id=? AND group_id=? \
-                   \ AND use_relays=0 AND business_chat IS NULL AND length(inv_queue_info) BETWEEN 1 AND 65536"
+                   \ AND use_relays=0 AND business_chat IS NULL AND "
+                <> invitationLength
+                <> " BETWEEN 1 AND 65536"
             )
             (uid, gid) ::
             IO [Only B.ByteString]

@@ -12,6 +12,7 @@
 -- You should have received a copy of the
 -- GNU Affero General Public License along with this program.
 -- If not, see <https://www.gnu.org/licenses/>.
+{-# LANGUAGE CPP #-}
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE OverloadedStrings #-}
 
@@ -34,6 +35,7 @@ import Ianus.GroupQueues (QueuePolicy (..), classifyQueues)
 import Ianus.Network
 import Ianus.Public.Language (Language (..))
 import Ianus.Security (AdminError, credential)
+import Ianus.Upstream (encodeBytes, encodeLegacyServer)
 import Network.Socket qualified as Socket
 import Simplex.Chat (defaultChatConfig)
 import Simplex.Chat.Controller qualified as C
@@ -41,8 +43,11 @@ import Simplex.Chat.Library.Commands (updateNetworkConfig)
 import Simplex.Chat.Options qualified as O
 import Simplex.Messaging.Client qualified as N
 import Simplex.Messaging.Crypto (KeyHash (..))
-import Simplex.Messaging.Encoding.String (strDecode, strEncode)
-import Simplex.Messaging.Protocol (ProtoServerWithAuth (..), ProtocolServer (..), legacyStrEncodeServer)
+import Simplex.Messaging.Encoding.String (strDecode)
+import Simplex.Messaging.Protocol (ProtoServerWithAuth (..), ProtocolServer (..))
+#if defined(upstreamMsgQLimit)
+import Simplex.Messaging.Agent.Env.SQLite qualified as A
+#endif
 import Simplex.Messaging.Transport (TLS, TransportPeer (TClient))
 import Simplex.Messaging.Transport.Client (TransportHost (..), runTransportClient)
 import System.Directory (createDirectory, removeDirectoryRecursive)
@@ -253,9 +258,9 @@ run = do
         authenticatedServer = withPort{serverBasicAuth = Just "fixture"}
         singleAlias = publicServer{host = NE.singleton (THIPv6 (0, 0, 0, 1))}
     check "IPv6 alias and explicit port survive native server URI encoding" $
-        strDecode (strEncode authenticatedServer) == Right authenticatedServer
-            && strDecode (strEncode publicServer) == Right publicServer
-            && strDecode (legacyStrEncodeServer singleAlias) == Right singleAlias
+        strDecode (encodeBytes authenticatedServer) == Right authenticatedServer
+            && strDecode (encodeBytes publicServer) == Right publicServer
+            && strDecode (encodeLegacyServer singleAlias) == Right singleAlias
     let foreignRelay = dualServer{port = "5555"}
     check "link listener requires a known receive queue" $
         classifyQueues dualConfig [dualServer] == QueuesAllowed && classifyQueues dualConfig [] == QueuesUnknown
@@ -278,6 +283,7 @@ run = do
         body = "Línea uno\n二"
         withBio = T.replace bioLine ("biography = \"\"\"" <> body <> "\"\"\"") valid
     check "default public profile includes the source repository" $ cfgDescription cfg == summary && cfgBiography cfg == sourceBio
+    check "network configuration preserves the bounded agent message queue" $ messageQueueBounded directCfg
     cleared <- parse (T.replace bioLine "biography = \"\"" valid)
     check "explicit empty biography clears the source link" $ T.null (cfgBiography cleared)
     old <- parse legacy
@@ -459,6 +465,14 @@ run = do
         , ("retention_seconds = 3600", "retention_seconds = 3601")
         , ("chat_relays = []", "chat_relays = [\"https://relay.invalid\"]")
         ]
+
+messageQueueBounded :: Config -> Bool
+#if defined(upstreamMsgQLimit)
+messageQueueBounded cfg =
+    A.msgQLimit (C.agentConfig (networkConfig cfg defaultChatConfig)) == Just 1024
+#else
+messageQueueBounded _ = True
+#endif
 
 -- Exercise the official TLS transport against two allocated IPv4 loopback
 -- ports. One is reserved and never listens (proxy failure). The other is a

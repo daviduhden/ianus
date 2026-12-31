@@ -80,11 +80,12 @@ import Ianus.Security (ensurePrivateDirectory, reject)
 import Ianus.Simplex.Command (sendChatCmd)
 import Ianus.Storage (StoreState (..), addressWasPublished, databasePrefix, markAddressPublished, markEstablished, recordRevocation, requireQuiescentTransfers)
 import Ianus.StoreOptions (withStoreOptions)
+import Ianus.Upstream (toDBOptsForIanus)
 import Simplex.Chat (defaultChatConfig, newChatController)
 import Simplex.Chat.Controller (ChatCommand (APISetChatItemTTL, ShowActiveUser), ChatConfig (chatHooks, confirmMigrations), ChatController (currentUser, smpAgent), ChatDatabase (ChatDatabase), ChatHooks (acceptMember, dropRejectedGroupRequests), ChatResponse (CRActiveUser, CRCmdOk))
 import Simplex.Chat.Library.Commands (startChatController, stopChatController)
 import Simplex.Chat.Options (ChatOpts (coreOptions, optTempDirectory), CoreChatOpts (dbOptions, headless))
-import Simplex.Chat.Options.DB (ChatDbOpts, agentSuffix, chatDBFunctions, chatSuffix, toDBOpts)
+import Simplex.Chat.Options.DB (ChatDbOpts, agentSuffix, chatDBFunctions, chatSuffix)
 import Simplex.Chat.Store (AddressSettings (AddressSettings), GroupLinkInfo (GroupLinkInfo, groupId, memberRole), StoreError (SEUserContactLinkNotFound), UserContactLink (UserContactLink, addressSettings), createChatStore, withTransaction)
 import Simplex.Chat.Store.Direct (setDirectChatTTL)
 import Simplex.Chat.Store.Groups (setGroupChatTTL)
@@ -176,8 +177,8 @@ startController registry operation cfg prefix profile defaults storeState db use
         opts = networkOptions cfg (defaults{coreOptions = core{headless = True}, optTempDirectory = Just xftpWork})
         config = networkConfig cfg (defaultChatConfig{confirmMigrations = MCYesUp})
         migration = MigrationConfig MCYesUp (Just "")
-        openChat = createChatStore (toDBOpts db chatSuffix False chatDBFunctions) migration
-        openAgent = createAgentStore (toDBOpts db agentSuffix False []) migration
+        openChat = createChatStore (toDBOptsForIanus db chatSuffix False chatDBFunctions) migration
+        openAgent = createAgentStore (toDBOptsForIanus db agentSuffix False []) migration
     bracket (openChat >>= checked "Cannot open the chat database.") closeDBStore $ \chat ->
         bracket (openAgent >>= checked "Cannot open the agent database.") closeIfOpen $ \agent -> do
             users <- withTransaction chat getUsers

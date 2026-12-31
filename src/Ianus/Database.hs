@@ -24,6 +24,7 @@ module Ianus.Database (
     backendTemplate,
     invitationIdentity,
     invitationBytes,
+    invitationLength,
 ) where
 
 import Data.Text (Text)
@@ -39,17 +40,19 @@ identityBackend :: Text
 -- Pending request comparisons need the same uppercase hex identity on
 -- both backends. Queue inspection instead needs the original encoded bytes.
 -- These fragments are fixed SQL, independent of request parameters.
-invitationIdentity, invitationBytes :: Query
+invitationIdentity, invitationBytes, invitationLength :: Query
 #if defined(dbPostgres)
 postgres = True
 identityBackend = "postgresql"
 invitationIdentity = "upper(encode(r.agent_invitation_id, 'hex'))"
 invitationBytes = "inv_queue_info"
+invitationLength = "octet_length(inv_queue_info)"
 #else
 postgres = False
 identityBackend = "sqlite"
 invitationIdentity = "hex(r.agent_invitation_id)"
 invitationBytes = "CAST(inv_queue_info AS BLOB)"
+invitationLength = "length(CAST(inv_queue_info AS BLOB))"
 #endif
 
 -- Rewrite only storage keys in the embedded template. Comments, profile

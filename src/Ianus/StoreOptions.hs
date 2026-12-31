@@ -19,7 +19,7 @@ module Ianus.StoreOptions (withStoreOptions) where
 
 import Control.Monad (unless, when)
 import Data.ByteString qualified as B
-import Ianus.Config (Config, cfgEncrypted, cfgLinkRegistryMaxBytes, linkRegistryPath)
+import Ianus.Config (Config, cfgEncryptLinks, cfgEncrypted, cfgLinkRegistryMaxBytes, linkRegistryPath)
 import Ianus.LinkRegistry (LinkRegistry)
 import Ianus.Security (reject)
 import Ianus.Storage
@@ -41,7 +41,6 @@ import System.Posix.IO (OpenFileFlags (..), OpenMode (ReadOnly, WriteOnly), clos
 import System.Posix.Unistd (fileSynchronise)
 #else
 import Data.ByteArray qualified as BA
-import Ianus.Config (cfgEncryptLinks)
 import Ianus.LinkRegistry (hasRegisteredLinks, linkCredential, withLinkRegistryKey)
 import Simplex.Messaging.Agent.Store.SQLite.DB (TrackQueries (TQOff))
 #endif
@@ -55,6 +54,7 @@ withStoreOptions :: Config -> FilePath -> Bool -> Bool -> B.ByteString -> ChatDb
 #if defined(dbPostgres)
 withStoreOptions cfg prefix gateway requireExisting dsn defaults use = do
     when (cfgEncrypted cfg || B.null dsn) $ reject "PostgreSQL requires a connection credential and no SQLCipher identity key."
+    when (cfgEncryptLinks cfg) $ reject "PostgreSQL does not use SQLCipher link encryption."
     bound <- inspectPostgresDirectory prefix
     when (requireExisting && not bound) $ reject "PostgreSQL requires an initialized identity."
     when gateway $ forM_ ["", ".established", "-journal", "-wal", "-shm", ".bak"] $ \suffix -> do

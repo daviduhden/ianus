@@ -88,12 +88,13 @@ import Ianus.Database (identityBackend, postgres)
 import Ianus.Personality (PersonalityConfig (..), defaultPersonalityConfig)
 import Ianus.Public.Language (Language (English), parseLanguage)
 import Ianus.Security (AdminError (..), readPrivateCredential, readTrustedInput)
+import Ianus.Upstream (encodeBytes)
 import Simplex.Chat.Library.Commands (mkValidName)
 import Simplex.Chat.Operators (presetServerAddress)
 import Simplex.Chat.Operators.Presets (allPresetServers, fluxXFTPServers)
 import Simplex.FileTransfer.Client.Presets (defaultXFTPServers)
 import Simplex.Messaging.Crypto (KeyHash (..), sha3_256)
-import Simplex.Messaging.Encoding.String (strDecode, strEncode)
+import Simplex.Messaging.Encoding.String (strDecode)
 import Simplex.Messaging.Protocol (
     ProtoServerWithAuth (..),
     ProtocolServer (..),
@@ -284,7 +285,7 @@ serverList creds strict s k defaultPort = do
                     names = map canonicalServerHost $ NE.toList hosts
                     merged = ProtoServerWithAuth (first{host = hosts}) auth
                 require (length names <= hostLimit && length (nub names) == length names) "Duplicate or excessive server aliases."
-                require (B.length (strEncode merged) <= 4096) "Combined server URI exceeds its size limit."
+                require (B.length (encodeBytes merged) <= 4096) "Combined server URI exceeds its size limit."
                 pure $ before ++ (merged : after)
     one item = do
         (uri, private) <- case T.stripPrefix "credential:" $ T.pack item of

@@ -25,12 +25,16 @@ import Data.Int (Int64)
 import Data.Text (Text)
 import Data.Time.Clock (getCurrentTime)
 import Ianus.Contact (currentRequestConnection)
-import Ianus.Database (invitationBytes, invitationIdentity)
+import Ianus.Database (Only (..), invitationBytes, invitationIdentity, invitationLength)
 import Ianus.Public.Command (GroupRequest (GroupLinkRequest), PublicOperation (DirectCommand, GroupCommand))
 import Ianus.Public.Source.State (Transfer (..), storedTransfer)
 import Ianus.Security (AdminError)
 import Ianus.Storage
-import Simplex.Chat.Options.DB (ChatDbOpts (..), agentSuffix, chatDBFunctions, chatSuffix, toDBOpts)
+import Ianus.Upstream (toDBOptsForIanus)
+#ifndef dbPostgres
+import Ianus.Upstream (openMemoryStore)
+#endif
+import Simplex.Chat.Options.DB (ChatDbOpts (..), agentSuffix, chatDBFunctions, chatSuffix)
 import Simplex.Chat.Store (createChatStore, withTransaction)
 import Simplex.Chat.Store.Profiles (createUserRecordAt, getUsers)
 import Simplex.Chat.Types (AgentUserId (..), User (User, activeUser, userId), aUserId, profileFromName)
@@ -133,8 +137,8 @@ checkMigration options = do
         checked = either (const $ fail "Disposable store migration failed.") pure
         openPair :: ChatDbOpts -> (DBStore -> DBStore -> IO a) -> IO a
         openPair opts use =
-            bracket (createChatStore (toDBOpts opts chatSuffix False chatDBFunctions) migration >>= checked) closeDBStore $ \chat ->
-                bracket (createAgentStore (toDBOpts opts agentSuffix False []) migration >>= checked) closeDBStore $ use chat
+            bracket (createChatStore (toDBOptsForIanus opts chatSuffix False chatDBFunctions) migration >>= checked) closeDBStore $ \chat ->
+                bracket (createAgentStore (toDBOptsForIanus opts agentSuffix False []) migration >>= checked) closeDBStore $ use chat
     (uid, aid) <- openPair options $ \chat agent -> do
         unless (dbNew chat && dbNew agent) $ fail "Expected two new disposable stores."
         checkNewStore chat
@@ -168,6 +172,20 @@ checkMissingRequests chat uid = do
                 Right _ -> fail "An absent chat item authorized a reply."
     denied $ DirectCommand 1 "/invite"
     denied $ GroupCommand 1 1 "@Porta /link" (GroupLinkRequest Nothing False)
+    _ <-
+        withTransaction chat $ \db ->
+            DB.query
+                db
+                ( "SELECT "
+                    <> invitationBytes
+                    <> " FROM groups WHERE user_id=? AND group_id=? AND use_relays=0"
+                    <> " AND business_chat IS NULL AND "
+                    <> invitationLength
+                    <> " BETWEEN 1 AND 65536"
+                )
+                (uid, 1 :: Int64) ::
+                IO [Only B.ByteString]
+    pure ()
 
 -- No worker runs against these disposable stores. Check the actual MQ
 -- column types, the ownership filter and a cancellation during encryption.
@@ -387,5 +405,5 @@ importedTransfers _ = memory $ \chat -> memory $ \agent -> do
     DB.execute_ agent "INSERT INTO deleted_snd_chunk_replicas VALUES (1)"
     deny
   where
-    memory = bracket (DB.open ":memory:" TQOff) DB.close
+    memory = bracket openMemoryStore DB.close
 #endif

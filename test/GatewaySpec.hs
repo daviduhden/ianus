@@ -52,6 +52,7 @@ import Ianus.Public.Session (serialized)
 import Ianus.Security (AdminError (..))
 import Ianus.Simplex
 import Ianus.Storage (addressRevoked, clearRevocation, databasePrefix, recordRevocation)
+import Ianus.Upstream (encodeBytes)
 import ProfileIntegration (profileIntegration)
 import Simplex.Chat.Controller (ChatCommand (APIAddMember, APIConnect, APICreateGroupLink, APIDeleteChat, APIDeleteGroupLink, APIListGroups, APIListMembers, APIMembersRole, APINewGroup, APISendMessages, APISetChatItemTTL, APISetChatTTL, APIShowMyAddress, APIUpdateChatItem, APIUpdateGroupProfile, ListContacts, ShowActiveUser), ChatController (chatStore), ChatDeleteMode (CDMFull), ChatResponse (CRActiveUser, CRChatItemUpdated, CRCmdOk, CRContactsList, CRGroupCreated, CRGroupLinkCreated, CRGroupLinkDeleted, CRGroupMembers, CRGroupUpdated, CRGroupsList, CRMembersRoleUser, CRNewChatItems, CRSentConfirmation, CRSentGroupInvitation, CRSentInvitation, CRUserContactLink), ComposedMessage (ComposedMessage), SendRef (SRDirect, SRGroup), UpdatedMessage (UpdatedMessage))
 import Simplex.Chat.Library.Commands (execGuardedChatCommand)
@@ -66,7 +67,7 @@ import Simplex.Chat.Types.Shared (GroupMemberRole (GRAdmin, GRMember, GRObserver
 import Simplex.Messaging.Agent.Protocol (ACreatedConnLink (ACCL), ConnReqUriData (crSmpQueues), ConnectionMode (CMInvitation), ConnectionRequestUri (CRInvitationUri), CreatedConnLink (CCLink), SConnectionMode (SCMContact, SCMInvitation), SMPQueue (qServer), simplexConnReqUri)
 import Simplex.Messaging.Agent.Store.DB qualified as DB
 import Simplex.Messaging.Crypto (KeyHash (..))
-import Simplex.Messaging.Encoding.String (strDecode, strEncode)
+import Simplex.Messaging.Encoding.String (strDecode)
 import Simplex.Messaging.Protocol (ProtoServerWithAuth (..), ProtocolServer (keyHash))
 import System.Directory (doesPathExist, removeFile)
 import System.FilePath ((</>))
@@ -149,7 +150,7 @@ runGatewayTests example root = do
                         -- Chat reads NULL as Member. Reopening must keep the URI.
                         withTransaction (chatStore cc) $ \db ->
                             DB.execute db "UPDATE user_contact_links SET group_link_member_role=NULL WHERE user_id=? AND group_id=?" (peerUid, gid)
-                        pure (gid, strEncode $ simplexConnReqUri uri)
+                        pure (gid, encodeBytes $ simplexConnReqUri uri)
                     _ -> fail "Could not provision the disposable group link."
             _ -> fail "Could not create the disposable restored-group fixture."
     groupResult <- try (withGateway config (root </> "imported-group") key True (const $ pure ())) :: IO (Either AdminError ())

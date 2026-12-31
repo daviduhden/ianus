@@ -129,6 +129,7 @@ import Ianus.RateLimit (Limiter, QueueResult (..), SourceWindow, admit, admitSou
 import Ianus.Security qualified as Security
 import Ianus.Simplex.Command (sendChatCmd, sendGuardedDirect, sendGuardedGroupCmd)
 import Ianus.Storage (databasePrefix)
+import Ianus.Upstream (encodeBytes)
 import Simplex.Chat.Controller (ChatCommand (APIAcceptContact, APIAddContact, APICreateMyAddress, APIDeleteChat, APIDeleteMyAddress, APIGetChat, APIRejectContact, APISendMessages, APISetAddressSettings, APIShowMyAddress), ChatController (ChatController, chatStore, outputQ), ChatDeleteMode (CDMFull), ChatError (ChatErrorStore), ChatEvent (CEvtMemberRole, CEvtNewChatItems, CEvtReceivedContactRequest, CEvtReceivedGroupInvitation, CEvtReceivedGroupInvitationViaGroup, CEvtSubscriptionStatus, CEvtUserJoinedGroup, groupInfo, member), ChatPagination (CPLast), ChatResponse (CRAcceptingContactRequest, CRApiChat, CRContactConnectionDeleted, CRContactDeleted, CRContactRequestRejected, CRInvitation, CRNewChatItems, CRUserContactLink, CRUserContactLinkCreated, CRUserContactLinkDeleted, CRUserContactLinkUpdated), ComposedMessage (ComposedMessage), SendRef (SRDirect, SRGroup))
 import Simplex.Chat.Messages (AChat (AChat), AChatItem (AChatItem), CChatItem (CChatItem), CIMeta (CIMeta, itemDeleted, itemId), Chat (Chat, chatInfo, chatItems), ChatInfo (DirectChat, GroupChat), ChatItem (ChatItem, content, file, meta), ChatRef (ChatRef), ChatType (CTContactConnection, CTDirect), SChatType (SCTDirect, SCTGroup))
 import Simplex.Chat.Messages.CIContent (CIContent (CIRcvMsgContent), SMsgDirection (SMDRcv, SMDSnd))
@@ -140,7 +141,6 @@ import Simplex.Chat.Types.Shared (GroupMemberRole)
 import Simplex.Messaging.Agent.Protocol (ConnReqUriData (crSmpQueues), ConnectionRequestUri (CRContactUri, CRInvitationUri), CreatedConnLink (CCLink), SMPQueue (qServer), UserId, simplexConnReqUri)
 import Simplex.Messaging.Agent.Store.Common (DBStore)
 import Simplex.Messaging.Agent.Store.DB qualified as DB
-import Simplex.Messaging.Encoding.String (strEncode)
 import Simplex.Messaging.Protocol (SMPServer)
 import System.Timeout (timeout)
 
@@ -219,7 +219,7 @@ requireAddressAllowed cfg address =
 exportAddress :: LinkRegistry -> Config -> UserContactLink -> IO Text
 exportAddress registry cfg address@UserContactLink{connLinkContact = CCLink uri _} = do
     requireAddressAllowed cfg address
-    uriText <- either (const $ fail "Invalid address encoding.") pure (decodeUtf8' $ strEncode uri)
+    uriText <- either (const $ fail "Invalid address encoding.") pure (decodeUtf8' $ encodeBytes uri)
     recordLink registry ContactLink uriText
     pure uriText
 
@@ -350,7 +350,7 @@ issueInvitation (Gateway cfg cc@ChatController{chatStore} _ uid _ (limiter, _, r
                 if all (invitationServerAllowed cfg . qServer) (crSmpQueues details)
                     then
                         ( do
-                            link <- either (const $ Security.reject "Invalid invitation encoding.") pure (decodeUtf8' $ strEncode $ simplexConnReqUri uri)
+                            link <- either (const $ Security.reject "Invalid invitation encoding.") pure (decodeUtf8' $ encodeBytes $ simplexConnReqUri uri)
                             recordNewLink registry link
                             atomically $ modifyTVar' (deliveryNotes signals) (Map.delete pccConnId)
                             pure (pccConnId, link)
@@ -374,7 +374,7 @@ reconcilePendingInvitations (Gateway _ ChatController{chatStore} _ uid mutex (_,
         walk rows
     walk [] = pure ()
     walk ((ident, uri) : rest) = do
-        link <- either (const $ Security.reject "Invalid stored invitation encoding.") pure (decodeUtf8' $ strEncode $ simplexConnReqUri uri)
+        link <- either (const $ Security.reject "Invalid stored invitation encoding.") pure (decodeUtf8' $ encodeBytes $ simplexConnReqUri uri)
         recordLink registry GeneratedLink link
         if null rest then page ident else walk rest
 

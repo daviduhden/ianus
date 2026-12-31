@@ -80,6 +80,7 @@ library
     Ianus.Security
     Ianus.Simplex
     Ianus.Storage
+    Ianus.Upstream
   other-modules: Paths_ianus, Ianus.Diagnostic, Ianus.Group.Authorization, Ianus.Contact.Admission, Ianus.Simplex.Command, Ianus.StoreOptions, Ianus.Public.Source
   if flag(client_postgres)
     other-modules: Ianus.LinkRegistry.Postgres

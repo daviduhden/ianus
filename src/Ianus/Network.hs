@@ -12,6 +12,7 @@
 -- You should have received a copy of the
 -- GNU Affero General Public License along with this program.
 -- If not, see <https://www.gnu.org/licenses/>.
+{-# LANGUAGE CPP #-}
 {-# LANGUAGE DuplicateRecordFields #-}
 
 module Ianus.Network (defaultControllerOptions, networkConfig, networkOptions, integrationSafe) where
@@ -93,7 +94,7 @@ networkConfig config chat =
         , C.presetDomains = []
         , C.storeServiceAddress = Nothing
         , C.webPreviewConfig = Nothing
-        , C.agentConfig = agent{A.tcpPort = Nothing, A.reconnectInterval = retry}
+        , C.agentConfig = configuredAgent agent retry
         }
   where
     agent = C.agentConfig chat
@@ -118,6 +119,17 @@ networkConfig config chat =
             , Retry.increaseAfter = 0
             , Retry.maxInterval = fromIntegral (cfgRetryMax config) * 1000000
             }
+
+-- Newer SimpleXMQ defaults to an effectively unbounded message queue.
+-- Keep the previously bounded queue size for the long-running bot.
+configuredAgent :: A.AgentConfig -> Retry.RetryInterval -> A.AgentConfig
+#if defined(upstreamMsgQLimit)
+configuredAgent agent retry =
+    agent{A.tcpPort = Nothing, A.reconnectInterval = retry, A.msgQLimit = Just (A.tbqSize agent)}
+#else
+configuredAgent agent retry =
+    agent{A.tcpPort = Nothing, A.reconnectInterval = retry}
+#endif
 
 -- The live fixture requires every configured relay alias to be numeric
 -- loopback. This tests the initial configuration only. It cannot constrain
