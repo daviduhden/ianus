@@ -53,10 +53,35 @@ jobs:
           persist-credentials: false
       - name: Prepare and reproduce the selected sources
         id: lock
+        shell: bash
         env:
           CHAT_REV: ${{ inputs.chat }}
           MQ_REV: ${{ inputs.mq }}
-        run: sh .github/prepare.sh postgresql
+        run: |
+          set -o pipefail
+          log="$RUNNER_TEMP/prepare-postgresql.log"
+          sh .github/prepare.sh postgresql 2>&1 | tee "$log"
+      - name: Summarize a preparation failure
+        if: ${{ failure() && steps.lock.outcome == 'failure' }}
+        shell: bash
+        run: |
+          {
+            echo "### SimpleX source preparation failed (postgresql)"
+            echo "Recorded revisions at $GITHUB_SHA:"
+            sed 's/^/    /' simplex.lock || true
+            echo "Recent preparation diagnostics:"
+            tail -n 20 "$RUNNER_TEMP/prepare-postgresql.log" |
+              sed 's/^/    /' || true
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep preparation diagnostics
+        if: ${{ failure() && steps.lock.outcome == 'failure' }}
+        # yamllint disable-line rule:line-length
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: postgresql-prepare-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/prepare-postgresql.log
+          if-no-files-found: warn
+          retention-days: 14
       - name: Keep the source manifest
         # yamllint disable-line rule:line-length
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2

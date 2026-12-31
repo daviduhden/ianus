@@ -37,8 +37,9 @@ postgresql)
 esac
 
 echo "::group::Install native dependencies"
-sudo apt-get -o Acquire::Retries=3 update
-sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends "$@"
+export DEBIAN_FRONTEND=noninteractive
+sudo -E apt-get -o Acquire::Retries=3 update
+sudo -E apt-get -o Acquire::Retries=3 install -y --no-install-recommends "$@"
 dpkg-query -W "$@"
 echo "::endgroup::"
 
@@ -46,7 +47,7 @@ echo "::group::Select pinned Haskell tools"
 export GHCUP_SKIP_UPDATE_CHECK=1 GHCUP_INSTALL_BASE_PREFIX="$RUNNER_TEMP"
 ghcup="$RUNNER_TEMP/ghcup"
 download_tool_input() {
-	curl -q -fsSL --retry 4 --retry-connrefused --connect-timeout 30 \
+	curl -q -fsSL --show-error --retry 4 --retry-connrefused --connect-timeout 30 \
 		--max-time 180 --proto '=https' --proto-redir '=https' "$@"
 }
 download_tool_input https://downloads.haskell.org/~ghcup/0.2.6.2/x86_64-linux-ghcup-0.2.6.2 -o "$ghcup"

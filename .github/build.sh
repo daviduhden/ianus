@@ -18,6 +18,9 @@
 set -eu
 backend=$1
 project=$2
+if test "$backend" != postgresql; then
+	unset IANUS_CI_PG_SOCKET
+fi
 cat vendor/current/sources.lock
 echo "Updating the package index for $backend"
 cabal update --project-file="$project"
@@ -46,21 +49,25 @@ fi
 echo "Compiling the $backend executable and both test suites"
 cabal build "$@" ianus:exe:ianus ianus:test:ianus-unit ianus:test:ianus-integration
 python3 -B scripts/build-record.py check-backend "$backend"
-python3 -B scripts/build-record.py evidence "$backend"
-binary=$(cabal list-bin "$@" ianus:exe:ianus)
-# Capture the selected plan before another Cabal invocation can replace it.
 stage=$(mktemp -d /tmp/ianus.XXXXXXXX)
+pgbin=
 cleanup_build() {
-	if test -f "$stage/pgdata/postmaster.pid"; then
-		"$pgbin/pg_ctl" -D "$stage/pgdata" -w -m fast stop
+	if test -n "$pgbin" && test -f "$stage/pgdata/postmaster.pid"; then
+		"$pgbin/pg_ctl" -D "$stage/pgdata" -w -m fast stop >/dev/null 2>&1 || true
 	fi
 	rm -rf -- "${stage:?}"
 }
 trap cleanup_build EXIT
+# Keep the solved plan that produced the tested executable and suites before
+# another Cabal command, such as list-bin, can replace it.
+plan="$stage/plan.json"
+cp dist-newstyle/cache/plan.json "$plan"
+python3 -B scripts/build-record.py evidence "$backend" --plan "$plan"
+binary=$(cabal list-bin "$@" ianus:exe:ianus)
 record="$stage/build.cdx.json"
 dpkg-query -W -f='${db:Status-Status} ${binary:Package} ${Version}\n' >"$stage/packages"
-awk '$1 == "installed" {print $2, $3}' "$stage/packages" >"$stage/native.txt"
-python3 -B scripts/build-record.py inventory --revision "$GITHUB_SHA" \
+awk '$1 == "installed" {print $2, $3}' "$stage/packages" | LC_ALL=C sort -u >"$stage/native.txt"
+python3 -B scripts/build-record.py inventory --plan "$plan" --revision "$GITHUB_SHA" \
 	--environment "${ImageOS:?}-${ImageVersion:?}" --native "$stage/native.txt" \
 	--binary "$binary" >"$record"
 version=$("$binary" version)

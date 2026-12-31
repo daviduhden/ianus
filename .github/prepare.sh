@@ -27,12 +27,13 @@ fi
 echo "Preparing revisions for $1"
 cat simplex.lock
 scripts/prepare-sources.sh
-selection=$(stat -c '%d:%i' vendor/current)
+test -f vendor/current/upstream.project
+selection=$(stat -c '%d:%i:%y' vendor/current)
 cp vendor/current/sources.lock "$RUNNER_TEMP/sources.lock"
 echo "Checking repeat preparation for $1"
 scripts/prepare-sources.sh
 cmp "$RUNNER_TEMP/sources.lock" vendor/current/sources.lock
-if test "$(stat -c '%d:%i' vendor/current)" != "$selection"; then
+if test "$(stat -c '%d:%i:%y' vendor/current)" != "$selection"; then
 	echo "Repeat preparation replaced the source selection for $1" >&2
 	exit 1
 fi
@@ -56,17 +57,30 @@ cp -a scripts patches vendor simplex.lock ianus.cabal cabal.project cabal.projec
 		fi
 	}
 	sh scripts/prepare-sources.sh --verify
-	cp simplex.lock pins
+	cp -a simplex.lock simplex.lock.keep
 	printf '\n' >>simplex.lock
 	reject_snapshot "Source manifest must start with simplex.lock"
-	mv pins simplex.lock
+	cp -a simplex.lock.keep simplex.lock
 	touch vendor/current/unexpected.rej
 	reject_snapshot "Patch residue at unexpected.rej"
 	rm vendor/current/unexpected.rej
+	cp -a vendor/current/simplex-chat/simplex-chat.cabal chat.cabal.keep
 	printf '\n' >>vendor/current/simplex-chat/simplex-chat.cabal
 	reject_snapshot "Prepared source tree changed"
+	cp -a chat.cabal.keep vendor/current/simplex-chat/simplex-chat.cabal
+	cp -a vendor/current/upstream.project upstream.project.keep
+	printf '\n' >>vendor/current/upstream.project
+	reject_snapshot "Prepared source tree changed"
+	cp -a upstream.project.keep vendor/current/upstream.project
+	cp -a vendor/current/sources.lock sources.lock.keep
 	printf '\n' >>vendor/current/sources.lock
 	reject_snapshot "Source record differs from snapshot name"
+	cp -a sources.lock.keep vendor/current/sources.lock
+	cp -a ianus.cabal ianus.cabal.keep
+	printf '\n' >>ianus.cabal
+	reject_snapshot "Preparation input changed: ianus.cabal"
+	cp -a ianus.cabal.keep ianus.cabal
+	sh scripts/prepare-sources.sh --verify
 )
 # Bind the backend output to the actual first two records, even if both
 # jobs accidentally prepared the same stale pair.

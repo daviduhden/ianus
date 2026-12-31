@@ -42,9 +42,16 @@ jobs:
           cat current
           select_revision() {
             local url="https://github.com/simplex-chat/$2.git"
-            local row sha
+            local row sha attempt=1
             echo "Resolving $url refs/heads/master"
-            row=$(git ls-remote --exit-code "$url" refs/heads/master)
+            until row=$(git ls-remote --exit-code "$url" refs/heads/master); do
+              if (( attempt >= 3 )); then
+                echo "::error::Failed to resolve $url after $attempt attempts"
+                exit 1
+              fi
+              sleep "$((attempt * 5))"
+              attempt=$((attempt + 1))
+            done
             sha=${row%%$'\t'*}
             [[ $sha =~ ^[0-9a-f]{40}$ ]]
             [[ $row == "$sha"$'\t'refs/heads/master ]]
@@ -138,6 +145,8 @@ jobs:
     name: Record the tested revisions
     needs: [resolve, verify]
     if: >-
+      github.ref == 'refs/heads/main' &&
+      needs.resolve.result == 'success' &&
       needs.verify.result == 'success' &&
       needs.resolve.outputs.changed == 'true'
     runs-on: ubuntu-latest
@@ -159,7 +168,7 @@ jobs:
                 fileChanges: {additions: [
                   {path: "simplex.lock", contents: $data}
                 ]}
-              }) { commit { url } }
+              }) { commit { oid url } }
             }
           GH_TOKEN: ${{ github.token }}
           CHAT: ${{ needs.resolve.outputs.chat }}
@@ -170,7 +179,13 @@ jobs:
           printf '%s simplex-chat\n%s simplexmq\n' "$CHAT" "$MQ" > candidate
           [[ $EXPECTED =~ ^[0-9a-f]{64}$ ]]
           echo "$EXPECTED  candidate" | sha256sum --check -
-          gh api graphql -f query="$QUERY" \
+          result=$(gh api graphql -f query="$QUERY" \
             -f repo="$GITHUB_REPOSITORY" -f head="$GITHUB_SHA" \
-            -f data="$(base64 -w0 candidate)" \
-            --jq .data.createCommitOnBranch.commit.url
+            -f data="$(base64 -w0 candidate)")
+          oid=$(jq -r \
+            '.data.createCommitOnBranch.commit.oid // empty' <<<"$result")
+          url=$(jq -r \
+            '.data.createCommitOnBranch.commit.url // empty' <<<"$result")
+          [[ $oid =~ ^[0-9a-f]{40}$ && $url == https://github.com/* ]]
+          printf 'Published %s simplex-chat %s simplexmq at %s\n' \
+            "$CHAT" "$MQ" "$url"

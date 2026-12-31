@@ -298,6 +298,9 @@ def inventory(args):
             "binary-sha256": digest(args.binary),
             "project-sha256": digest(ROOT / "cabal.project"),
             "sqlcipher-c-sha256": digest(CURRENT / "direct-sqlcipher/cbits/sqlite3.c"),
+            "sqlcipher-wrapper-sha256": digest(
+                CURRENT / "direct-sqlcipher/cbits/direct-sqlcipher.c"
+            ),
         }
     )
     # The Hackage index timestamp and repository pins live in the project
@@ -437,7 +440,7 @@ def guarded(command):
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         lock = CURRENT / "sources.lock"
         before = (CURRENT.resolve(), digest(lock), read_lock())
-        result = subprocess.run(command, cwd=ROOT, pass_fds=(fd,), check=False)
+        result = subprocess.run(command, cwd=ROOT, check=False)
         require(
             before == (CURRENT.resolve(), digest(lock), read_lock()),
             "Source selection changed during build",
@@ -544,19 +547,32 @@ def main():
         return 0
     if args.command == "check-backend":
         plan = read_plan(args.plan)
+        read_lock()
         backend = check_backend(plan, args.backend)
+        local_names = SIMPLEX | {
+            "ianus",
+            "postgresql-simple",
+            "sqlcipher-simple",
+            "direct-sqlcipher",
+            "aeson",
+            "attoparsec-aeson",
+            "text-iso8601",
+            "yaml",
+        }
+        seen = set()
         for unit in plan["install-plan"]:
-            if unit["pkg-name"] in SIMPLEX | {
-                "ianus",
-                "postgresql-simple",
-                "sqlcipher-simple",
-                "direct-sqlcipher",
-                "aeson",
-                "attoparsec-aeson",
-                "text-iso8601",
-                "yaml",
-            }:
+            if unit["pkg-name"] in local_names:
                 validate_local(unit)
+                seen.add(unit["pkg-name"])
+        expected = set(SIMPLEX) | {"ianus", "aeson", "attoparsec-aeson", "text-iso8601", "yaml"}
+        if backend == "postgresql":
+            expected.add("postgresql-simple")
+        else:
+            expected.update({"direct-sqlcipher", "sqlcipher-simple"})
+        require(
+            expected <= seen,
+            "Missing local packages: " + ", ".join(sorted(expected - seen)),
+        )
         print(f"Verified {backend} for ianus, simplex-chat and simplexmq")
         return 0
     if args.command == "review":
@@ -575,6 +591,8 @@ if __name__ == "__main__":
         sys.exit(main())
     except (
         OSError,
+        RuntimeError,
+        RecursionError,
         subprocess.SubprocessError,
         KeyError,
         ValueError,
