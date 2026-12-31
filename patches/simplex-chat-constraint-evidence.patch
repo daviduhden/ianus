@@ -13,7 +13,7 @@
 # GNU Affero General Public License along with this program.
 # If not, see <https://www.gnu.org/licenses/>.
 diff --git a/src/Simplex/Chat/Library/Commands.hs b/src/Simplex/Chat/Library/Commands.hs
-index d3acd4d021a1..7bbdcc25f6df 100644
+index dbad3576face..8e873f35ff56 100644
 --- a/src/Simplex/Chat/Library/Commands.hs
 +++ b/src/Simplex/Chat/Library/Commands.hs
 @@ -34,7 +34,7 @@ import Data.ByteString.Char8 (ByteString)
@@ -44,7 +44,7 @@ index d3acd4d021a1..7bbdcc25f6df 100644
    SPXFTP -> u (map (AUS SDBStored) smpServers, updateSrvs xftpServers, map (AUCR SDBStored) chatRelays)
    where
 diff --git a/src/Simplex/Chat/Library/Internal.hs b/src/Simplex/Chat/Library/Internal.hs
-index 726ad38bd476..0d9fb5421416 100644
+index 97ff7cb25c09..4e201b4a7301 100644
 --- a/src/Simplex/Chat/Library/Internal.hs
 +++ b/src/Simplex/Chat/Library/Internal.hs
 @@ -34,6 +34,7 @@ import Data.ByteString.Char8 (ByteString)
@@ -67,7 +67,7 @@ index 726ad38bd476..0d9fb5421416 100644
        editTimeLimit = userEditTimeLimit $ toChatInfo cd
        meta = mkCIMeta ciId content itemText itemStatus Nothing sharedMsgId itemForwarded Nothing False itemTimed (justTrue live) userMention priority hasLink_ editTimeLimit currentTs itemTs forwardedByMember showGroupAsSender msgVerified currentTs currentTs
 diff --git a/src/Simplex/Chat/Operators.hs b/src/Simplex/Chat/Operators.hs
-index 8eebd4da1b6d..5c8b85f5fa33 100644
+index 4d03d6f163ff..fc0503ba4625 100644
 --- a/src/Simplex/Chat/Operators.hs
 +++ b/src/Simplex/Chat/Operators.hs
 @@ -26,6 +26,7 @@ import Data.Aeson (FromJSON (..), ToJSON (..))
@@ -108,7 +108,7 @@ index 8eebd4da1b6d..5c8b85f5fa33 100644
    SPXFTP -> useXFTP
 
 diff --git a/src/Simplex/Chat/Store/Messages.hs b/src/Simplex/Chat/Store/Messages.hs
-index 0789b5527fef..b446953f3d29 100644
+index dd4b02ace73a..2474c98b272f 100644
 --- a/src/Simplex/Chat/Store/Messages.hs
 +++ b/src/Simplex/Chat/Store/Messages.hs
 @@ -157,6 +157,7 @@ import Crypto.Random (ChaChaDRG)

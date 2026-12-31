@@ -12,9 +12,11 @@
 # You should have received a copy of the
 # GNU Affero General Public License along with this program.
 # If not, see <https://www.gnu.org/licenses/>.
+diff --git a/src/Simplex/Messaging/Protocol.hs b/src/Simplex/Messaging/Protocol.hs
+index 40aa2c70714a..9b302d41bf8e 100644
 --- a/src/Simplex/Messaging/Protocol.hs
 +++ b/src/Simplex/Messaging/Protocol.hs
-@@ -289,7 +289,7 @@
+@@ -291,7 +291,7 @@ import Simplex.Messaging.Server.QueueStore.QueueInfo
  import Simplex.Messaging.ServiceScheme
  import Simplex.Messaging.SimplexName (LabelHash, SimplexDomain (..), SimplexTLD (..), fullDomainName, labelHash)
  import Simplex.Messaging.Transport
@@ -23,44 +25,37 @@
  import Simplex.Messaging.Util (bshow, eitherToMaybe, safeDecodeUtf8, (<$?>))
  import Simplex.Messaging.Version
  import Simplex.Messaging.Version.Internal
-@@ -1340,7 +1340,7 @@
+@@ -1344,7 +1344,7 @@ instance ProtocolTypeI p => Encoding (ProtocolServer p) where
 
  instance ProtocolTypeI p => StrEncoding (ProtocolServer p) where
    strEncode ProtocolServer {scheme, host, port, keyHash} =
 -    strEncodeServer scheme (strEncode host) port keyHash Nothing
-+    strEncodeServer scheme host port keyHash Nothing
++    strEncodeServer scheme (encodeServerHost host port) port keyHash Nothing
    strP =
      serverStrP >>= \case
        (AProtocolServer _ srv, Nothing) -> either fail pure $ checkProtocolType srv
-@@ -1388,7 +1388,7 @@
+@@ -1392,7 +1392,7 @@ deriving instance Show AProtoServerWithAuth
 
  instance ProtocolTypeI p => StrEncoding (ProtoServerWithAuth p) where
    strEncode (ProtoServerWithAuth ProtocolServer {scheme, host, port, keyHash} auth_) =
 -    strEncodeServer scheme (strEncode host) port keyHash auth_
-+    strEncodeServer scheme host port keyHash auth_
++    strEncodeServer scheme (encodeServerHost host port) port keyHash auth_
    strP = (\(AProtoServerWithAuth _ srv) -> checkProtocolType srv) <$?> strP
 
  instance StrEncoding AProtoServerWithAuth where
-@@ -1425,12 +1425,18 @@
+@@ -1429,7 +1429,14 @@ legacyServerP = do
 
- legacyStrEncodeServer :: ProtocolTypeI p => ProtocolServer p -> ByteString
+ legacyStrEncodeServer :: ProtocolTypeI p => ProtocolServer p -> SizedBuilder
  legacyStrEncodeServer ProtocolServer {scheme, host, port, keyHash} =
 -  strEncodeServer scheme (strEncode $ L.head host) port keyHash Nothing
--
--strEncodeServer :: ProtocolTypeI p => SProtocolType p -> ByteString -> ServiceName -> C.KeyHash -> Maybe BasicAuth -> ByteString
--strEncodeServer scheme host port keyHash auth_ =
-+  strEncodeServer scheme (L.head host :| []) port keyHash Nothing
++  strEncodeServer scheme (encodeServerHost (L.head host :| []) port) port keyHash Nothing
 +
-+strEncodeServer :: ProtocolTypeI p => SProtocolType p -> NonEmpty TransportHost -> ServiceName -> C.KeyHash -> Maybe BasicAuth -> ByteString
-+strEncodeServer scheme hosts port keyHash auth_ =
-   strEncode scheme <> "://" <> strEncode keyHash <> maybe "" ((":" <>) . strEncode) auth_ <> "@" <> host <> portStr
-   where
-+    -- Only a final IPv6 alias adjacent to an explicit port needs brackets.
-+    -- Preserve other URI spellings and the plain host used by TLS and SOCKS.
-+    host = case L.last hosts of
-+      ipv6@(THIPv6 _) | not (null port) ->
-+        B.intercalate "," (map strEncode (L.init hosts) ++ ["[" <> strEncode ipv6 <> "]"])
-+      _ -> strEncode hosts
-     portStr = B.pack $ if null port then "" else ':' : port
++encodeServerHost :: NonEmpty TransportHost -> ServiceName -> SizedBuilder
++encodeServerHost hosts port =
++  case (L.last hosts, not (null port)) of
++    (ipv6@(THIPv6 _), True) ->
++      BB.joinWith ',' (map strEncode (L.init hosts) ++ ["[" <> strEncode ipv6 <> "]"])
++    _ -> strEncode hosts
 
- serverStrP :: Parser (AProtocolServer, Maybe BasicAuth)
+ strEncodeServer :: ProtocolTypeI p => SProtocolType p -> SizedBuilder -> ServiceName -> C.KeyHash -> Maybe BasicAuth -> SizedBuilder
+ strEncodeServer scheme host port keyHash auth_ =

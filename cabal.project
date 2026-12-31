@@ -12,6 +12,10 @@
 -- You should have received a copy of the
 -- GNU Affero General Public License along with this program.
 -- If not, see <https://www.gnu.org/licenses/>.
+
+-- Prepared by scripts/prepare-sources.sh for the selected upstream APIs.
+import: vendor/current/upstream.project
+
 with-compiler: ghc-9.14.2
 packages: . vendor/current/simplex-chat vendor/current/simplexmq vendor/current/aeson vendor/current/text-iso8601
           vendor/current/direct-sqlcipher vendor/current/sqlcipher-simple
@@ -33,6 +37,11 @@ package simplex-chat
 
 package simplexmq
     flags: +client_library
+
+source-repository-package
+    type: git
+    location: https://github.com/simplex-chat/base64-bytestring.git
+    tag: 7d4eb383db1ff7876331e8cc568eee199717429f
 
 source-repository-package
     type: git

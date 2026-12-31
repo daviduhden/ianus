@@ -1,0 +1,61 @@
+# Copyright (c) 2026, David Uhden Collado <david@uhden.dev>
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License
+# as published by the Free Software Foundation, version 3.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+# See the GNU Affero General Public License for more details.
+#
+# You should have received a copy of the
+# GNU Affero General Public License along with this program.
+# If not, see <https://www.gnu.org/licenses/>.
+diff --git a/src/Simplex/Messaging/Protocol.hs b/src/Simplex/Messaging/Protocol.hs
+index 33969e684de1..3a65aa186cab 100644
+--- a/src/Simplex/Messaging/Protocol.hs
++++ b/src/Simplex/Messaging/Protocol.hs
+@@ -290,7 +290,7 @@ import Simplex.Messaging.Server.QueueStore.QueueInfo
+ import Simplex.Messaging.ServiceScheme
+ import Simplex.Messaging.SimplexName (LabelHash, SimplexDomain (..), SimplexTLD (..), fullDomainName, labelHash)
+ import Simplex.Messaging.Transport
+-import Simplex.Messaging.Transport.Client (TransportHost, TransportHosts (..))
++import Simplex.Messaging.Transport.Client (TransportHost (THIPv6), TransportHosts (..))
+ import Simplex.Messaging.Util (bshow, eitherToMaybe, safeDecodeUtf8, (<$?>))
+ import Simplex.Messaging.Version
+ import Simplex.Messaging.Version.Internal
+@@ -1341,7 +1341,7 @@ instance ProtocolTypeI p => Encoding (ProtocolServer p) where
+
+ instance ProtocolTypeI p => StrEncoding (ProtocolServer p) where
+   strEncode ProtocolServer {scheme, host, port, keyHash} =
+-    strEncodeServer scheme (strEncode host) port keyHash Nothing
++    strEncodeServer scheme (encodeServerHost host port) port keyHash Nothing
+   strP =
+     serverStrP >>= \case
+       (AProtocolServer _ srv, Nothing) -> either fail pure $ checkProtocolType srv
+@@ -1389,7 +1389,7 @@ deriving instance Show AProtoServerWithAuth
+
+ instance ProtocolTypeI p => StrEncoding (ProtoServerWithAuth p) where
+   strEncode (ProtoServerWithAuth ProtocolServer {scheme, host, port, keyHash} auth_) =
+-    strEncodeServer scheme (strEncode host) port keyHash auth_
++    strEncodeServer scheme (encodeServerHost host port) port keyHash auth_
+   strP = (\(AProtoServerWithAuth _ srv) -> checkProtocolType srv) <$?> strP
+
+ instance StrEncoding AProtoServerWithAuth where
+@@ -1426,7 +1426,14 @@ legacyServerP = do
+
+ legacyStrEncodeServer :: ProtocolTypeI p => ProtocolServer p -> ByteString
+ legacyStrEncodeServer ProtocolServer {scheme, host, port, keyHash} =
+-  strEncodeServer scheme (strEncode $ L.head host) port keyHash Nothing
++  strEncodeServer scheme (encodeServerHost (L.head host :| []) port) port keyHash Nothing
++
++encodeServerHost :: NonEmpty TransportHost -> ServiceName -> ByteString
++encodeServerHost hosts port =
++  case (L.last hosts, not (null port)) of
++    (ipv6@(THIPv6 _), True) ->
++      B.intercalate "," (map strEncode (L.init hosts) ++ ["[" <> strEncode ipv6 <> "]"])
++    _ -> strEncode hosts
+
+ strEncodeServer :: ProtocolTypeI p => SProtocolType p -> ByteString -> ServiceName -> C.KeyHash -> Maybe BasicAuth -> ByteString
+ strEncodeServer scheme host port keyHash auth_ =

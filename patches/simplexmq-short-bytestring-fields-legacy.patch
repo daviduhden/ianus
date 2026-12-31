@@ -1,0 +1,42 @@
+# Copyright (c) 2026, David Uhden Collado <david@uhden.dev>
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License
+# as published by the Free Software Foundation, version 3.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+# See the GNU Affero General Public License for more details.
+#
+# You should have received a copy of the
+# GNU Affero General Public License along with this program.
+# If not, see <https://www.gnu.org/licenses/>.
+diff --git a/src/Simplex/Messaging/Agent/Store/SQLite/DB.hs b/src/Simplex/Messaging/Agent/Store/SQLite/DB.hs
+index 37ff6c8b2ecd..67cfa6213fc7 100644
+--- a/src/Simplex/Messaging/Agent/Store/SQLite/DB.hs
++++ b/src/Simplex/Messaging/Agent/Store/SQLite/DB.hs
+@@ -29,11 +29,9 @@ where
+
+ import Control.Concurrent.STM
+ import Control.Exception
+-import Control.Monad (when, (<$!>))
++import Control.Monad (when)
+ import qualified Data.Aeson.TH as J
+ import Data.ByteString (ByteString)
+-import Data.ByteString.Short (ShortByteString)
+-import qualified Data.ByteString.Short as SB
+ import Data.Int (Int64)
+ import Data.Map.Strict (Map)
+ import qualified Data.Map.Strict as M
+@@ -58,10 +56,6 @@ newtype BoolInt = BI {unBI :: Bool}
+ newtype Binary a = Binary {fromBinary :: a}
+   deriving newtype (FromField, ToField)
+
+-instance ToField ShortByteString where toField = toField . SB.fromShort
+-
+-instance FromField ShortByteString where fromField f = SB.toShort <$!> fromField f
+-
+ data Connection = Connection
+   { conn :: SQL.Connection,
+     track :: TrackQueries,

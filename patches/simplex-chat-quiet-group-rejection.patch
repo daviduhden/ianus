@@ -13,10 +13,10 @@
 # GNU Affero General Public License along with this program.
 # If not, see <https://www.gnu.org/licenses/>.
 diff --git a/src/Simplex/Chat/Controller.hs b/src/Simplex/Chat/Controller.hs
-index 494fb35925e9..d51fa7398c9e 100644
+index 28bb4f02a2ea..5c61c48d2f48 100644
 --- a/src/Simplex/Chat/Controller.hs
 +++ b/src/Simplex/Chat/Controller.hs
-@@ -268,11 +268,13 @@ data ChatHooks = ChatHooks
+@@ -270,11 +270,13 @@ data ChatHooks = ChatHooks
      -- it is called before the event is sent to the user (or to the UI).
      eventHook :: Maybe (ChatController -> Either ChatError ChatEvent -> IO (Either ChatError ChatEvent)),
      -- acceptMember hook can be used to accept or reject member connecting via group link without API calls
@@ -33,10 +33,10 @@ index 494fb35925e9..d51fa7398c9e 100644
  data PresetServers = PresetServers
    { operators :: NonEmpty PresetOperator,
 diff --git a/src/Simplex/Chat/Library/Subscriber.hs b/src/Simplex/Chat/Library/Subscriber.hs
-index f847604c9341..4e356e91f363 100644
+index 2516f83d8cbf..dbd858afb7f5 100644
 --- a/src/Simplex/Chat/Library/Subscriber.hs
 +++ b/src/Simplex/Chat/Library/Subscriber.hs
-@@ -1666,8 +1666,8 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
+@@ -1669,8 +1669,8 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                      dropRequest invId
                      messageWarning $ "processContactConnMessage (group " <> groupName' gInfo <> "): ignored join request because host is no longer admin"
                  | otherwise -> do
@@ -47,7 +47,7 @@ index f847604c9341..4e356e91f363 100644
                      Right (acceptance, useRole) -> do
                        let profileMode = ExistingIncognito <$> incognitoMembershipProfile gInfo
                        mem <- acceptGroupJoinRequestAsync user uclId g invId chatVRange p (Just reqHeader) xContactId_ Nothing welcomeMsgId_ acceptance useRole profileMode memberKey_ Nothing
-@@ -1675,6 +1675,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
+@@ -1678,6 +1678,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                        createInternalChatItem user (CDGroupRcv gInfo' scopeInfo mem') (CIRcvGroupEvent RGEInvitedViaGroupLink) Nothing
                        toView $ CEvtAcceptingGroupJoinRequestMember user gInfo' mem'
                      Left rjctReason

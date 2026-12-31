@@ -12,12 +12,14 @@
 # You should have received a copy of the
 # GNU Affero General Public License along with this program.
 # If not, see <https://www.gnu.org/licenses/>.
+diff --git a/src/Simplex/Messaging/Agent/RetryInterval.hs b/src/Simplex/Messaging/Agent/RetryInterval.hs
+index 4ddc220dafd5..a42eafce986f 100644
 --- a/src/Simplex/Messaging/Agent/RetryInterval.hs
 +++ b/src/Simplex/Messaging/Agent/RetryInterval.hs
-@@ -17,12 +17,13 @@
+@@ -17,12 +17,13 @@ module Simplex.Messaging.Agent.RetryInterval
    )
  where
- 
+
 -import Control.Concurrent (forkIO)
  import Control.Concurrent.STM (retry)
 -import Control.Monad (void)
@@ -29,9 +31,9 @@
 +import System.Random (randomRIO)
 +import qualified System.Timeout as Timeout
  import UnliftIO.STM
- 
+
  data RetryInterval = RetryInterval
-@@ -74,7 +75,9 @@
+@@ -74,7 +75,9 @@ withRetryForeground ri isForeground isOnline action = callAction 0 $ initialInte
        where
          loop = do
            -- limit delay to max Int value (~36 minutes on for 32 bit architectures)
@@ -42,7 +44,7 @@
            (wasForeground, wasOnline) <- atomically $ (,) <$> isForeground <*> isOnline
            reset <- atomically $ do
              foreground <- isForeground
-@@ -94,14 +97,14 @@
+@@ -94,14 +97,14 @@ withRetryInterval2 = withRetryWait2 $ liftIO . threadDelay'
  withRetryLock2 :: forall m. MonadIO m => RetryInterval2 -> TMVar () -> (RI2State -> (RetryIntervalMode -> m ()) -> m ()) -> m ()
  withRetryLock2 ri lock = withRetryWait2 wait ri
    where
@@ -62,6 +64,6 @@
 +          let chunk = min remaining (fromIntegral (maxBound :: Int))
 +          woke <- liftIO $ Timeout.timeout (fromIntegral chunk) (atomically $ takeTMVar lock)
 +          when (woke == Nothing) $ wait (remaining - chunk)
- 
+
  withRetryWait2 :: forall m. Monad m => (Int64 -> m ()) -> RetryInterval2 -> (RI2State -> (RetryIntervalMode -> m ()) -> m ()) -> m ()
  withRetryWait2 wait RetryInterval2 {riSlow, riFast} action =

@@ -13,10 +13,10 @@
 # GNU Affero General Public License along with this program.
 # If not, see <https://www.gnu.org/licenses/>.
 diff --git a/src/Simplex/Chat/Library/Commands.hs b/src/Simplex/Chat/Library/Commands.hs
-index d3acd4d021a1..9f8a6e489cd3 100644
+index dbad3576face..91517447a2c5 100644
 --- a/src/Simplex/Chat/Library/Commands.hs
 +++ b/src/Simplex/Chat/Library/Commands.hs
-@@ -473,7 +473,33 @@ parseChatCommand = A.parseOnly chatCommandP . B.dropWhileEnd isSpace
+@@ -474,7 +474,33 @@ parseChatCommand = A.parseOnly chatCommandP . B.dropWhileEnd isSpace
 
  -- | Chat API commands interpreted in context of a local zone
  processChatCommand :: StoreCxt -> NetworkRequestMode -> ChatCommand -> CM ChatResponse
@@ -51,7 +51,7 @@ index d3acd4d021a1..9f8a6e489cd3 100644
    ShowActiveUser -> withUser' $ pure . CRActiveUser
    CreateActiveUser NewUser {profile, pastTimestamp, userChatRelay, clientService} -> do
      forM_ profile $ \p@Profile {displayName, image} -> do
-@@ -777,13 +803,15 @@ processChatCommand cxt nm = \case
+@@ -778,13 +804,15 @@ processChatCommand cxt nm = \case
    APISendMessages sendRef live itemTTL sign cms -> withUser $ \user -> mapM_ assertAllowedContent' cms >> case sendRef of
      SRDirect chatId -> do
        mapM_ assertNoMentions cms
