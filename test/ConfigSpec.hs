@@ -27,6 +27,7 @@ import Data.Maybe (isJust, isNothing)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TEncoding
 import Data.Text.IO qualified as T
+import Ianus.Brand (defaultBotName, productName, productNameString)
 import Ianus.CLI (configSummary)
 import Ianus.Config
 import Ianus.CredentialFile (matchesServiceReadACL)
@@ -109,7 +110,15 @@ run = do
     check "duplicate keys rejected before decoding" $ invalid $ T.replace "source_enabled = true" "source_enabled = true\nsource_enabled = false" valid
     check "quoted and bare keys share one namespace" $ invalid $ T.replace "source_enabled = true" "source_enabled = true\n'source_enabled' = true" valid
     check "server lists require strings" $ invalid $ T.replace "notifications = []" "notifications = [1]" valid
+    check "shared product branding constants" $
+        productName == "IANUS" && productNameString == "IANUS" && defaultBotName == "IANUS"
     check "default SimpleX display name" $ cfgDisplayName cfg == "IANUS"
+    check "default SimpleX full name" $ cfgFullName cfg == "IANUS SimpleX Gateway"
+    check "default welcome names the product" $ "Welcome to IANUS!" `T.isInfixOf` cfgWelcomeMessage cfg
+    omittedName <- parse $ T.replace "display_name = \"IANUS\"\n" "" valid
+    check "omitted display name falls back to the product name" $ cfgDisplayName omittedName == "IANUS"
+    customName <- parse $ T.replace "display_name = \"IANUS\"" "display_name = \"CustomBot\"" valid
+    check "custom display name overrides the default" $ cfgDisplayName customName == "CustomBot"
     forM_
         [ ("max_groups = 100", 10000)
         , ("max_pending_group_invitations = 100", 10000)
@@ -290,10 +299,10 @@ run = do
     check "legacy description stays in native long field" $ T.null (cfgDescription old) && cfgBiography old == summary
     multiline <- parse withBio
     check "UTF-8 multiline biography" $ cfgBiography multiline == body
-    forM_ ["Ianus\x2028Gateway", "Ianus\x2029Gateway"] $ \name ->
+    forM_ ["IANUS\x2028Gateway", "IANUS\x2029Gateway"] $ \name ->
         check "single-line full name rejects Unicode separators"
             $ invalid
-            $ T.replace "Ianus SimpleX Gateway" name valid
+            $ T.replace "IANUS SimpleX Gateway" name valid
     check "short description bound" $ invalid $ T.replace summary (T.replicate 161 "界") valid
     check "long description bound" $ invalid $ T.replace body (T.replicate 2049 "界") withBio
     check "shorter retention policy" . (== 60) . cfgRetentionSeconds =<< parse (T.replace "retention_seconds = 3600" "retention_seconds = 60" valid)

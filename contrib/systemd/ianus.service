@@ -13,13 +13,13 @@
 # GNU Affero General Public License along with this program.
 # If not, see <https://www.gnu.org/licenses/>.
 [Unit]
-Description=Ianus SimpleX group invitation gateway
+Description=IANUS SimpleX group invitation gateway
 After=network.target
 StartLimitIntervalSec=1min
 StartLimitBurst=5
 
 [Service]
-# Ianus signals readiness once the gateway and control listener exist.
+# IANUS signals readiness once the gateway and control listener exist.
 # Relay connectivity can still change independently of local readiness.
 Type=notify
 NotifyAccess=main

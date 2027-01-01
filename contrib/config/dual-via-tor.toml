@@ -14,7 +14,7 @@
 # If not, see <https://www.gnu.org/licenses/>.
 [profile]
 display_name = "IANUS"
-full_name = "Ianus SimpleX Gateway"
+full_name = "IANUS SimpleX Gateway"
 # Short public description (up to 160 characters).
 description = "A self-hosted gateway for SimpleX Chat group invitations, with one configured SMP relay and one XFTP server."
 # Long public description (up to 2048 characters). TOML multiline strings are supported.
@@ -27,7 +27,7 @@ permanent_address = true
 auto_accept = true
 allow_incognito = true
 # Group mode suppresses the direct-contact welcome text below.
-welcome_message = "Welcome to Ianus!\n\n/invite - get a single-use invitation.\n/address - get my permanent address.\n/help - get started.\n\n_If your app handles slash commands locally, send !help._"
+welcome_message = "Welcome to IANUS!\n\n/invite - get a single-use invitation.\n/address - get my permanent address.\n/help - get started.\n\n_If your app handles slash commands locally, send !help._"
 
 [bot]
 # Reply language: en (US English), es (Spain), ru (Russian), zh (Simplified Chinese).

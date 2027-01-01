@@ -84,6 +84,7 @@ import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
+import Ianus.Brand (defaultBotName)
 import Ianus.Database (identityBackend, postgres)
 import Ianus.Personality (PersonalityConfig (..), defaultPersonalityConfig)
 import Ianus.Public.Language (Language (English), parseLanguage)
@@ -341,7 +342,7 @@ isOnionHost :: TransportHost -> Bool
 isOnionHost (THOnionHost _) = True
 isOnionHost _ = False
 
--- Local transport and advertised routes are independent. Ianus can reach
+-- Local transport and advertised routes are independent. IANUS can reach
 -- a relay via clearnet while a recipient reaches the same queue via Tor.
 data InvitationHosts = AnyHosts | ClearnetHosts | OnionHosts | DualHosts
 
@@ -524,7 +525,10 @@ decodeConfig :: Credentials -> ConfigTable -> Checked Config
 decodeConfig creds t = do
     known ["profile", "contact", "network", "servers", "proxy", "storage", "limits", "logging", "group", "bot", "administration", "personality"] ("configuration", t)
     p <- section t "profile" ["display_name", "full_name", "description", "biography", "image"]
-    cfgDisplayName <- string p "display_name"
+    cfgDisplayName <-
+        if M.member "display_name" (snd p)
+            then string p "display_name"
+            else pure defaultBotName
     cfgFullName <- string p "full_name"
     originalDescription <- string p "description"
     -- Existing configurations stored description in the long SimpleX field.
