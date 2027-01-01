@@ -13,7 +13,7 @@
 # GNU Affero General Public License along with this program.
 # If not, see <https://www.gnu.org/licenses/>.
 ---
-name: Build and test Ianus (PostgreSQL)
+name: Build and test IANUS (PostgreSQL)
 'on':
   workflow_dispatch:
   workflow_call:
@@ -43,7 +43,7 @@ jobs:
       pair: ${{ steps.lock.outputs.pair }}
       digest: ${{ steps.lock.outputs.digest }}
     steps:
-      - name: Check out Ianus
+      - name: Check out IANUS
         env:
           GIT_CONFIG_COUNT: '1'
           GIT_CONFIG_KEY_0: init.defaultBranch

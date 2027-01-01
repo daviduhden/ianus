@@ -1,6 +1,6 @@
 ---
 name: Bug report
-description: Report a non-sensitive problem with Ianus.
+description: Report a non-sensitive problem with IANUS.
 labels:
   - bug
 body:
@@ -16,7 +16,7 @@ body:
   - type: input
     id: environment
     attributes:
-      label: Ianus commit, platform and database backend
+      label: IANUS commit, platform and database backend
   - type: textarea
     id: behavior
     attributes:

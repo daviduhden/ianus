@@ -285,7 +285,7 @@ def read_plan(path):
 
 def inventory(args):
     plan = read_plan(args.plan)
-    require(re.fullmatch("[a-f0-9]{40}", args.revision), "Expected a full Ianus commit")
+    require(re.fullmatch("[a-f0-9]{40}", args.revision), "Expected a full IANUS commit")
     lock = read_lock()
     meta = {
         key: plan[key]
@@ -357,7 +357,7 @@ def inventory(args):
     require(seen == local, "Incomplete plan for local dependencies")
     require(
         any(c["type"] == "application" for c in components.values()),
-        "Missing Ianus executable",
+        "Missing IANUS executable",
     )
     require(
         all(dep in components for edge in edges for dep in edge["dependsOn"]),
@@ -481,8 +481,8 @@ def run_evidence(run):
     require(len(matches) == 1, "Expected exactly one build record")
     backend, *inputs = matches[0]
     names = {
-        "sqlite": "Build and test Ianus (SQLite3/SQLCipher)",
-        "postgresql": "Build and test Ianus (PostgreSQL)",
+        "sqlite": "Build and test IANUS (SQLite3/SQLCipher)",
+        "postgresql": "Build and test IANUS (PostgreSQL)",
     }
     require(metadata["workflowName"] == names[backend], "Unexpected workflow")
     print(run, metadata["conclusion"], metadata["headSha"], backend, *inputs)
