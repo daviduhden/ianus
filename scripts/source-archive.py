@@ -12,7 +12,7 @@
 # You should have received a copy of the
 # GNU Affero General Public License along with this program.
 # If not, see <https://www.gnu.org/licenses/>.
-"""Embedded in Ianus. Run inside a fresh, private per-request directory."""
+"""Embedded in IANUS. Run inside a fresh, private per-request directory."""
 
 import gzip
 import os

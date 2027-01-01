@@ -749,7 +749,7 @@ pendingGroups gw cursor = withGatewayController gw $ \cfg cc -> pendingIds cfg c
 
 -- An inbound invitation carries the peer's queue. Check its bounded
 -- encoding here. The configured invitation host policy applies to links
--- Ianus issues, so using it here would exclude peers on other relays.
+-- IANUS issues, so using it here would exclude peers on other relays.
 invitationPermitted :: ChatController -> Int64 -> Int64 -> IO Bool
 invitationPermitted cc uid gid = do
     rows <- withTransaction (chatStore cc) $ \db ->

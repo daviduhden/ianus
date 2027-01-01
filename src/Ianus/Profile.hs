@@ -36,6 +36,7 @@ import Data.Char (toLower)
 import Data.Maybe (fromMaybe, isJust)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
+import Ianus.Brand (productNameString)
 import Ianus.Config
 import Ianus.Security (printableName, readTrustedInput, reject)
 import Ianus.Simplex.Command (sendChatCmd)
@@ -128,7 +129,7 @@ createProfile controller initial = do
     let newUser = NewUser (Just initial) False (BoolDef False) (BoolDef False)
     sendChatCmd controller (CreateActiveUser newUser) >>= \case
         Right (CRActiveUser user) -> pure user
-        _ -> reject "Cannot create the Ianus profile."
+        _ -> reject $ "Cannot create the " ++ productNameString ++ " profile."
 
 -- Startup clears public address fields. Preserve badges and other preferences.
 managedProfile :: Profile -> Profile -> Profile

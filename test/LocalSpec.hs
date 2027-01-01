@@ -68,6 +68,12 @@ localTests = bracket (mkdtemp "/tmp/ianus-local-") removeDirectoryRecursive $ \d
         ["status", "version", "health", "diagnostics", "config", "storage", "address", "profile", "contacts", "invitation", "group", "channel", "operator", "limits", "transfers", "source", "personality"]
     assert "unknown help topic" $ commandHelp "private-no-such-topic" == Nothing
     assert "operator help alias" $ commandHelp "operator" == commandHelp "operators"
+    case commandHelp "group" of
+        Nothing -> fail "Missing group help for branding check."
+        Just helpText -> do
+            assert "help banner names the product" $ "IANUS" `T.isInfixOf` helpText
+            assert "help usage keeps the executable lowercase" $
+                "Usage: ianus " `T.isInfixOf` helpText && not ("Usage: IANUS" `T.isInfixOf` helpText)
     assert "malformed command" $ parseCommand "status\0" == Nothing
     assert "unconfirmed revocation" $ parseCommand "revoke" == Nothing
     assert "integer overflow" $ parseCommand "remove-confirmed 18446744073709551617" == Nothing

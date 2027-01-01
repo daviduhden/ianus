@@ -51,6 +51,7 @@ import Database.SQLite.Simple qualified as SQL
 #endif
 import Foreign.C.Error (throwErrnoIfMinus1Retry_)
 import Foreign.C.Types (CInt (..))
+import Ianus.Brand (productNameString)
 import Ianus.Database (Only)
 import Ianus.Security (ensurePrivateDirectory, reject)
 import Simplex.Messaging.Agent.Store.DB qualified as DB
@@ -104,7 +105,7 @@ requireEncryptionBackend = SQL.withConnection ":memory:" $ \db -> do
 #endif
 -- flock is tied to the open directory description. Closing an unrelated
 -- input handle cannot release it. Keep the historical record lock on its
--- separate file so earlier Ianus versions still see an occupied instance.
+-- separate file so earlier IANUS versions still see an occupied instance.
 withDirectoryLock :: FilePath -> IO a -> IO a
 withDirectoryLock dir action = do
     ensurePrivateDirectory dir
@@ -121,7 +122,7 @@ withDirectoryLock dir action = do
             setLock fd (WriteLock, AbsoluteSeek, 0, 0) `catchIOError` const (reject unavailable)
             action
   where
-    unavailable = "Cannot acquire the instance lock. Check the filesystem and other Ianus processes."
+    unavailable = "Cannot acquire the instance lock. Check the filesystem and other " ++ productNameString ++ " processes."
     dirFlags = defaultFileFlags{directory = True, nofollow = True, cloexec = True}
     fileFlags = defaultFileFlags{creat = Just 0o600, nofollow = True, cloexec = True, nonBlock = True}
 
@@ -226,7 +227,7 @@ data StoreState = FreshStores | ExistingStores | EstablishedStores
 inspectStores :: FilePath -> IO StoreState
 inspectStores prefix = do
     binding <- fileStatus (prefix <> ".postgres")
-    unless (null binding) $ reject "PostgreSQL identity found. Check the installed Ianus backend."
+    unless (null binding) $ reject $ "PostgreSQL identity found. Check the installed " ++ productNameString ++ " backend."
     inspectLocalPair prefix
 
 -- Never switch an existing identity to another backend in place.

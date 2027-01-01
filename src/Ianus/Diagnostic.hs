@@ -18,6 +18,7 @@ module Ianus.Diagnostic (ControlFailure (..), classifyFailure, publicReason, red
 
 import Data.ByteString qualified as B
 import Data.ByteString.Char8 qualified as C
+import Ianus.Brand (productNameString)
 import Ianus.InvitationRole (RoleError (..), roleError)
 
 -- Only exact safe diagnostics may cross the socket. An unknown failure
@@ -64,7 +65,7 @@ classifyFailure msg
         , "Operator not found."
         , "Operator limit reached."
         , "A single active direct connection is required."
-        , "This operation requires a current Ianus CLI."
+        , "This operation requires a current " <> C.pack productNameString <> " CLI."
         , "The permanent address is revoked."
         , "Group invitation mode is disabled."
         , "Multiple eligible groups. Use 'ianus group link ID'."

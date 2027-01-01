@@ -163,7 +163,20 @@ commandParityTests = do
         check "SimpleX split the private invitation list action." $ elem "invite list" (actions menu)
         check "Private command menu has no descriptions." $ all (flip T.isInfixOf menu) ["/info - ", "/invite - ", "/privacy - "]
         check "Private help leaked operator capabilities." $ not (T.isInfixOf "/admin" menu) && T.isInfixOf "/contacts show ID" privateAdmin && not (T.isInfixOf "/contacts remove" privateAdmin)
-        check "Missing direct information." $ maybe False (T.isInfixOf "**Ianus**") (directInformation lang "!about")
+        check "Missing direct information." $ maybe False (T.isInfixOf "**IANUS**") (directInformation lang "!about")
+        let brandedReplies =
+                [ L.roleMessage lang UnsupportedRole
+                , L.render lang L.Responding
+                , L.render lang L.About
+                , L.render lang L.PublicStatus
+                , L.render lang L.Privacy
+                , L.render lang L.Intro
+                ]
+        check "Localized replies use the official product name." $ all (T.isInfixOf "IANUS") brandedReplies
+        check "Localized replies keep legacy product capitalization." $ not $ any (T.isInfixOf "Ianus") brandedReplies
+        check "Version information uses the official product name." $
+            maybe False (T.isPrefixOf "IANUS version ") (information lang "!version")
+        check "Private info help uses the official product name." $ "IANUS" `T.isInfixOf` directHelp lang [] "info"
         forM_ ["", "commands", "language", "invite", "info", "address", "admin", "notifications", "privacy"] $ \topic -> do
             let text = directHelp lang [minBound .. maxBound] topic
             check "Private help exceeds chat limit." $ not (T.null text) && B.length (TE.encodeUtf8 text) <= 4096

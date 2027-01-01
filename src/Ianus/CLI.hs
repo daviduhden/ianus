@@ -31,6 +31,7 @@ import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Text.IO qualified as T
 import Data.Version (showVersion)
+import Ianus.Brand (productNameString)
 import Ianus.Config (Config, cfgEncrypted, cfgGroupEnabled, cfgPersonality, cfgProxy, cfgPublicPerConversation, cfgRemoteEnabled, cfgRequestsPerMinute, cfgSourceEnabled, cfgStorageDirectory, cfgStrictServers, loadConfig)
 import Ianus.Control qualified as Control
 import Ianus.Daemon
@@ -136,7 +137,7 @@ options json config runtime args = do
         ["version"] ->
             local
                 (object ["version" .= showVersion version, "backend" .= identityBackend])
-                (putStrLn $ "ianus " ++ showVersion version ++ " (" ++ T.unpack identityBackend ++ ")")
+                (putStrLn $ productNameString ++ " version " ++ showVersion version ++ " (" ++ T.unpack identityBackend ++ ")")
         ["config", "show"] -> withConfig $ \conf -> do
             let summary = configSummary conf
             local (toJSON $ M.fromList summary) $ mapM_ (\(k, v) -> T.putStrLn $ k <> "=" <> v) summary
@@ -439,13 +440,16 @@ commandHelp topic =
     let key = if topic == "operator" then "operators" else topic
         relevant row = ("  " ++ key ++ " ") `isPrefixOf` row || (key == "operators" && "      " `isPrefixOf` row)
         rows = filter relevant helpRows
-     in if null rows then Nothing else Just $ unlines (usage : rows)
+     in if null rows then Nothing else Just $ unlines (banner : usage : rows)
 
 usage :: String
-usage = "ianus [--config FILE] [--runtime-dir DIR] [--json] COMMAND"
+usage = "Usage: ianus [--config FILE] [--runtime-dir DIR] [--json] COMMAND"
+
+banner :: String
+banner = productNameString ++ " command-line interface"
 
 help :: String
-help = unlines (usage : helpRows)
+help = unlines (banner : usage : helpRows)
 
 helpRows :: [String]
 helpRows =

@@ -46,6 +46,7 @@ module Ianus.InvitationRole (
 
 import Data.Text (Text)
 import Data.Text qualified as T
+import Ianus.Brand (productNameString)
 import Simplex.Chat.Types (BoolDef (BoolDef), GroupInfo (GroupInfo, businessChat, groupProfile, useRelays), GroupProfile (GroupProfile, publicGroup), GroupType (..), PublicGroupProfile (PublicGroupProfile, groupType))
 import Simplex.Chat.Types.Shared (GroupMemberRole (..))
 
@@ -160,7 +161,7 @@ roleError = \case
     ChannelReadOnly -> "SimpleX manages channel subscription links. Request the existing observer link."
     NoContributorLink -> "SimpleX Chat cannot guarantee Contributor admission. Use observer."
     DifferentRole -> "The existing link grants a different role. Ask an administrator to change it explicitly."
-    UnsupportedRole -> "The existing link uses a role that cannot be managed by Ianus. The link was not modified."
+    UnsupportedRole -> "The existing link uses a role that cannot be managed by " <> productNameString <> ". The link was not modified."
     PrivilegedRole -> "Admin, owner and other privileged roles cannot be issued through invitation links."
     UnknownRole -> "Unknown role. Use member or observer for groups and observer for channels."
 

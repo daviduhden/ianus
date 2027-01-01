@@ -305,7 +305,7 @@ runGatewayTests example root = do
             mention "@Porta salve"
             eventually "a conversational mention produces a signed catalog entry" $ do
                 replies <- recentReplies
-                pure $ any (\line -> Only ("*" <> line <> "*\n\n— Ianus") `elem` replies) phrases
+                pure $ any (\line -> Only ("*" <> line <> "*\n\n— IANUS") `elem` replies) phrases
             void $ reconcileGroup gw localId
             check "repeated reconciliation preserved the capability" . (== link) =<< groupInvitationLinkFor gw localId
             pure (gid, botMember, localId, link, target)

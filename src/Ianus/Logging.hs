@@ -17,6 +17,7 @@ module Ianus.Logging (Event (..), withPrivateOutput, diagnosticFor) where
 import Control.Concurrent.Async (AsyncCancelled)
 import Control.Exception (AsyncException, SomeException, bracket, bracketOnError, bracket_, fromException)
 import Control.Monad (unless, void)
+import Ianus.Brand (productNameString)
 import Ianus.Security (AdminError (..))
 import System.Exit (ExitCode)
 import System.IO (hFlush, stderr, stdout)
@@ -38,7 +39,7 @@ diagnosticFor err
     | otherwise = Just "Operation failed. Check service state, paths, permissions and credentials."
 
 -- Direct writes by upstream Haskell or native code must not reach journald.
--- Keep a separate descriptor for the finite set of Ianus lifecycle events.
+-- Keep a separate descriptor for the finite set of IANUS lifecycle events.
 -- This wrapper is process-wide and is entered once, before starting threads.
 withPrivateOutput :: ((Event -> IO ()) -> IO a) -> IO a
 withPrivateOutput action =
@@ -47,8 +48,8 @@ withPrivateOutput action =
             bracket (openFd "/dev/null" WriteOnly defaultFileFlags{cloexec = True}) closeFd $ \sink -> do
                 let flush = hFlush stdout >> hFlush stderr
                     emit event = writeEvent origErr $ case event of
-                        Ready -> "Ianus ready.\n"
-                        Stopped -> "Ianus stopped.\n"
+                        Ready -> productNameString ++ " ready.\n"
+                        Stopped -> productNameString ++ " stopped.\n"
                     redirect fd original = bracket_ (void $ dupTo sink fd) (void $ dupTo original fd)
                 -- Flush before swapping descriptors and again while output is still
                 -- redirected. Restoring first could publish buffered controller output.

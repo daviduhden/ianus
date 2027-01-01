@@ -57,7 +57,7 @@ encodeLegacyServer = buildBytes . legacyStrEncodeServer
 encodeLegacyServer = legacyStrEncodeServer
 #endif
 
--- Ianus builds bounded dynamic IN lists for invitation reconciliation. Avoid
+-- IANUS builds bounded dynamic IN lists for invitation reconciliation. Avoid
 -- retaining a prepared statement for every distinct list across the daemon
 -- lifetime; preserve the uncached behavior available on earlier revisions.
 toDBOptsForIanus :: ChatDbOpts -> String -> Bool -> DBFunctions -> DBOpts

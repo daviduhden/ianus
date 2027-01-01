@@ -146,7 +146,7 @@ import System.Timeout (timeout)
 
 -- Taking the MVar serializes admission and address changes. Its value controls
 -- admissions through the permanent address. Upstream subscribers can
--- still change the underlying chat state while Ianus holds the mutex.
+-- still change the underlying chat state while IANUS holds the mutex.
 data Gateway = Gateway Config ChatController FilePath UserId (MVar Bool) (Limiter, Limiter, LinkRegistry) WorkerSignals
 
 gateway :: LinkRegistry -> Config -> ChatController -> User -> TMVar () -> IO Gateway

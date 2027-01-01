@@ -38,6 +38,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Data.Version (showVersion)
+import Ianus.Brand (productName)
 import Ianus.InvitationRole (parseRole)
 import Ianus.Protocol (Command (..), ProfileField (..), mutating, parseContactId)
 import Ianus.Public.Language (Language (..))
@@ -209,7 +210,7 @@ information language input = case input of
     "!source" -> Just "https://github.com/daviduhden/ianus"
     "!license" -> Just "GNU AGPLv3 · https://www.gnu.org/licenses/agpl-3.0.html"
     "!ping" -> Just "Pong"
-    "!version" -> Just $ "Ianus " <> T.pack (showVersion version)
+    "!version" -> Just $ productName <> " version " <> T.pack (showVersion version)
     "!permissions" ->
         Just $
             L.translate
@@ -324,10 +325,10 @@ directInformation lang input = case input of
             T.intercalate
                 "\n\n"
                 [ tr
-                    "**Ianus** is a self-hosted invitation bot for SimpleX Chat."
-                    "**Ianus** es un bot de invitaciones autoalojado para SimpleX Chat."
-                    "**Ianus** — бот для приглашений в SimpleX Chat на собственном сервере."
-                    "**Ianus** 是一个自托管的 SimpleX Chat 邀请机器人。"
+                    ("**" <> productName <> "** is a self-hosted invitation bot for SimpleX Chat.")
+                    ("**" <> productName <> "** es un bot de invitaciones autoalojado para SimpleX Chat.")
+                    ("**" <> productName <> "** — бот для приглашений в SimpleX Chat на собственном сервере.")
+                    ("**" <> productName <> "** 是一个自托管的 SimpleX Chat 邀请机器人。")
                 , tr
                     "Send /invite for a single-use invitation or /address for my reusable contact address."
                     "Envía /invite para obtener una invitación de un solo uso o /address para ver mi dirección de contacto reutilizable."
@@ -409,7 +410,7 @@ directHelp lang grants topic = case topic of
     commands = entry "/'help commands'" "list commands." "ver los comandos." "список команд." "查看命令列表。"
     channelLink = entry "`/channel link ID [ROLE] [--qr]`" "get a channel link privately." "obtener un enlace de canal en privado." "получить ссылку канала лично." "私下获取频道链接。"
     languages = entry "/'help language'" "change the reply language." "cambiar el idioma de las respuestas." "изменить язык ответов." "更改回复语言。"
-    info = entry "/info" "about Ianus." "información sobre Ianus." "об Ianus." "了解 Ianus。"
+    info = entry "/info" ("about " <> productName <> ".") ("información sobre " <> productName <> ".") ("об " <> productName <> ".") ("了解 " <> productName <> "。")
     invite = entry "/invite" "create a single-use invitation." "crear una invitación de un solo uso." "создать одноразовое приглашение." "创建一次性邀请。"
     address = entry "/address" "get my permanent address." "obtener mi dirección permanente." "получить мой постоянный адрес." "获取我的长期地址。"
     qr cmd = entry ("`" <> cmd <> " --qr`") "request a QR code. Long links arrive as text. Omit --qr for text." "solicitar un código QR. Los enlaces largos se envían como texto. Omite --qr para texto." "получить QR-код. Длинные ссылки приходят текстом. Для текста опустите --qr." "获取二维码。长链接以文本发送。如需文本，请省略 --qr。"

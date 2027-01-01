@@ -28,6 +28,7 @@ module Ianus.Public.Language (
 
 import Data.Text (Text)
 import Data.Text qualified as T
+import Ianus.Brand (productName)
 import Ianus.InvitationRole (RoleError (..), roleError)
 
 -- Keep the original short codes valid for both configuration and direct chat.
@@ -69,7 +70,7 @@ roleMessage lang problem = case problem of
     ChannelReadOnly -> tr "SimpleX gestiona el canal. Solicita el enlace observer existente." "Каналом управляет SimpleX. Запросите существующую ссылку observer." "频道由 SimpleX 管理。请请求现有的 observer 链接。"
     NoContributorLink -> tr "SimpleX Chat no garantiza el rol contributor. Usa observer." "SimpleX Chat не гарантирует роль contributor. Используйте observer." "SimpleX Chat 无法保证 contributor 身份。请使用 observer。"
     DifferentRole -> tr "El enlace tiene otro rol. Pide a un administrador que lo cambie explícitamente." "У ссылки другая роль. Попросите администратора явно изменить её." "链接的角色不同。请管理员明确更改。"
-    UnsupportedRole -> tr "Ianus no admite este rol. El enlace sigue intacto." "Ianus не поддерживает эту роль. Ссылка не изменена." "Ianus 不支持此角色。链接未修改。"
+    UnsupportedRole -> tr (productName <> " no admite este rol. El enlace sigue intacto.") (productName <> " не поддерживает эту роль. Ссылка не изменена.") (productName <> " 不支持此角色。链接未修改。")
     PrivilegedRole -> tr "No se admiten roles privilegiados en los enlaces." "Ссылки не могут предоставлять привилегированные роли." "链接不能授予特权角色。"
     UnknownRole -> tr "Rol desconocido. Usa member u observer en grupos y observer en canales." "Неизвестная роль. Для групп используйте member или observer, для каналов observer." "未知角色。群组请使用 member 或 observer，频道请使用 observer。"
   where
@@ -136,10 +137,10 @@ render lang phrase =
                 "此命令不可用。请发送 /'help commands'。"
         Responding ->
             tr
-                "Ianus is responding."
-                "Ianus responde."
-                "Ianus отвечает."
-                "Ianus 正在响应。"
+                (productName <> " is responding.")
+                (productName <> " responde.")
+                (productName <> " отвечает.")
+                (productName <> " 正在响应。")
         AddressEnabled ->
             tr
                 "Address and invitation requests enabled."
@@ -208,22 +209,22 @@ render lang phrase =
                 "邀请不可用。"
         About ->
             tr
-                "Ianus is a self-hosted SimpleX invitation gateway. Send !help for commands."
-                "Ianus es un servicio autoalojado de invitaciones de SimpleX. Envía !help para ver los comandos."
-                "Ianus — сервис приглашений SimpleX на собственном сервере. Отправьте !help для просмотра команд."
-                "Ianus 是自托管的 SimpleX 邀请服务。请发送 !help 查看命令。"
+                (productName <> " is a self-hosted SimpleX invitation gateway. Send !help for commands.")
+                (productName <> " es un servicio autoalojado de invitaciones de SimpleX. Envía !help para ver los comandos.")
+                (productName <> " — сервис приглашений SimpleX на собственном сервере. Отправьте !help для просмотра команд.")
+                (productName <> " 是自托管的 SimpleX 邀请服务。请发送 !help 查看命令。")
         PublicStatus ->
             tr
-                "Ianus received your request. Link availability depends on current permissions and service limits."
-                "Ianus recibió tu solicitud. Los enlaces dependen de los permisos y límites vigentes."
-                "Ianus получил ваш запрос. Доступность ссылок зависит от текущих прав и ограничений сервиса."
-                "Ianus 已收到您的请求。链接是否可用取决于当前权限和服务限制。"
+                (productName <> " received your request. Link availability depends on current permissions and service limits.")
+                (productName <> " recibió tu solicitud. Los enlaces dependen de los permisos y límites vigentes.")
+                (productName <> " получил ваш запрос. Доступность ссылок зависит от текущих прав и ограничений сервиса.")
+                (productName <> " 已收到您的请求。链接是否可用取决于当前权限和服务限制。")
         Privacy ->
             tr
-                "SimpleX may store messages before Ianus processes them. The expiry setting is at most one hour. Cleanup is asynchronous and excludes some items. Issued links stay in a separate archive even after revocation. Deletion cannot erase copies held by peers or backups. Keep invitations private."
-                "SimpleX puede guardar mensajes antes de que Ianus los procese. El plazo configurado es de una hora como máximo. La limpieza es asíncrona y excluye algunos elementos. Los enlaces emitidos quedan en un registro separado incluso tras revocarlos. El borrado no elimina copias de terceros o de respaldo. Mantén las invitaciones en privado."
-                "SimpleX может сохранять сообщения до их обработки Ianus. Срок хранения в настройках — не более часа. Очистка выполняется в фоновом режиме и затрагивает не все записи. Выданные ссылки остаются в отдельном архиве даже после отзыва. Удаление не затрагивает копии у собеседников и в резервных копиях. Не публикуйте приглашения."
-                "SimpleX 可能会在 Ianus 处理消息前存储消息。设置的保留时间最长为一小时。系统会异步清理消息，部分内容除外。已发放的链接保存在单独的存档中，即使撤销后也会保留。删除操作无法清除其他用户或备份中的副本。请勿公开邀请链接。"
+                ("SimpleX may store messages before " <> productName <> " processes them. The expiry setting is at most one hour. Cleanup is asynchronous and excludes some items. Issued links stay in a separate archive even after revocation. Deletion cannot erase copies held by peers or backups. Keep invitations private.")
+                ("SimpleX puede guardar mensajes antes de que " <> productName <> " los procese. El plazo configurado es de una hora como máximo. La limpieza es asíncrona y excluye algunos elementos. Los enlaces emitidos quedan en un registro separado incluso tras revocarlos. El borrado no elimina copias de terceros o de respaldo. Mantén las invitaciones en privado.")
+                ("SimpleX может сохранять сообщения до их обработки " <> productName <> ". Срок хранения в настройках — не более часа. Очистка выполняется в фоновом режиме и затрагивает не все записи. Выданные ссылки остаются в отдельном архиве даже после отзыва. Удаление не затрагивает копии у собеседников и в резервных копиях. Не публикуйте приглашения.")
+                ("SimpleX 可能会在 " <> productName <> " 处理消息前存储消息。设置的保留时间最长为一小时。系统会异步清理消息，部分内容除外。已发放的链接保存在单独的存档中，即使撤销后也会保留。删除操作无法清除其他用户或备份中的副本。请勿公开邀请链接。")
         NoTopic ->
             tr
                 "No such topic here. Send !help."
@@ -232,10 +233,10 @@ render lang phrase =
                 "此处没有该帮助主题。请发送 !help。"
         Intro ->
             tr
-                "Ianus · Send one new plain text command per message."
-                "Ianus · Envía un comando por mensaje nuevo de texto."
-                "Ianus · Отправляйте каждую команду отдельным новым текстовым сообщением."
-                "Ianus · 请将每条命令作为单独的新文本消息发送。"
+                (productName <> " · Send one new plain text command per message.")
+                (productName <> " · Envía un comando por mensaje nuevo de texto.")
+                (productName <> " · Отправляйте каждую команду отдельным новым текстовым сообщением.")
+                (productName <> " · 请将每条命令作为单独的新文本消息发送。")
         InviteHelp ->
             tr
                 "Send !invite or !invitation create for a new single-use invitation. Share it privately."

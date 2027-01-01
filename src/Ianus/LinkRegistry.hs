@@ -118,7 +118,7 @@ withLinkRegistryKey key path maxBytes use = do
     wal <- fileStatus (path <> "-wal")
     shm <- fileStatus (path <> "-shm")
     -- Opening a WAL database can replay it or checkpoint it on close. A
-    -- deployment created by Ianus uses DELETE journaling exclusively.
+    -- deployment created by IANUS uses DELETE journaling exclusively.
     when (isJust wal || isJust shm) $ reject "Unexpected link registry WAL files. Inspect the offline backup."
     let companions = catMaybes [journal]
     uid <- getEffectiveUserID

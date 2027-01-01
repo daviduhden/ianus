@@ -37,11 +37,11 @@ extra-source-files:
 -- the controller and both stores agree on driver types. The separate MQ
 -- server_postgres flag selects storage for standalone relay servers.
 flag client_postgres
-  description: Store Ianus links, SimpleX Chat and SimpleXMQ client data in PostgreSQL.
+  description: Store IANUS links, SimpleX Chat and SimpleXMQ client data in PostgreSQL.
   default: False
   manual: True
 
--- The test fixtures use the same CPP branches and driver types as Ianus.
+-- The test fixtures use the same CPP branches and driver types as IANUS.
 common settings
   default-language: GHC2024
   ghc-options: -Wall
@@ -53,6 +53,7 @@ library
   import: settings
   hs-source-dirs: src
   exposed-modules:
+    Ianus.Brand
     Ianus.CLI
     Ianus.Config
     Ianus.Contact

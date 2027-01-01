@@ -113,7 +113,7 @@ personalityTests = do
     check "reserve independent history" =<< reserve history cfg 0 another
     samples <- replicateM 16 (draw first)
     check "constant draw still excludes 15 recent phrases" $ nub samples == samples
-    check "signature and emphasis" $ all (\t -> "*" `T.isPrefixOf` t && ".*\n\n— Ianus" `T.isSuffixOf` t) samples
+    check "signature and emphasis" $ all (\t -> "*" `T.isPrefixOf` t && ".*\n\n— IANUS" `T.isSuffixOf` t) samples
     separate <- draw another
     check "history is local to one group" $ take 1 samples == [separate]
     check "oldest choice returns after bounded history" . (== separate) =<< draw first

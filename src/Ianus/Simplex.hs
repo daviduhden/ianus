@@ -104,7 +104,7 @@ import System.FilePath (takeDirectory)
 
 data GatewayOperation = InitializeGateway | ServeGateway deriving (Eq)
 
--- Callers hold the exclusive Ianus storage lock for the entire scope.
+-- Callers hold the exclusive IANUS storage lock for the entire scope.
 withGateway :: Config -> FilePath -> B.ByteString -> Bool -> (Gateway -> IO a) -> IO a
 withGateway = withGatewayOperation ServeGateway
 

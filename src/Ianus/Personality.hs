@@ -36,6 +36,7 @@ import Data.Sequence (Seq, (|>))
 import Data.Sequence qualified as Seq
 import Data.Text (Text)
 import Data.Word (Word64)
+import Ianus.Brand (productName)
 import System.IO (IOMode (ReadMode), withBinaryFile)
 
 data PersonalityConfig = PersonalityConfig
@@ -160,9 +161,9 @@ choosePhraseWith (Personality state) cfg actor draw = do
                 (index, line) : _ -> do
                     let next = Seq.take (recentPhrases cfg) (index Seq.<| recent)
                     writeTVar state $! Budget global users (M.insert target (History stamp times next) rooms)
-                    pure $ "*" <> line <> "*\n\n— Ianus"
+                    pure $ "*" <> line <> "*\n\n— " <> productName
 
--- Original compositions in the voice of Ianus. Keep at least 100 distinct
+-- Original compositions in the voice of IANUS. Keep at least 100 distinct
 -- entries and more than the maximum configured history length.
 phrases :: [Text]
 phrases =

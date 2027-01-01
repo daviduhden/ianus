@@ -36,6 +36,7 @@ import Data.Text qualified as T
 import Data.Text.Encoding qualified as TE
 import Foreign.Marshal.Alloc (allocaBytes)
 import Foreign.Ptr (castPtr, plusPtr)
+import Ianus.Brand (productNameString)
 import Ianus.Diagnostic (publicReason, redactedFailure)
 import Ianus.Protocol
 import Ianus.RateLimit (admit, newLimiter)
@@ -151,7 +152,7 @@ receiveCommand sock = do
             then NS.sendAll sock mutationReady >> receiveLimited requestLimit sock
             else (first <>) <$> receiveLimited (requestLimit - B.length first) sock
     cmd <- maybe (reject "Invalid control request.") pure $ parseCommand bytes
-    when (mutating cmd && not negotiated) $ reject "This operation requires a current Ianus CLI."
+    when (mutating cmd && not negotiated) $ reject $ "This operation requires a current " ++ productNameString ++ " CLI."
     pure cmd
 
 requestFrame :: Command -> IO B.ByteString
