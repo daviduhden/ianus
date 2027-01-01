@@ -68,18 +68,18 @@ exclusively and releases the ZIP after packaging. Session-level exclusion
 serializes preparation, submission, automatic cleanup and manual inspection.
 The gateway mutex is released during download and compression.
 
-Ianus reconciles jobs on startup, before and after downloads, approximately
+IANUS reconciles jobs on startup, before and after downloads, approximately
 every idle minute and during orderly shutdown. It looks up the active user's
 exact archive path in the agent store. The pinned SimpleXMQ implementation
 records the path before encryption and can resume work after a restart.
-A submission response alone is insufficient to delete the file. Ianus
+A submission response alone is insufficient to delete the file. IANUS
 retains nonterminal work and fails closed on unknown status or ambiguous
 ownership. Completed and failed sends release the input. A cancellation that could
 overlap encryption retains the input until MQ removes its record. Marked jobs
 without an agent row can be reclaimed after an interruption or expiration.
 The pinned agent has a one-day send lifetime and removes expired work on its
 own cleanup schedule. An offline, stalled or unavailable agent can extend
-local retention. Ianus does not delete a live file solely because it is old.
+local retention. IANUS does not delete a live file solely because it is old.
 
 Use `ianus source status` and `ianus source cleanup --dry-run` to inspect counts.
 A busy report can return zero file counts while a job owns the slot.
@@ -91,13 +91,13 @@ agent's encrypted chunks as a way to cancel a transfer.
 
 ## Memory and swap
 
-Ianus creates ordinary files, including its ZIP and submission archive.
+IANUS creates ordinary files, including its ZIP and submission archive.
 SimpleXMQ manages separate encrypted chunks in `ianus.xftp-tmp`. The two
 archive files together require up to 16 MiB plus filesystem overhead.
 Allow additional space for XFTP, database growth and backups. Enforce a
 filesystem quota on the entire service state directory.
 
-Ianus creates no private swap file. Disk files, filesystem cache, resident
+IANUS creates no private swap file. Disk files, filesystem cache, resident
 memory and swapped anonymous pages are distinct. A large virtual address
 space alone does not establish swap activity. On Linux, compare
 `systemctl show ianus.service -p MemoryCurrent -p MemoryPeak -p MemorySwapCurrent`
@@ -105,7 +105,7 @@ before, during and after a disposable transfer. Availability depends on
 systemd and the cgroup controller. The supplied unit sets `MemorySwapMax=0`.
 Check that the host enforces that limit. Inspect the daemon and helper as
 one service. See [troubleshooting](troubleshooting.md#source-does-not-arrive)
-for a stalled transfer. Ianus neither changes host swap settings nor forces collection.
+for a stalled transfer. IANUS neither changes host swap settings nor forces collection.
 
 ## Corresponding source
 

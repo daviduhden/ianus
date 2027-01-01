@@ -17,7 +17,7 @@ If not, see <https://www.gnu.org/licenses/>.
 
 # Daemon architecture
 
-Ianus runs one SimpleX Chat controller and its SimpleXMQ agent in the same
+IANUS runs one SimpleX Chat controller and its SimpleXMQ agent in the same
 Haskell process. The CLI connects to the running daemon for stateful
 operations. Opening another controller against the same identity would
 compete for its queues, database locks and network sessions.
@@ -49,7 +49,7 @@ signal handling and dispatch. [Simplex.hs](../../src/Ianus/Simplex.hs)
 owns startup, user selection, hooks, retention and controller teardown.
 `Config`, `Network`, `Profile`, `Security` and `CredentialFile` validate the
 inputs. [Simplex.Command](../../src/Ianus/Simplex/Command.hs) connects
-Ianus to typed Chat commands. Changes to the controller's lock boundaries
+IANUS to typed Chat commands. Changes to the controller's lock boundaries
 require a [patch review](patch-maintenance.md).
 
 ## Control protocol and failure handling

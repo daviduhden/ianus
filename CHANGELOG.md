@@ -23,7 +23,7 @@ Repaired the daily SimpleX update path for the `SizedBuilder` encoding and
 prepared-statement refactors. Source preparation now selects reviewed
 revision-bound MQ patch variants, rejects incompatible Chat/MQ API pairs,
 records compatibility flags in the verified snapshot and reports failing
-patches with exact revisions. Ianus uses a small upstream compatibility
+patches with exact revisions. IANUS uses a small upstream compatibility
 module for encoding, database options and SQLite test connections, keeps the
 agent message queue bounded and avoids caching unbounded dynamic invitation
 SQL. The PostgreSQL group invitation query now uses the backend length
@@ -105,7 +105,7 @@ SQLCipher provider checks, retry timer changes and offline migration guidance.
 
 Updated the pinned SimpleX Chat and SimpleXMQ packages to 7.1.6.0 and
 7.1.1.1, including the native libbbs revision selected by MQ. Added
-AGPL-3.0-only notices to Ianus sources and distribution files.
+AGPL-3.0-only notices to IANUS sources and distribution files.
 
 Added one-time contact invitation creation, listing and revocation, with
 clearnet, onion and dual-address SMP relay policies.

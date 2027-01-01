@@ -17,7 +17,7 @@ If not, see <https://www.gnu.org/licenses/>.
 
 # Security and privacy model
 
-| Boundary | What Ianus checks | What the operator must verify |
+| Boundary | What IANUS checks | What the operator must verify |
 |---|---|---|
 | Local administration | Peer identity, framing and readiness | Dedicated account, protected directories and service isolation |
 | Public commands | Current sender, origin, role and authorization before submission | Group settings, legitimate recipients and retained copies |
@@ -29,7 +29,7 @@ If not, see <https://www.gnu.org/licenses/>.
 The service trusts its host kernel, dedicated account, deployment administrator,
 selected client libraries, configured credential source, and directory parents.
 The TOML file must belong to root or the effective service user and must
-deny group and other write access. Ianus checks the ancestor directories and configuration symlink chain.
+deny group and other write access. IANUS checks the ancestor directories and configuration symlink chain.
 The directories immediately containing configuration and credentials must
 exclude group and other write access. The public address is intentionally shareable. The database key, server
 passwords, chat stores, contact list and local socket are private. Separate
@@ -114,7 +114,7 @@ Expiration depends on upstream cleanup and does not erase backups,
 SQLite free pages or messages kept by peers. The built-in SimpleX team
 contact card is local profile data. Its creation establishes no connection.
 A site avatar and description become public. Supply trusted, small local
-images. Ianus reads up to 3 MiB from a verified regular file and limits
+images. IANUS reads up to 3 MiB from a verified regular file and limits
 both dimensions to 2048 pixels before decoding it. Decoding still allocates
 native buffers. The process memory limit covers concurrent runtime allocations.
 
@@ -125,7 +125,7 @@ request can wait for a rate slot. When active contacts and outstanding
 invitations exhaust the contact limit, the worker can reject incoming
 requests. Restarting clears the rate window. Outstanding invitations still
 reserve contact slots until consumed or revoked. A single contact worker serializes admissions. Control frames have size limits. The SimpleXMQ messaging agent creates its own threads, stores requests
-before Ianus can reject them and can consume resources under a flood. Contact
+before IANUS can reject them and can consume resources under a flood. Contact
 and pending limits are admission policy, not physical quotas or guarantees
 against denial of service. Apply independent filesystem quotas, cgroup limits
 and relay-side abuse controls. Quotas must include migration backups.
@@ -152,11 +152,11 @@ even when the two clients use different routes to reach that relay.
 
 A group link is a reusable admission capability. Keep exported text, QR images
 and backups private until the administrator intends to distribute them.
-By default Ianus joins eligible group invitations received by its identity.
-A contact admitted through the public address can invite Ianus. Joining can
+By default IANUS joins eligible group invitations received by its identity.
+A contact admitted through the public address can invite IANUS. Joining can
 disclose the bot's profile and membership to other participants, who may
 store messages independently. Incoming invitations consume resources before
-Ianus can inspect them. Provision filesystem and memory limits and use a
+IANUS can inspect them. Provision filesystem and memory limits and use a
 dedicated identity. Set `group.enabled = false` for direct-only deployments.
 When upgrading older configurations, omission enables group management.
 Direct-only startup still checks for existing group state. Switching the
@@ -169,18 +169,18 @@ active local administrator or owner role and a permitted link. The bot
 defaults to Member on first automatic issuance in ordinary groups. A recorded
 issuance or revocation blocks automatic replacement. Discovery
 is asynchronous. Losing the role prevents subsequent export and admission
-through the Ianus hook. There is no promise that an already shared URI
-disappears from recipients' devices. Stopping Ianus suspends its processing
+through the IANUS hook. There is no promise that an already shared URI
+disappears from recipients' devices. Stopping IANUS suspends its processing
 and preserves the durable link.
 
-One configured SMP relay and one configured XFTP server constrain Ianus's
+One configured SMP relay and one configured XFTP server constrain IANUS's
 selection for its own queues and uploads. A group's reusable link advertises the SMP queues.
 Members select their own infrastructure for their queues. The admission
 rate window is local to this process. Link admission reserves capacity
 conservatively, and aborted joins can consume capacity until restart.
 Account-level member counts include persisted membership records. Resource
 limits remain necessary for incoming traffic and traffic from other group
-administrators. When the Ianus membership hook refuses a request, the
+administrators. When the IANUS membership hook refuses a request, the
 subscriber discards the agent invitation without creating a rejection member
 or sending a rejection message. The remote requester may see no response.
 
@@ -194,7 +194,7 @@ bytes. It normalizes command names and spacing for routing while retaining
 the exact original body for the final scoped store check. Quoted,
 forwarded, edited and live items, attachments, self-messages and scoped
 group conversations cannot trigger commands. A leading native mention must
-identify Ianus's membership. Display names do not authenticate anyone.
+identify IANUS's membership. Display names do not authenticate anyone.
 
 Group replies stay in the originating conversation and require current
 management authority. They can include the group's verified invitation,
@@ -216,7 +216,7 @@ explicitly. See the [permission matrix](../user-guide/chat-commands.md).
 Group links grant access to anyone holding a copy. Changing a listener from
 Observer to Member also upgrades old copies, including those in history.
 Revoke it explicitly and create a fresh link before expanding the audience
-if earlier recipients must keep read-only access. Ianus suppresses Member
+if earlier recipients must keep read-only access. IANUS suppresses Member
 broadcasts when the local roster includes observers. A private request
 requires a unique active membership linked by contact ID. Channel relay
 admission is outside the ordinary group admission hook. See
@@ -245,13 +245,13 @@ scans coalesce event notifications and pause between passes.
 The systemd unit sets a 768 MiB memory pressure threshold, a 1 GiB memory
 ceiling and a zero swap allowance on systems with the corresponding cgroup
 controllers. Upstream SimpleX still receives and may store traffic before
-Ianus sees it. Configure a filesystem quota or dedicated volume for the
+IANUS sees it. Configure a filesystem quota or dedicated volume for the
 entire state directory, including journals and the identity databases.
 The link registry size limit protects only its own main file.
 
 The controller and messaging agent allocate bounded internal queues from
 `tbqSize` (observed default 1024). Their entries are events and may contain several
-items. Ianus examines at most 32 items per new-item event. These limits
+items. IANUS examines at most 32 items per new-item event. These limits
 bound queued entries, not the total bytes in upstream storage or transport
 buffers. A working egress policy and a quota on the entire state volume
 remain deployment requirements for strict network and disk isolation.

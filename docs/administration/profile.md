@@ -18,10 +18,13 @@ If not, see <https://www.gnu.org/licenses/>.
 # Public profile
 
 The default SimpleX display name is `IANUS`. To customize it, set
-`profile.display_name` in the TOML configuration. Ianus maps the public
+`profile.display_name` in the TOML configuration. When the key is omitted,
+new profiles use `IANUS`. IANUS maps the public
 profile to the SimpleX Chat fields below. See the [profile adapter](../../src/Ianus/Profile.hs) for the mapping and update checks.
+Existing configurations and stored profiles keep their configured display names;
+changing the default does not migrate or recreate an identity.
 
-| Setting | SimpleX field | Ianus input limit |
+| Setting | SimpleX field | IANUS input limit |
 | --- | --- | --- |
 | `display_name` | `Profile.displayName` | 1–50 characters and upstream display-name rules |
 | `full_name` | `Profile.fullName` | 128 characters, single line |
@@ -29,8 +32,8 @@ profile to the SimpleX Chat fields below. See the [profile adapter](../../src/Ia
 | `biography` | `Profile.description` | 2048 characters |
 | `image` | `Profile.image` | Local JPEG or PNG, at most 3 MiB and 2048 pixels per side |
 
-The template uses `Ianus SimpleX Gateway` as the full name. All profile
-keys except `biography` are required. Set `image = ""` to omit the avatar.
+The template uses `IANUS SimpleX Gateway` as the full name. All profile
+keys except `display_name` and `biography` are required. Set `image = ""` to omit the avatar.
 The installer supplies a 1254 × 1254 PNG avatar at `/etc/ianus/profile.png`
 and preserves existing configuration and avatar files on upgrades. The default
 short description is “A self-hosted gateway for SimpleX Chat group invitations, with one configured SMP relay and one XFTP server.”
@@ -39,15 +42,15 @@ For manual installations, copy `config/profile.png` to the configured path.
 
 Both description fields accept Unicode and line feeds. Empty strings clear the
 corresponding optional field. Older configurations omit `biography`. In that
-case Ianus keeps the original mapping of `description` to the long field and
+case IANUS keeps the original mapping of `description` to the long field and
 leaves the short field empty. When migrating such a configuration, move the
 existing long text to `biography` and supply the desired short description.
 The bot peer type and disabled file preference come from gateway policy.
-Before starting subscriptions Ianus clears the public profile contact
+Before starting subscriptions IANUS clears the public profile contact
 link and its domain claim, including on imported accounts. This step leaves the
 private address and group listeners intact. TOML reload preserves badges
 and unrelated
-preferences. Ianus rejects SimpleX connection links detected in public
+preferences. IANUS rejects SimpleX connection links detected in public
 profile text. Review avatar contents separately. Remove embedded addresses from
 imported profile text before migration. Revoke exposed links separately.
 
@@ -63,8 +66,8 @@ reconciles the profile again. The daemon owns all database operations.
 
 ```sh
 ianus profile show
-ianus profile set-name "Ianus" --yes
-ianus profile set-full-name "Ianus SimpleX Gateway" --yes
+ianus profile set-name "IANUS" --yes
+ianus profile set-full-name "IANUS SimpleX Gateway" --yes
 ianus profile set-description "Private communications" --yes
 ianus profile set-biography --file biography.txt --yes
 ianus profile set-image /etc/ianus/profile.png --yes
@@ -76,7 +79,7 @@ or `ianus profile remove-image --yes`. Keep file inputs in trusted private
 directories. The CLI reads biography files and the daemon reads images.
 
 The service account needs read access to the selected avatar, including
-through its confinement policy. Ianus reads one checked descriptor and
+through its confinement policy. IANUS reads one checked descriptor and
 examines the dimensions before decoding pixels. The official image pipeline
 crops to a square and re-encodes to its profile data URI limit of 12,500
 characters. Input EXIF, location and text metadata are discarded. The encoder

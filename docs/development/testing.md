@@ -15,7 +15,7 @@ GNU Affero General Public License along with this program.
 If not, see <https://www.gnu.org/licenses/>.
 -->
 
-# Building, testing and qualifying Ianus
+# Building, testing and qualifying IANUS
 
 Qualify the default SQLite build and the optional [PostgreSQL
 build](../administration/postgresql.md) separately. Use the private relay fixture for both.
@@ -75,7 +75,7 @@ python3 -B scripts/build-record.py guarded cabal test --offline --project-file="
 
 ## Release qualification
 
-For each candidate keep a private report with the Ianus SHA, both source locks,
+For each candidate keep a private report with the IANUS SHA, both source locks,
 tool versions, platform, backend, fixture size, observed results and
 unexecuted cases. Run the existing integration suite on disposable stores
 with the private numeric loopback relays described below. Keep all external
@@ -143,7 +143,7 @@ stale plan rejection, CLI help, the JSON phrase catalog and configuration
 generation. A compiled integration suite still needs live private relays.
 See [regression prevention](regression-prevention.md) for failure triage. Use the private laboratory
 for native and deployment checks. No target below is qualified by this
-document. For every run, record the Ianus commit, `vendor/current/sources.lock`,
+document. For every run, record the IANUS commit, `vendor/current/sources.lock`,
 OS release and kernel, architecture, toolchain, package plan, native library
 versions, test counts, failures and explicit skips. Check whether separate
 jobs selected the same upstream commits before comparing results.
@@ -229,7 +229,7 @@ sudo apt-get install build-essential pkg-config libgmp-dev libffi-dev libnuma-de
 
 Follow the [build sequence](#build-sequence).
 Use standalone `smp-server` and `xftp-server` from the MQ commit recorded in the source snapshot for
-the fixture. The Ianus client-library build deliberately omits those executables.
+the fixture. The IANUS client-library build deliberately omits those executables.
 With the prepared sources available, an isolated build of the two test-server
 executables can use MQ's own project file and solver plan.
 
@@ -349,7 +349,7 @@ perform the following service checks separately from the staging test.
 3. For Tor-only operation, inspect the installed firewall after boot. Compare
    `nft list table inet ianus_tor` counters and a controlled capture at startup,
    during a proxy outage and after recovery. Expect only the configured SOCKS
-   endpoint for the Ianus UID, including when a peer selects another relay.
+   endpoint for the IANUS UID, including when a peer selects another relay.
    Check local resolver brokers separately. The proxy needs its own policy.
 4. Verify clean stop removes the socket and leaves state intact. Restart
    and check that the same identity and reservations return. Record failures
@@ -381,7 +381,7 @@ stable across restart. Verify repeated joins from independent peers and the
 effect of cap exhaustion or local storage failure. Exercise an invitation on
 a second private SMP server selected by a peer. Under a lab policy that
 permits both servers, verify the peer invitation and reply can use that
-second server. Separately import an Ianus-issued link whose listener uses
+second server. Separately import an IANUS-issued link whose listener uses
 that server or a changed fingerprint. Require local export and admission
 to be suspended without automatic replacement. Observe network traffic
 independently. A rejected local export does not block all transport.
@@ -419,7 +419,7 @@ a temporary disposable operator for the grant and revocation scenario.
    operator commands privately and in a group. Confirm no mutation.
    Compare `/help`, `/help commands` and `/info` with their private `!`
    equivalents in each language. Select a multi-word action and verify
-   the complete command reaches Ianus. Check the original message ID on
+   the complete command reaches IANUS. Check the original message ID on
    the Pong quote. Confirm that arguments and codes are never quoted.
    Enable remote administration without granting a contact. Repeat.
 3. Grant an observer and then an individual management permission. Remove
@@ -445,8 +445,8 @@ a temporary disposable operator for the grant and revocation scenario.
 Use disposable private fixtures on both backends. Exercise the
 [permission matrix](../user-guide/chat-commands.md) with an empty group description.
 Compare `!link`, `/link member qr` and native mentions after renaming
-Ianus. Verify a concurrent request cannot issue a second listener or
-change its role. Remove Ianus's privileges while work is queued. Check
+IANUS. Verify a concurrent request cannot issue a second listener or
+change its role. Remove IANUS's privileges while work is queued. Check
 that no link is sent. Repeat with Observers in the audience and an
 Observer channel link.
 

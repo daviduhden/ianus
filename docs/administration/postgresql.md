@@ -17,8 +17,8 @@ If not, see <https://www.gnu.org/licenses/>.
 
 # PostgreSQL identity stores
 
-Choose this build for a new deployment or to restore an existing Ianus
-three-schema backup. It stores Ianus links alongside the client stores in SimpleX Chat and
+Choose this build for a new deployment or to restore an existing IANUS
+three-schema backup. It stores IANUS links alongside the client stores in SimpleX Chat and
 SimpleXMQ. The default build still uses SQLite and supports SQLCipher.
 The two builds cannot open each other's identity. There is no conversion
 or import of unrelated PostgreSQL schemas.
@@ -97,7 +97,7 @@ build and SQLite deployment scripts select SQLite by default.
    Omitting backend selects SQLite for compatibility. The binary rejects
    mismatches. The encrypted setting controls SQLCipher for identity files.
    Protect PostgreSQL storage, logs and backups separately. Server creation
-   passwords remain disallowed because Ianus cannot verify database
+   passwords remain disallowed because IANUS cannot verify database
    encryption. Both SQLCipher settings must remain false. The links schema
    stores exact UTF-8 bytes and the link kind. A SHA-256 primary key covers
    both kinds. The quota counts URI bytes in the same transaction as the

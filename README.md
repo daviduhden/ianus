@@ -15,15 +15,15 @@ GNU Affero General Public License along with this program.
 If not, see <https://www.gnu.org/licenses/>.
 -->
 
-# Ianus
+# IANUS
 
-Ianus is a self-hosted invitation bot for [SimpleX Chat](https://simplex.chat/).
+IANUS is a self-hosted invitation bot for [SimpleX Chat](https://simplex.chat/).
 It gives a group a stable way to share its current invitation link without
 asking an administrator to retrieve it each time.
 
-Ianus has its own persistent identity and contact address. By default it
+IANUS has its own persistent identity and contact address. By default it
 accepts eligible group invitations. Once an owner promotes it to administrator,
-Ianus can create a reusable link for an ordinary group and retrieve the same
+IANUS can create a reusable link for an ordinary group and retrieve the same
 link after a restart. Losing that role stops further exports. A channel can
 share its existing Observer link.
 
@@ -38,12 +38,12 @@ Send one new text message at a time.
 | `/link` | Group | The current Member link, if the audience can receive it |
 | `/link observer` | Group or channel | A read-only link when that role matches |
 | `/address` | Direct chat or eligible group | The bot's reusable contact address |
-| `/invite` | Direct chat | A single-use invitation to contact Ianus |
+| `/invite` | Direct chat | A single-use invitation to contact IANUS |
 | `/source` | Direct chat or ordinary group | A source archive from public `main` when downloads are enabled |
 
 A role request never changes an existing link. If your client intercepts
 slash commands, try `!help` or select the bot from the mention picker and
-send `@Ianus link`. The [chat guide](docs/user-guide/getting-started.md)
+send `@IANUS link`. The [chat guide](docs/user-guide/getting-started.md)
 covers QR codes, languages, permissions and optional Latin replies.
 
 ## Run your own bot
@@ -88,5 +88,5 @@ Read the [security policy](SECURITY.md) for private reporting and the
 [documentation index](docs/README.md) for operations, security and development.
 See [contributing](CONTRIBUTING.md) and the [changelog](CHANGELOG.md).
 
-Ianus is licensed under the [GNU Affero General Public License, version 3 only](LICENSE)
+IANUS is licensed under the [GNU Affero General Public License, version 3 only](LICENSE)
 (AGPL-3.0-only).

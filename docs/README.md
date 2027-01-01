@@ -15,13 +15,13 @@ GNU Affero General Public License along with this program.
 If not, see <https://www.gnu.org/licenses/>.
 -->
 
-# Ianus documentation
+# IANUS documentation
 
 Choose a task below or return to the [project overview](../README.md).
 The [glossary](reference/glossary.md) explains the different types of links,
 identities, roles and servers.
 
-## Use Ianus in SimpleX Chat
+## Use IANUS in SimpleX Chat
 
 1. [Contact the bot and send your first request](user-guide/getting-started.md).
 2. [Look up a command or check permissions](user-guide/chat-commands.md).
@@ -47,7 +47,7 @@ before choosing relays, enabling downloads or configuring Tor.
 [Report vulnerabilities privately](../SECURITY.md). Repository maintainers
 can review [GitHub security settings](security/github-security.md).
 
-## Develop and maintain Ianus
+## Develop and maintain IANUS
 
 - [Contribution guidelines](../CONTRIBUTING.md) and [change history](../CHANGELOG.md)
 - [Daemon architecture and event flow](development/architecture.md)

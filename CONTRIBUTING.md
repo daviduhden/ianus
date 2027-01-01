@@ -1,4 +1,4 @@
-# Contributing to Ianus
+# Contributing to IANUS
 
 Contributions to the software, documentation and tests are welcome.
 You may use development tools without disclosing

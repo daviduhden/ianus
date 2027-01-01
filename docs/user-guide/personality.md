@@ -15,15 +15,15 @@ GNU Affero General Public License along with this program.
 If not, see <https://www.gnu.org/licenses/>.
 -->
 
-# Latin replies from Ianus
+# Latin replies from IANUS
 
 In a group, select the bot from the SimpleX mention picker at the start
-of a new message. Try `@Ianus salve`, using the actual member entry shown
-by your client. Ianus can answer with a line like this one.
+of a new message. Try `@IANUS salve`, using the actual member entry shown
+by your client. IANUS can answer with a line like this one.
 
 > *Altera facie te excipio, altera te dimitto.*
 >
-> — Ianus
+> — IANUS
 
 The [catalog](../../src/Ianus/Personality.hs) consists of original Latin
 compositions inspired by the Roman god of doors, beginnings and transitions.
@@ -32,7 +32,7 @@ role. They stay in Latin in all interface languages. No remote service
 generates them.
 
 A command following a native mention takes precedence. For example,
-`@Ianus link` requests the current group's invitation. An ordinary message
+`@IANUS link` requests the current group's invitation. An ordinary message
 addressed to another member never qualifies. Typing a lookalike name
 without the native mention, quoting a mention, or mentioning several
 people cannot trigger a Latin reply. The match uses the bot's membership,
@@ -54,14 +54,14 @@ all conversations. Direct replies charge the contact cooldown and the
 global window. Limits apply at admission, so a failed delivery can spend
 a slot. An exhausted budget produces no warning in chat.
 
-Ianus avoids recent choices in the same conversation. It remembers the
+IANUS avoids recent choices in the same conversation. It remembers the
 last 15 by default. The operator can [change these limits or turn off
 Latin replies](../administration/configuration.md#configure-the-personality)
 without disabling commands.
 
-Ianus tracks monotonic times, local conversation and member IDs, and
+IANUS tracks monotonic times, local conversation and member IDs, and
 catalog indices for this feature. It keeps no conversation text in the
-personality history. After an hour of inactivity, Ianus forgets the recent
+personality history. After an hour of inactivity, IANUS forgets the recent
 choices for that conversation. A restart resets
 these in-memory limits and histories. The same phrase can recur after
 expiration or restart. Messages remain subject to the normal SimpleX store

@@ -43,7 +43,7 @@ After both finish, run the following in the same repository.
     python3 -B scripts/build-record.py compare-runs SQLITE_RUN_ID POSTGRES_RUN_ID
 
 The command checks the workflow names, manual trigger, conclusions,
-Ianus revision, GHC and Cabal versions, upstream commits and full source
+IANUS revision, GHC and Cabal versions, upstream commits and full source
 lock digest, including patches. It prints only the selected evidence.
 Missing evidence, a failed job or differing inputs prevent qualification.
 Keep historical results separate. Recheck both builds after upstream
@@ -69,7 +69,7 @@ deployment. Compare the source locks and feed commits across both jobs.
 
 Finish all preparation and repeatability checks before the build.
 Do not prepare again during resolution,
-compilation, testing or evidence collection. Record the Ianus commit, the
+compilation, testing or evidence collection. Record the IANUS commit, the
 resolved Chat and MQ commits, host architecture, image digest, compiler and
 linker versions. Use the same build targets and warning flags as the manual
 backend checks. Collect the plan immediately after the build of the executable and

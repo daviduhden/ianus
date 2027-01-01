@@ -43,7 +43,7 @@ fixture and each outstanding invitation reserves one slot.
 
 ## Controller and administrative latency
 
-Use disposable Ianus accounts with private loopback SMP and XFTP relays in
+Use disposable IANUS accounts with private loopback SMP and XFTP relays in
 the [integration environment](testing.md). Record the commit, resolved
 Chat/MQ revisions, SQLCipher version, migration level, page size, encryption
 mode, CPU quota and memory limit. Keep raw SQL parameters and output private.

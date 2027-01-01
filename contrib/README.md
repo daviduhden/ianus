@@ -15,7 +15,7 @@ GNU Affero General Public License along with this program.
 If not, see <https://www.gnu.org/licenses/>.
 -->
 
-# Deploying Ianus with clearnet and onion relays
+# Deploying IANUS with clearnet and onion relays
 
 The [dual-via-Tor configuration](config/dual-via-tor.toml) targets an
 encrypted SQLite deployment. Use the firewall and systemd policies below
@@ -49,7 +49,7 @@ moves. Inspect `sudo nft list table inet ianus_tor` and confirm both the
 loopback exception and the final reject rule. Protect against other local
 DNS or network brokers as described in the [security model](../SECURITY.md).
 Keep this egress restriction for dual invitations as well.
-Relays do not initiate an inbound connection to Ianus. Use the
+Relays do not initiate an inbound connection to IANUS. Use the
 [installation guide](../INSTALL.md) for credential provisioning, AppArmor
 and OpenBSD service paths.
 

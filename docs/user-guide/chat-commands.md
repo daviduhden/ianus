@@ -21,16 +21,16 @@ Start with `!help` in a private conversation or in the main chat of a
 managed group. Send one new plain text message. Both `/` and `!` work.
 The pinned SimpleX terminal recognizes `/address`, `/help` and `/version`
 as local actions in command mode. If a client handles a slash command
-locally, Ianus receives no event.
+locally, IANUS receives no event.
 Try `!link`, or select the bot from the group's native mention picker and
-send `@Ianus link`. The actual displayed name can differ.
+send `@IANUS link`. The actual displayed name can differ.
 
 ## Command reference
 
 For a walkthrough, see [Getting started](getting-started.md). A **Yes**
 means the command is available in that conversation under the stated
 conditions. Direct chats require an admitted contact. In groups and
-channels you must be allowed to post in the main conversation, Ianus
+channels you must be allowed to post in the main conversation, IANUS
 must be an active administrator or owner and the relevant command must
 be enabled. See the [permission matrix](#permission-matrix) below.
 
@@ -53,7 +53,7 @@ be enabled. See the [permission matrix](#permission-matrix) below.
 | `/link 42`, `/link 42 observer qr` | Request a specific ordinary group's link privately | Yes | No | No | Unique linked membership with the requested access |
 | `/channel link 71` | Get an existing Observer subscription link | Yes | No | No | Unique linked channel membership |
 | `/source`, `/socurce` | Receive the [source archive](../administration/source.md) from public main via XFTP | Yes | Yes | No | Downloads enabled and group file posting permitted |
-| `@Ianus salve` | Request a [Latin aphorism](personality.md) | No | Yes | Yes | Native mention and conversational replies enabled |
+| `@IANUS salve` | Request a [Latin aphorism](personality.md) | No | Yes | Yes | Native mention and conversational replies enabled |
 | `/ianus` | Request a Latin aphorism privately | Yes | No | No | Direct replies enabled, off by default |
 | `/admin`, `/admin permissions` | Consult your operator menu or grants | Yes | No | No | Private operator grant for privileged details |
 
@@ -67,7 +67,7 @@ A role on a link request specifies the expected admission role. Ordinary
 groups default to Member and channels to Observer. SimpleX keeps one
 listener per local group. A missing, never-issued ordinary listener may be
 created on demand. Only the group's administrator or owner can request an
-initial Observer listener. Ianus reuses a matching listener across
+initial Observer listener. IANUS reuses a matching listener across
 restarts. A mismatch, prior revocation or ambiguous issuance requires
 operator review. A role change affects **all distributed copies** on future
 joins. See [changing admission policy](../administration/operations.md#invitation-roles).
@@ -80,8 +80,8 @@ Requesting it never recreates it.
 
 ## Message format
 
-Use leading native mentions such as `@Ianus /link`, `@Ianus !address`,
-`@Ianus help` or `@Ianus source`. A recognized command takes precedence
+Use leading native mentions such as `@IANUS /link`, `@IANUS !address`,
+`@IANUS help` or `@IANUS source`. A recognized command takes precedence
 over conversation. A typed alias alone does not identify a member.
 Commands accept extra spaces and mixed-case names. Preserve the case
 of language tags, references, codes and arguments. Newlines, control
@@ -108,7 +108,7 @@ disconnect someone who already used the link.
 ## Permission matrix
 
 These checks combine with the site's [command switches](../administration/configuration.md#group-command-policy).
-A group reply requires an active, unrestricted sender and an active Ianus
+A group reply requires an active, unrestricted sender and an active IANUS
 administrator or owner in the selected group. Everyone in the conversation
 can see the result. A posting role in a channel is called Contributor.
 An Observer generally cannot post, even when eligible for a private read.
@@ -120,7 +120,7 @@ An Observer generally cannot post, even when eligible for a private read.
 | Channel Contributor | Where posting is allowed | Existing Observer only | Same group address restrictions | None by role |
 | Observer | Cannot post group commands | Observer only, normally requested privately | No exemption from group restrictions | None |
 | Relay, reserved Author, unknown role, pending, blocked, removed or departed member | No group reply | No participant export | No group reply | None by role |
-| Ianus itself | No automatic self-replies | No self-triggered export | No self-triggered invitation | No chat self-grant |
+| IANUS itself | No automatic self-replies | No self-triggered export | No self-triggered invitation | No chat self-grant |
 | Pending contact | None | None | None | None |
 | Admitted direct contact | Private help and personal language. Latin by opt-in | Only with a unique active linked membership, within that role | Address, single-use invitations and own session references under private policy | None by default |
 | Granted remote operator | Same as contact | Participant checks still apply to exports | Personal access plus explicit grants | Private, connection-bound grants and required confirmations only |
@@ -128,7 +128,7 @@ An Observer generally cannot post, even when eligible for a private read.
 
 ### Additional checks
 
-- **Links.** Ianus must be allowed to post SimpleX links. Member links
+- **Links.** IANUS must be allowed to post SimpleX links. Member links
   stay out of conversations with Observers or unknown readers. Local tokens,
   listener ownership and advertised relay routes must match. A channel
   requires its existing signed Observer link. Contributor admission cannot
@@ -139,11 +139,11 @@ An Observer generally cannot post, even when eligible for a private read.
   requests consider all linked shared groups. A restricted group requires
   moderator, administrator or owner status there. See [private checks](../administration/configuration.md#group-conversations).
 - **Source.** A group attachment requires an ordinary group with file
-  permission for Ianus. Personal invitations never appear in a group.
+  permission for IANUS. Personal invitations never appear in a group.
 - **Administration.** Remote access defaults off. See the [grant matrix](../administration/configuration.md#authorize-a-remote-operator)
   for specific permissions and [CLI guide](../reference/cli.md) for local controls.
 
-## If Ianus stays silent
+## If IANUS stays silent
 
 Try a fresh plain text `!help` after the cooldown. The
 [first steps](getting-started.md#if-you-get-no-reply) describe the

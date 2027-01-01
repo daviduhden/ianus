@@ -17,7 +17,7 @@ If not, see <https://www.gnu.org/licenses/>.
 
 # Command-line reference
 
-Run administrative commands on the host that runs Ianus. For commands
+Run administrative commands on the host that runs IANUS. For commands
 you can send in SimpleX Chat, see the [participant guide](../user-guide/getting-started.md).
 
 ```text
@@ -185,7 +185,7 @@ the same aggregate state. The daemon reports `enabled`, `busy`, `queued`,
 a report can omit directory inspection and return zero counts. Try again
 when idle. The cleanup command rechecks ownership and pending transfers
 before removal. It never requests cancellation by a raw transfer ID.
-The native cancellation operation cannot require an Ianus source path
+The native cancellation operation cannot require an IANUS source path
 and owner under the file lock. The CLI provides
 no global file inventory or cancellation interface.
 

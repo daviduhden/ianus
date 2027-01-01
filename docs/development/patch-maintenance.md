@@ -21,7 +21,7 @@ The [preparation script](../../scripts/prepare-sources.sh) applies three
 independent Chat patches in order. It also selects the SimpleXMQ patch
 variants that match the encoding and SQLite APIs of the selected pair. It
 does not rewrite the Chat package description, generate Chat modules, or
-edit Chat with text substitutions. Ianus selects the upstream client library
+edit Chat with text substitutions. IANUS selects the upstream client library
 and backend through Cabal flags.
 
 ## Audit every patch before an update
@@ -30,12 +30,12 @@ Start from the [selected revisions](../../simplex.lock), not from a nearby
 commit from an earlier run. Fetch each full commit into a disposable tree
 created with `mktemp -d`, for example with `git archive` or `git worktree`.
 Inspect the selected pair as well as the candidate `master` pair. Compare
-every changed upstream file, both CPP branches and every Ianus caller.
+every changed upstream file, both CPP branches and every IANUS caller.
 
 Use `git log --follow -p -- patches/FILE.patch` to recover the original
 purpose of each change. Classify each modification as obsolete, integrated,
 redundant, incompatible, replaceable by configuration, replaceable by
-Ianus code, or necessary and needing regeneration. Check official upstream
+IANUS code, or necessary and needing regeneration. Check official upstream
 flags and APIs before keeping a patch. Never keep a patch only because it
 existed before.
 
@@ -51,7 +51,7 @@ belong to the same API generation and rejects unreviewed patch files.
 Use the [selected revisions](../../simplex.lock) as the baseline. Compare
 the candidate with that exact baseline, even if an earlier run passed on
 a nearby commit. [Past failures](regression-prevention.md) illustrate how
-an upstream refactor can invalidate both patch context and Ianus APIs.
+an upstream refactor can invalidate both patch context and IANUS APIs.
 A clean application establishes structural compatibility only.
 
 1. [Constraint evidence](../../patches/simplex-chat-constraint-evidence.patch)
@@ -65,23 +65,23 @@ A clean application establishes structural compatibility only.
    `Library.Internal.mkChatItem_`, and `ChatTypeQuotable` in
    `Store.Messages.getChatItemQuote_`. Keep the latter's type variable
    distinct from the local polymorphic quote helper. Removing a restriction
-   can widen the API or move the warning to its callers. An Ianus adapter
+   can widen the API or move the warning to its callers. An IANUS adapter
    cannot change warnings inside Chat. Retire each change when the unmodified
    definition builds with warnings as errors on both backends and retains
    those constraints.
 2. [Command guards](../../patches/simplex-chat-command-guards.patch) replace
    the group command patch introduced in `f7b5439` and extended in
-   `19fd16e`, `7192b86`, `a0fe66e` and `f183cfb`. Ianus supplies a native
+   `19fd16e`, `7192b86`, `a0fe66e` and `f183cfb`. IANUS supplies a native
    `ChatRef` and a read-only check through `Ianus.Simplex.Command`. In
    `Library.Commands` only approved send, link and invitation deletion forms
    can reach this path. The interpreter lifts the callback into the
    controller monad once and runs it under the destination lock. The ordinary
    typed entry point bypasses `preCmdHook`, and the parsed entry point runs
-   that hook before acquiring the lock. A check in Ianus alone would allow
+   that hook before acquiring the lock. A check in IANUS alone would allow
    authorization to change while waiting. Review all six lock sites for
    earlier side effects. In particular, deletion must exclude notices and
    owners. A notice allows `removeCustomer` to run before the group lock.
-   Ianus must reread the same invited member under the lock. Neither
+   IANUS must reread the same invited member under the lock. Neither
    `APIGroupInfo` nor `APIGetGroupLink` may reacquire that lock. Since
    [the upstream deletion change](https://github.com/simplex-chat/simplex-chat/commit/cc6becb4912952cdd8169e0872c608eec70a26b3),
    `deleteGroupLink_` can acquire a separate user contact lock after the
@@ -167,17 +167,17 @@ The failed runs applied the three Chat patches and the retry patch, then
 failed on the old MQ IPv6 patch after `7c9068d8ae25` changed
 `strEncodeServer` to `SizedBuilder`. The reviewed master pair requires the
 builder path, the `base64-bytestring` fork pin and the builder-compatible
-Ianus compatibility module. Both backends must still pass their hosted
+IANUS compatibility module. Both backends must still pass their hosted
 checks before the updater advances `simplex.lock`.
 
 ## Regenerating a change
 
 Read the original intent with `git log --follow -p -- patches/FILE.patch`.
-Inspect both upstream revisions, the CPP branches, and every Ianus caller.
+Inspect both upstream revisions, the CPP branches, and every IANUS caller.
 If a native interface now suffices, migrate the callers, remove the patch and
 its preparation entry together, and retain regression coverage.
 
-Start in the Ianus checkout. Keep reference copies outside the checkout in
+Start in the IANUS checkout. Keep reference copies outside the checkout in
 independent directories created with `mktemp -d`. Set `CHAT` to an absolute
 path to a clean upstream Git repository containing both revisions and `REV`
 to the full candidate commit. Save the previous patches and their applied
@@ -270,5 +270,5 @@ automatically. Inspect every changed path, the rendered diff and the
 manifest. Keep the patch list in this example synchronized with the
 preparation script whenever a patch is retired. Remove only the temporary
 trees created for this review. Verify both backend checks against the
-reviewed Ianus commit. Only the [updater](dependencies.md#daily-updates)
+reviewed IANUS commit. Only the [updater](dependencies.md#daily-updates)
 may advance [the lock](../../simplex.lock).

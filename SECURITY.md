@@ -27,7 +27,7 @@ Keep details and fixes out of public issues, discussions, pull requests,
 CI logs and artifacts until disclosure is coordinated. Report incidents
 specific to an installation privately to its operator as well.
 
-Include the Ianus commit, platform, storage backend, affected operation,
+Include the IANUS commit, platform, storage backend, affected operation,
 required privileges, expected behavior, observed impact and minimal steps
 using disposable state and private relays. Include the Chat and MQ commit
 IDs if known. Omit real identities, addresses, messages, invitation links,
@@ -45,7 +45,7 @@ For triage, maintainers should confirm impact privately, identify affected
 revisions and deployments, evaluate workarounds and verify a fix on the
 affected backends. Coordinate timing and attribution with the reporter.
 For upstream defects, use the dependency maintainer's private process
-and coordinate any Ianus mitigation before disclosure. Include the exact
+and coordinate any IANUS mitigation before disclosure. Include the exact
 upstream revisions and account for local patches.
 
 See [published advisories](https://github.com/daviduhden/ianus/security/advisories)

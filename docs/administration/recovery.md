@@ -111,7 +111,7 @@ original credential. Check schema readability, page authentication,
 structural integrity, DELETE journal mode and the configured page budget.
 Never put the passphrase in command arguments or query logs.
 
-Ianus rejects WAL and SHM companions before opening either format. Only
+IANUS rejects WAL and SHM companions before opening either format. Only
 plaintext permits inspecting the persistent WAL flag before opening.
 For encrypted files the journal mode check runs on the keyed connection,
 so SQLite may already have opened a WAL for an incompatible restored file.

@@ -1,4 +1,4 @@
-# GitHub security for Ianus maintainers
+# GitHub security for IANUS maintainers
 
 ## Handle a private report
 
@@ -7,7 +7,7 @@
    Ask for missing information privately. Accept a valid report into a
    draft advisory or use **New draft security advisory** for an internal
    finding. Explain duplicate or out-of-scope decisions privately.
-2. Record the impact, prerequisites, affected operation, Ianus commits,
+2. Record the impact, prerequisites, affected operation, IANUS commits,
    backend flags, upstream pair and relevant patch hashes. Trace the first
    affected revision and verify the last affected and first fixed revisions.
    Use actual release ranges when available. Describe unreleased commits

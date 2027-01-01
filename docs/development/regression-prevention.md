@@ -19,7 +19,7 @@ If not, see <https://www.gnu.org/licenses/>.
 
 Identify the first failed phase for **each** backend. A skipped job or a
 missing artifact may be a consequence of an earlier failure. Compare runs
-at the same Ianus commit and upstream pair. A fresh updater dispatch can
+at the same IANUS commit and upstream pair. A fresh updater dispatch can
 select different commits. A standalone check builds the committed lock.
 
 ## Collect evidence
@@ -52,7 +52,7 @@ before interpreting a successful check as a published change.
 | Source preparation | Compare the first failed hunk with the exact upstream file. Inspect the upstream change before [retiring or rebuilding a patch](patch-maintenance.md). |
 | Tool selection | Check HTTP status, retry history, metadata revision and checksum before investigating secondary decoder errors. |
 | Solver | Compare the index state, local package paths, client flags and selected backend in the plan. A stale plan cannot establish compatibility. |
-| Compilation | Separate upstream diagnostics from Ianus errors. Inspect the first warning promoted to an error on each backend and each test component. |
+| Compilation | Separate upstream diagnostics from IANUS errors. Inspect the first warning promoted to an error on each backend and each test component. |
 | Unit suite | Distinguish cluster startup and credential errors from schema, migration, network policy and command failures. Keep private relay tests separate. |
 | Manifest comparison or publication | Compare the pair digest and both complete manifest digests. Check whether main advanced after selection. Never publish a partial pair. |
 
@@ -70,7 +70,7 @@ failure mechanisms and do not qualify later code.
   their changed import context. The new `Encoding.Builder` module also
   requires the pinned `base64-bytestring` fork. The repair selects explicit
   legacy and builder MQ patch variants, verifies the unselected variant
-  fails, writes API flags into the verified snapshot, adapts Ianus through
+  fails, writes API flags into the verified snapshot, adapts IANUS through
   `Ianus.Upstream`, and keeps `simplex.lock` at the last passing pair until
   both backend checks succeed. Use the preparation diagnostic artifact and
   the revision lines in the job log to identify the failing patch and
@@ -119,5 +119,5 @@ The early build sequence through run 11 exposed these independent issues.
 | 4–5 | Deprecated Solo constructors in Aeson and partial positional patterns in its Template Haskell code. | Keep the pinned encoder, decoder and empty-record fixes together. |
 | 6–8 | Client-only MQ flags exposed unused packages, parsers, exports, type aliases and redundant role constraints. | Keep server dependencies conditional and retain type evidence in client builds. |
 | 9 | Chat/MQ warnings, x86-64 blst assembly section diagnostics, an unimported ChatController constructor and a local name collision. | Check the actual client flags, upstream exports and the verified assembly source before changing compiler options. |
-| 10 | Ianus controller startup and group admission shadowed imported or enclosing names. | Review record selectors and local names in every component. |
+| 10 | IANUS controller startup and group admission shadowed imported or enclosing names. | Review record selectors and local names in every component. |
 | 11 | Two test variables shadowed the imported server port selector. The integration test used `void` without importing it. Arch's package-key update also emitted a signing error before the Haskell build. | Distinguish the sentinel and bound ports, import the sequencing combinator explicitly, and initialize the ephemeral pacman keyring before upgrade. |

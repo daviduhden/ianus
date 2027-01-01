@@ -47,7 +47,7 @@ before retrying a mutation.
 | Change all holders' role | `group set-link-role ID ROLE --yes` | `/group set-link-role ID ROLE` with `groups.manage`, linked manager and confirmation | Silent |
 | Revoke local listener | `group revoke-link ID --yes` | `/group revoke-link ID` with `groups.manage` and confirmation | Silent |
 
-`group link-info` requires Ianus to manage the selected chat. It returns
+`group link-info` requires IANUS to manage the selected chat. It returns
 `chat_type`, `link_state` and `join_role` without issuing or exporting a
 capability. JSON also includes `group_id` as a string. Treat `unknown` as
 insufficient evidence. A failed export inspection can coexist with a
@@ -101,11 +101,11 @@ direct-contact-only operation should explicitly set `[group]` with
 
 On a fresh identity, export `ianus address` and give that personal contact
 address to the group administrator. After establishing contact, the administrator
-invites Ianus using the normal SimpleX group invitation. Ianus joins eligible
+invites IANUS using the normal SimpleX group invitation. IANUS joins eligible
 ordinary groups automatically when automatic joining is enabled. Once its local membership is active and has
 the administrator or owner role, the daemon looks up its existing group link.
 For a first issuance, the daemon records its intent and creates a reusable
-link granting the member role only after the store confirms its absence. A promotion can take effect while Ianus is running.
+link granting the member role only after the store confirms its absence. A promotion can take effect while IANUS is running.
 The optional `group.id` limits management to one local group ID.
 
 Use `ianus group list` to see eligible local IDs. Continue a full page with
@@ -115,12 +115,12 @@ the selection is unambiguous. These commands read the current state. Repeated
 exports do not rotate the link. Treat the link and QR as admission capabilities.
 Stopping the daemon interrupts its processing of new requests. The stored
 link persists for reuse on restart. Other participants control their own
-infrastructure. Ianus can contact their relays to accept invitations and send replies.
+infrastructure. IANUS can contact their relays to accept invitations and send replies.
 An operating-system egress filter can still restrict those connections.
 XFTP is the configured file server and does not appear in the group invitation.
 
 The one-shot `ianus init` uses upstream create-only subscriptions and skips
-the Ianus admission and link workers. Only `run` owns the runtime lock. Normal subscriptions and reconciliation
+the IANUS admission and link workers. Only `run` owns the runtime lock. Normal subscriptions and reconciliation
 start with `ianus run`. Initialization can still contact the configured SMP
 server to create a fresh personal address.
 
@@ -163,7 +163,7 @@ excessive fanout or an incomplete check suspend issuance and export.
 Revocation checks the local listener separately so a large membership
 alone cannot prevent removal. A group
 with an authorized link can still contain participants whose connections
-to one another are invisible to Ianus.
+to one another are invisible to IANUS.
 
 ### Invitation roles
 
@@ -180,12 +180,12 @@ the link. Use `/help link` for guidance. Admin, Owner,
 Moderator and unknown roles are never valid invitation roles.
 
 For a private reply, ask the operator for the numeric ID shown by
-`ianus group list` on **Ianus's account**. Send `/link 42 member` for a
+`ianus group list` on **IANUS's account**. Send `/link 42 member` for a
 group or `/channel link 42 observer` for a channel. Omit the role to use
 the default. Both forms accept a trailing `--qr`. The ID only selects
 the chat. SimpleX must already link that direct contact to exactly one
 active, unrestricted membership there. A matching name or a separate
-incognito identity cannot establish this binding. Ianus never initiates
+incognito identity cannot establish this binding. IANUS never initiates
 a DM in response to a group request.
 
 Observers can request only Observer. A Member link is withheld from the
@@ -218,19 +218,19 @@ link and role again before changing them.
 
 #### Channel limits and upgrades
 
-The [selected SimpleX Chat revision](../../simplex.lock) creates the signed channel link with `APINewPublicGroup`. Ianus recognizes
+The [selected SimpleX Chat revision](../../simplex.lock) creates the signed channel link with `APINewPublicGroup`. IANUS recognizes
 `GTChannel` with relays enabled. It exports only the existing local
 `CCTChannel` short link when the public profile, listener, token, Observer
 role, local subscriber configuration and pinned server checks agree.
-An admin without the local listener cannot export through Ianus. A missing
+An admin without the local listener cannot export through IANUS. A missing
 pin or incomplete local queue information also prevents export.
 
 The channel roster calls a posting Member a Contributor. Each relay uses
-its own subscription listener in `memberJoinRequestViaRelay`. Ianus cannot
+its own subscription listener in `memberJoinRequestViaRelay`. IANUS cannot
 attest a remote relay's settings. Only an admin or owner may request
 `/channel link 42 contributor` privately, and even that request is refused
 because a local role change cannot provision Contributor access across
-relays. Ianus never creates, changes or revokes the channel root, posts
+relays. IANUS never creates, changes or revokes the channel root, posts
 Contributor links or promotes a subscriber after joining.
 
 SimpleX treats a missing legacy group role as Member. For an existing
@@ -292,9 +292,9 @@ with the actual CA fingerprint and the relay operator's v3 onion hostname.
     smp://<PIN>@smp.example.org,<V3-HOST>.onion
 
 For either protocol, aliases can share a comma-separated URI or appear in
-separate TOML array entries. Ianus combines entries with the same CA pin and
+separate TOML array entries. IANUS combines entries with the same CA pin and
 effective port in configuration order. Authentication must agree, hosts must
-be distinct, and the combined Ianus limit is two hosts for SMP
+be distinct, and the combined IANUS limit is two hosts for SMP
 and eight for XFTP. The invitation host policy applies to the combined SMP
 relay. It preserves all advertised aliases. To advertise only an onion
 address, supply only that alias in the SMP URI.
@@ -302,10 +302,10 @@ A configuration change cannot rewrite invitations already issued.
 
 XFTP is configured independently and does not determine which SMP aliases an
 invitation contains. An onion-only SMP or XFTP relay needs a Tor-capable
-SOCKS5 proxy on the Ianus side. With the proxy enabled, Ianus prefers an
+SOCKS5 proxy on the IANUS side. With the proxy enabled, IANUS prefers an
 onion alias when available and routes clearnet-only destinations through the
-proxy too. With the proxy disabled, Ianus requires a clearnet alias. On a
-dual-address relay Ianus and the recipient can use different networks to
+proxy too. With the proxy disabled, IANUS requires a clearnet alias. On a
+dual-address relay IANUS and the recipient can use different networks to
 reach the same queue. Other relays used later by either peer and network
 reachability still affect whether the conversation works.
 
@@ -336,7 +336,7 @@ If acknowledgment is lost, delivery is uncertain. Automatic retry could
 duplicate the message. Inline message arguments can appear in process lists
 or shell history. Use a private file for sensitive text. The CLI reads text
 files locally and the daemon reads avatar files. Text and avatar inputs
-must meet Ianus's regular-file ownership and path checks.
+must meet IANUS's regular-file ownership and path checks.
 
 Recent history is a bounded view of incoming text from the selected contact.
 It is subject to expiry and excludes deleted items and files. The gateway
@@ -385,7 +385,7 @@ Waiting for the lock and uninterruptible native calls can take longer.
 Consult the [chat permission matrix](../user-guide/chat-commands.md) and
 [configured budgets](configuration.md#remote-access-and-request-budgets).
 [Latin replies](../user-guide/personality.md) have independent limits.
-Within the ordinary per-minute conversation budget, Ianus accepts up to
+Within the ordinary per-minute conversation budget, IANUS accepts up to
 six participant link or address requests,
 two QR requests, three personal invitation creations and ten operator
 requests. A QR invitation consumes both the QR and invitation budgets.
@@ -396,7 +396,7 @@ The worker checks the latest subscription boundary for the delivering
 connection and a 60-second freshness window. Clock skew or slow delivery
 can suppress a valid command. The worker rechecks the item and its sender
 before dispatch. Under load a request may receive no reply. When tracking
-more than 16,384 connection timestamps, Ianus advances the session boundary
+more than 16,384 connection timestamps, IANUS advances the session boundary
 and clears the timestamp table. Pending subscriptions are tracked in memory for
 at most 16,384 connections, with eight relays per connection and up to 16,384
 entries in a subscription event. An overflow suspends public commands until
@@ -438,7 +438,7 @@ The SQLite registry defaults to plaintext independently of identity encryption.
 For a fresh deployment choose `storage.encrypt_links = true` with
 `storage.encrypted = true` and provision [both keys](../../INSTALL.md).
 The separate links-key must contain exactly 64 lowercase hexadecimal
-digits with an optional final LF. Ianus uses that text as a SQLCipher
+digits with an optional final LF. IANUS uses that text as a SQLCipher
 passphrase. Keep this setting and key unchanged across restarts. A profile
 reload cannot change them. Deployment checks validate credential syntax
 and backend availability. Only opening the existing schema tests the key.

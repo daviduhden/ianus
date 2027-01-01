@@ -15,7 +15,7 @@ GNU Affero General Public License along with this program.
 If not, see <https://www.gnu.org/licenses/>.
 -->
 
-# Troubleshooting Ianus
+# Troubleshooting IANUS
 
 Run local checks as the service account with the matching executable and
 runtime directory. Use a private terminal. Keep raw logs, IDs, addresses,
@@ -91,7 +91,7 @@ ianus group permissions 42
 ianus group link-info 42
 ```
 
-Check the selected group, Ianus's current administrator or owner role,
+Check the selected group, IANUS's current administrator or owner role,
 the sender's posting permission, the link switch and permission to post
 SimpleX links. Verify the expected listener role. A Member link cannot
 be broadcast to a group with Observer readers. Channels require an

@@ -17,7 +17,7 @@ If not, see <https://www.gnu.org/licenses/>.
 
 # Network policy and external services
 
-The configured SMP relay determines which queues Ianus can advertise.
+The configured SMP relay determines which queues IANUS can advertise.
 It does not define a firewall. Check the [service configuration](../administration/configuration.md)
 and [deployment examples](../../contrib/README.md) together.
 
@@ -27,10 +27,10 @@ The SimpleX Chat controller accepts separate lists of SMP and XFTP
 servers. Both must be nonempty. The SimpleXMQ messaging agent also processes server
 addresses supplied by peers and restored from its stores. Choosing one's own
 servers for queue creation alone is insufficient to restrict outbound traffic.
-Ianus checks its own invitation listeners and issued links against the configured
+IANUS checks its own invitation listeners and issued links against the configured
 SMP identity. A peer can choose a different server for a reply queue or for
-an invitation it sends to Ianus. The peer's relay can see connections from
-Ianus. Operators should independently restrict access to internal networks
+an invitation it sends to IANUS. The peer's relay can see connections from
+IANUS. Operators should independently restrict access to internal networks
 and metadata endpoints, including through DNS resolution and SOCKS.
 Direct operation permits DNS and
 discloses the host IP to a relay. With SOCKS enabled, the configured listener
@@ -44,7 +44,7 @@ receives a connection attempt before the TLS pin can be checked.
 
 Exporting a restored permanent address checks each queue
 against the configured SMP relays. If a former relay is no longer authorized,
-Ianus suspends admissions through that address. The stored link can be
+IANUS suspends admissions through that address. The stored link can be
 re-enabled by restoring the appropriate policy and restarting, or explicitly
 revoked and replaced. Copies of links previously shared with peers remain
 outside the gateway's control.
@@ -58,7 +58,7 @@ including at boot. The example permits the ianus UID only a TCP connection to
 transparent proxy, a shared UID, container networking or a local DNS resolver
 reachable over AF_UNIX need a separate review. The installer does not change
 host firewall policy. The optional [systemd drop-in](../../contrib/systemd/tor-only.conf) orders startup
-after nftables.service and binds Ianus to its lifetime. On systems with
+after nftables.service and binds IANUS to its lifetime. On systems with
 cgroup BPF support it also restricts IP traffic to 127.0.0.1. The nftables
 rule still supplies the TCP port check. Verify the rule is actually loaded
 and the target supports cgroup IP filtering. An active firewall service
@@ -87,7 +87,7 @@ A request can still consume disk and memory before it fails. See the
 [download limits and recovery procedure](../administration/source.md).
 The moving branch has no build attestation.
 
-Ianus never accepts a chat-supplied URL, filename or archive option.
+IANUS never accepts a chat-supplied URL, filename or archive option.
 A separate download budget applies after public admission. The worker revalidates the
 request and the current conversation under the guarded send path.
 An uncertain send is never retried automatically. Reconciliation checks

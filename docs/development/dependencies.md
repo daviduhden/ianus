@@ -79,7 +79,7 @@ Only the isolated writer receives repository write access. It constructs
 the two rows from the resolver outputs without checking out or executing
 upstream files. It skips unchanged pairs and verifies the reconstructed file
 against the resolver's SHA-256 digest. GitHub creates a single commit
-for a changed pair only if `main` still points at the tested Ianus revision.
+for a changed pair only if `main` still points at the tested IANUS revision.
 If a build fails or the branch advances, inspect the run and start a fresh
 dispatch after addressing the cause. The next daily run resolves both tips
 again. No personal token, release or deployment is involved.
@@ -122,7 +122,7 @@ before deciding whether to remove or regenerate a patch. See the
 [Chat patch review and regeneration procedure](patch-maintenance.md).
 
 Compare GHC boot libraries, Hackage index states, SOCKS and CBOR
-revisions, and the package supplying `Data.ByteArray` across the Ianus,
+revisions, and the package supplying `Data.ByteArray` across the IANUS,
 Chat and MQ projects. Review the Chat project's preferred MQ revision
 against the independently selected MQ commit. A matching version bound
 does not establish protocol compatibility. Inspect changes to pending
@@ -140,10 +140,10 @@ Do not reintroduce a guard for that obsolete definition.
 
 The builder API changed `strEncode` and `smpEncode` to return a
 `SizedBuilder` and added `strEncodeBytes`, `smpEncodeBytes` and
-`Encoding.Builder`. Ianus routes these differences through
+`Encoding.Builder`. IANUS routes these differences through
 `Ianus.Upstream`: encoding helpers switch to the byte-producing API, the
 legacy server encoder uses `buildBytes`, and `toDBOpts` passes the new
-`cacheStatements` argument as `False`. Ianus uses bounded dynamic SQL for
+`cacheStatements` argument as `False`. IANUS uses bounded dynamic SQL for
 invitation reconciliation, so enabling the new per-connection statement
 cache could retain one prepared statement per distinct ID list for the
 process lifetime. The same module adapts the SQLite `DB.open` argument in
@@ -195,7 +195,7 @@ locks publication and rechecks the selected source record at completion.
 Use separate checkouts for concurrent builds. Preserve local
 modifications outside generated trees and monitor disk use before preparing
 again. Review the resolved plan to confirm both local packages are selected.
-Record the Ianus revision with the [build inventory](build-record.md).
+Record the IANUS revision with the [build inventory](build-record.md).
 If preparation fails, stop
 the build. An older local package tree may still be present. Resolve the
 failure before building again. Even a cleanly applied patch needs review
@@ -204,7 +204,7 @@ against the selected sources.
 ## Controller review checklist
 
 The client_library flags omit the terminal/bot executables and server-only
-modules. Ianus uses `execChatCommand'` in the official controller's `ReaderT`.
+modules. IANUS uses `execChatCommand'` in the official controller's `ReaderT`.
 It does not call the interactive terminal parser for administration. It
 uses the upstream parser's pure defaults for ChatOpts and overwrites network
 options before constructing the controller. SimpleX Chat's terminal bot
@@ -218,7 +218,7 @@ transport selection in the prepared MQ Agent.Client, Messaging.Client,
 FileTransfer.Client and Transport.Client. Address commands are APICreateMyAddress,
 APIShowMyAddress, APIDeleteMyAddress and APISetAddressSettings. Each call
 specifies the gateway user ID. They operate on user contact links distinct
-from one-time invitations and server URIs. Compare Ianus's index state and
+from one-time invitations and server URIs. Compare IANUS's index state and
 fork list with both upstream projects at the recorded commits. A solver run
 and native build are required for every proposed deployment.
 
@@ -228,7 +228,7 @@ The direct-sqlcipher fork compiles its bundled SQLite/SQLCipher amalgamation
 (SQLCipher 4.5.2 community, SQLite 3.39.2 in the pinned C source)
 with SQLITE_HAS_CODEC and SQLCIPHER_CRYPTO_OPENSSL when openssl is selected
 and systemlib is disabled. SQLite alone accepts unknown pragmas silently.
-Ianus checks cipher_version on an in-memory connection before opening an
+IANUS checks cipher_version on an in-memory connection before opening an
 encrypted database pair. MQ links libcrypto and uses portable blst C and
 assembly. OpenSSL development headers must match the target architecture.
 Source preparation verifies the pinned direct-sqlcipher archive at
@@ -342,7 +342,7 @@ Inspect both timer paths when rebasing the patch.
 
 ## License decision
 
-Ianus uses AGPL-3.0-only. The SimpleX Chat Cabal package declares AGPL-3 and
+IANUS uses AGPL-3.0-only. The SimpleX Chat Cabal package declares AGPL-3 and
 ships the GNU AGPL v3 text. SimpleXMQ declares AGPL-3.0-only. This choice
 keeps the combined application and the modified MQ source under version 3.
 Preserve copyright and license notices and provide corresponding source for
@@ -358,7 +358,7 @@ corresponding source available separately when those sources differ.
 ## Relay selection and URI encoding
 
 The queue audit uses the MQ agent's local `getConnectionServers` API.
-Ianus compares DNS aliases using ASCII case folding. The local listener
+IANUS compares DNS aliases using ASCII case folding. The local listener
 checks apply to the queues backing issued links. A peer can choose a
 different reply server. Independent host and proxy controls govern egress.
 

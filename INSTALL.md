@@ -15,7 +15,7 @@ GNU Affero General Public License along with this program.
 If not, see <https://www.gnu.org/licenses/>.
 -->
 
-# Build and operate Ianus
+# Build and operate IANUS
 
 Build on a trusted host. Install on the service host with a dedicated
 account. Plan the [network path](contrib/README.md), review
@@ -32,7 +32,7 @@ before initialization. Rebuilding does not migrate an identity.
 ## Build prerequisites
 
 Use GHC 9.14.2 and cabal-install 3.16.1.0 on Linux amd64 or arm64.
-Ianus uses GHC2024 for its library, executable and both test suites.
+IANUS uses GHC2024 for its library, executable and both test suites.
 The Cabal projects select `ghc-9.14.2` on PATH. If your installation only
 provides `ghc`, check `ghc --numeric-version` and pass its absolute path
 with `--with-compiler`. SimpleXMQ requires base 4.22 and template-haskell
@@ -88,7 +88,7 @@ the [dependency checklist](docs/development/dependencies.md) and repeat preparat
 after resolving incompatibilities. Avoid concurrent preparation and builds
 in the same checkout. Keep build directories away from the daemon account.
 
-Use local filesystems for state and runtime directories. Ianus takes an
+Use local filesystems for state and runtime directories. IANUS takes an
 exclusive nonblocking flock on each open directory and retains the POSIX
 record lock on its .ianus.lock file. Both operations must succeed. Stop older
 versions before upgrading. An AppArmor override for a relocated directory
@@ -165,7 +165,7 @@ noclobber mode prevents accidental replacement of an existing credential.
 Back up this credential separately. Existing encrypted stores require their original
 key. The `db-key` file accepts 32–256 printable non-space ASCII bytes
 with one optional final LF. The systemd `LoadCredential` directive exposes
-the key as a per-service file. On Linux, Ianus accepts a root-owned
+the key as a per-service file. On Linux, IANUS accepts a root-owned
 credential with an ACL granting read access exclusively to root and the
 service UID. A plain group-readable file fails the permission check.
 For an encrypted systemd credential
@@ -297,7 +297,7 @@ Review lifecycle events privately with `journalctl -u ianus.service`.
 
 ## Maintenance
 
-Stop Ianus cleanly before backing up or restoring the **whole** state directory,
+Stop IANUS cleanly before backing up or restoring the **whole** state directory,
 including both SQLCipher stores, their journals if present, ianus.established,
 ianus.address-issued and address.revoked when present. The establishment marker prevents silent creation of a
 new identity if established store files are lost. It cannot identify a pair
@@ -341,11 +341,11 @@ uninstall helper leaves accounts, configuration, policy, credentials and data.
 Before importing an external database pair, finish or cancel outstanding sends,
 receives, and pending XFTP replica deletions in the original client. Stop that
 client cleanly and back up both stores. An unmarked import with unfinished
-file work stops before Ianus starts the controller. SimpleX main-app mode
+file work stops before IANUS starts the controller. SimpleX main-app mode
 resumes stored work independently of automatic acceptance of new attachments.
 A completed transfer or an incoming offer that was never accepted can remain
 in history. Retain the source backup and resolve a refusal in the original
-client. Preserve all Ianus state markers when migrating an established
+client. Preserve all IANUS state markers when migrating an established
 installation. An ordinary restart resumes its protocol workers.
 
 ### Move an identity to a new host
@@ -379,7 +379,7 @@ installation. An ordinary restart resumes its protocol workers.
    consistent state. Restoring a stale snapshot can require peers to reconnect.
 
 In direct-contact mode, restore the dedicated direct-contact identity. Before building the
-controller, Ianus checks its own group membership records and existing
+controller, IANUS checks its own group membership records and existing
 group connections. A joined, joining or unrecognized membership, a member
 connection or a connection associated with a group link stops startup.
 An ordinary unanswered group invitation alone can remain in the chat store.
@@ -387,7 +387,7 @@ Inspect any incompatible backup offline and preserve the original pair.
 
 ### Change relay infrastructure
 
-Ianus accepts **one SMP identity** in either mode and **one XFTP identity**
+IANUS accepts **one SMP identity** in either mode and **one XFTP identity**
 in group mode. To add an alias for the same server, use the same CA pin,
 effective port and authentication. Verify that every alias reaches the same
 queues. A different pin or port is a replacement, even at the same hostname.
@@ -413,7 +413,7 @@ still select that relay for transport, including on restored connections.
 Enforce outbound restrictions at the host and proxy, including name
 resolution. Test the effective policy independently of `strict_servers`.
 
-When an existing address contains an unauthorized SMP endpoint, Ianus suspends
+When an existing address contains an unauthorized SMP endpoint, IANUS suspends
 address export, admissions and profile changes. The upstream profile update can
 also refresh the saved short link. The local administrator can still inspect
 the profile and revoke or rotate the address. Restore the required pin and
@@ -445,7 +445,7 @@ workflows on separate GitHub-hosted `ubuntu-latest` runners. To check the
 committed revisions manually, use the same workflows.
 Dispatch [check.yml](.github/workflows/check.yml) for the default SQLite3
 and SQLCipher build or [check-postgres.yml](.github/workflows/check-postgres.yml)
-for PostgreSQL with libpq. Each workflow verifies the storage driver for Ianus,
+for PostgreSQL with libpq. Each workflow verifies the storage driver for IANUS,
 SimpleX Chat and SimpleXMQ, compares repeated source preparations,
 builds the executable and both test suites with warnings treated as errors,
 checks the backend reported by `ianus version` and runs the unit suite.

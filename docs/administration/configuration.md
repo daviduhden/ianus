@@ -52,7 +52,7 @@ an unexpected result.
 | Variable | Set by | Use |
 |---|---|---|
 | `CREDENTIALS_DIRECTORY` | systemd or the service launcher | Absolute path to a protected directory. Required when reading database keys, the PostgreSQL connection string or server credentials. |
-| `NOTIFY_SOCKET` | Service manager | Optional Unix datagram address starting with `/` or `@`. Ianus sends `READY=1` when ready. |
+| `NOTIFY_SOCKET` | Service manager | Optional Unix datagram address starting with `/` or `@`. IANUS sends `READY=1` when ready. |
 
 Use [the installation procedure](../../INSTALL.md) to stage files. The
 environment contains the directory name. Keep secret values in separate
@@ -98,7 +98,7 @@ include separate user, group and global limits.
 | `proxy.isolate` | `true` | Boolean. Use per-session credentials for Tor isolation. Set false for a trusted no-auth SOCKS5 listener. |
 
 Obtain the base64url SHA-256 CA fingerprint and advertised hostnames
-from each relay operator over an authenticated channel. Ianus checks for
+from each relay operator over an authenticated channel. IANUS checks for
 a 32-byte pin, valid host syntax, distinct aliases and ports 1–65,535.
 Use a full printable ASCII URI of at most 4,096 bytes. A creation password
 requires encrypted SQLite stores and a reference such as
@@ -147,7 +147,7 @@ logs and CLI exports separately. See the [security model](../security/security-m
 
 ## Language and welcome text
 
-If the optional `[bot]` table or its `language` key is absent, Ianus uses
+If the optional `[bot]` table or its `language` key is absent, IANUS uses
 US English. Set the default for groups and new private sessions with
 `language = "en"` or another code below. Codes are case-sensitive.
 
@@ -236,7 +236,7 @@ operations intact. Use explicit link revocation when appropriate.
 The `help` switch covers all public information commands. The legacy
 `info` setting aliases `source` and must agree with it if both are set. The `address`
 switch allows the active permanent address only when everyone can use
-direct messages and Ianus can post SimpleX links. The `personality`
+direct messages and IANUS can post SimpleX links. The `personality`
 switch also requires [Latin replies](../user-guide/personality.md) to be enabled.
 These switches default to true on upgrade. Review existing settings
 before deployment. Check the effective switches with
@@ -283,7 +283,7 @@ to Observer. Contributor cannot be guaranteed by the relay API. See
 [invitation roles](operations.md#invitation-roles) for the required
 membership binding, mixed audiences and administrative changes.
 
-In an existing private chat, Ianus checks every shared group linked by
+In an existing private chat, IANUS checks every shared group linked by
 SimpleX to that contact before returning its address or a personal
 invitation. Where ordinary members cannot message each other, only a
 moderator, administrator or owner qualifies. In open groups the sender's
