@@ -15,9 +15,9 @@ GNU Affero General Public License along with this program.
 If not, see <https://www.gnu.org/licenses/>.
 -->
 
-# Working on Ianus
+# Working on IANUS
 
-Ianus runs a SimpleX Chat controller and the SimpleXMQ messaging agent in one
+IANUS runs a SimpleX Chat controller and the SimpleXMQ messaging agent in one
 Haskell process. It manages group links for one persistent identity.
 
 ## Start here

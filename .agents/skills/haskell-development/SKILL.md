@@ -27,7 +27,7 @@ Trace imports and constraints through callers, then compare the two solver plans
 
 ## Review procedure and regression risks
 
-Keep GHC2024 in the common Ianus settings. Check local helper types under
+Keep GHC2024 in the common IANUS settings. Check local helper types under
 MonoLocalBinds when migrating modules and keep extensions outside the
 edition, such as DataKinds and LambdaCase, explicit where needed. Put the
 small upstream API-generation differences in `Ianus.Upstream` and guard them

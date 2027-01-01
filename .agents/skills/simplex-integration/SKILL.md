@@ -34,7 +34,7 @@ Trace new and restored profiles separately. Check exception paths between openin
 each store, starting workers and entering the administration loop. Keep the
 encoding and database-option differences in `Ianus.Upstream`; keep the new
 agent message queue bounded with `msgQLimit` when the field exists, and keep
-the SQLite statement cache disabled for Ianus's bounded dynamic invitation
+the SQLite statement cache disabled for IANUS's bounded dynamic invitation
 SQL.
 
 ## Controller locks and network options
@@ -44,7 +44,7 @@ group commands with the same numeric ID and reject scoped sends.
 Trace the notice argument through removeCustomer before the deletion lock.
 Compare both relay overrides and the effective network configuration after
 the controller reapplies parsed options for a restored identity. Check
-the default ChatHooks constructor separately from the Ianus opt-in.
+the default ChatHooks constructor separately from the IANUS opt-in.
 Use [the patch procedure](../../../docs/development/patch-maintenance.md) on the pin and candidate.
 
 ## Group roles and admission

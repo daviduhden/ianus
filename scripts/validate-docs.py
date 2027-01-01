@@ -13,7 +13,7 @@
 # You should have received a copy of the
 # GNU Affero General Public License along with this program.
 # If not, see <https://www.gnu.org/licenses/>.
-"""Lint Ianus Markdown and compare its reference tables with local sources.
+"""Lint IANUS Markdown and compare its reference tables with local sources.
 
 Python 3.11+. This checks the repository's Markdown conventions (ATX headings,
 fenced examples, pipe tables and inline links), without rendering Markdown,

@@ -41,7 +41,7 @@ Compare split SMP and XFTP configuration entries with the native multi-host
 URI in tests. Preserve host order and verify authentication, port and pin
 before passing the combined host list to the controller.
 
-Check peer-selected reply routes separately from Ianus-issued invitation listeners.
+Check peer-selected reply routes separately from IANUS-issued invitation listeners.
 Test a foreign peer relay for transport and reject the same relay in an issued link.
 
 ## File ownership and transfer state
@@ -62,7 +62,7 @@ with AppArmor and nftables. A change to the proxy listener requires an equivalen
 firewall change. Operations under an untrusted or shared service UID are outside
 the security model.
 
-The Linux Ianus runtime enumerates NUMA nodes during startup. Keep the
+The Linux IANUS runtime enumerates NUMA nodes during startup. Keep the
 AppArmor read rule scoped to the exact `/sys/devices/system/node/`
 directory so enumeration does not grant access to descendant paths.
 

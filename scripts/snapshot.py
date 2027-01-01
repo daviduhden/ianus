@@ -13,7 +13,7 @@
 # You should have received a copy of the
 # GNU Affero General Public License along with this program.
 # If not, see <https://www.gnu.org/licenses/>.
-"""Seal or verify a clean offline Ianus state directory with an external key."""
+"""Seal or verify a clean offline IANUS state directory with an external key."""
 
 import argparse
 import fcntl

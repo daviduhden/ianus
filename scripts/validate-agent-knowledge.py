@@ -13,7 +13,7 @@
 # You should have received a copy of the
 # GNU Affero General Public License along with this program.
 # If not, see <https://www.gnu.org/licenses/>.
-"""Check the Ianus maintenance guides in a worktree or committed range."""
+"""Check the IANUS maintenance guides in a worktree or committed range."""
 
 import argparse
 import json
@@ -23,7 +23,7 @@ import sys
 from pathlib import Path
 
 GUIDES = {
-    "AGENTS.md": ("Working on Ianus", "Maintaining agent knowledge"),
+    "AGENTS.md": ("Working on IANUS", "Maintaining agent knowledge"),
     "SKILLS.md": (
         "Maintenance playbook",
         "Reviewing knowledge changes",

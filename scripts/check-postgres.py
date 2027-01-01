@@ -13,7 +13,7 @@
 # You should have received a copy of the
 # GNU Affero General Public License along with this program.
 # If not, see <https://www.gnu.org/licenses/>.
-"""Read-only, offline verification of a stopped Ianus PostgreSQL registry."""
+"""Read-only, offline verification of a stopped IANUS PostgreSQL registry."""
 
 import argparse
 import fcntl

@@ -13,7 +13,7 @@
 # You should have received a copy of the
 # GNU Affero General Public License along with this program.
 # If not, see <https://www.gnu.org/licenses/>.
-"""Measure a synthetic SQLite admission fixture without touching Ianus state."""
+"""Measure a synthetic SQLite admission fixture without touching IANUS state."""
 
 import sqlite3
 from contextlib import closing
