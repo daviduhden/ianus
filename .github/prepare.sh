@@ -19,15 +19,22 @@ set -eu
 : "${RUNNER_TEMP:?Missing runner temporary directory}"
 echo "Recorded revisions at ${GITHUB_SHA:?}"
 cat simplex.lock
+cp simplex.lock "$RUNNER_TEMP/recorded.lock"
 # Standalone dispatch uses the recorded pair. Only a reusable call can
 # supply a replacement in this disposable checkout.
 if test -n "${CHAT_REV:-}${MQ_REV:-}"; then
 	printf '%s simplex-chat\n%s simplexmq\n' "${CHAT_REV:?}" "${MQ_REV:?}" >simplex.lock
+	echo "Candidate revisions for $1"
+	cat simplex.lock
 fi
 echo "Preparing revisions for $1"
 cat simplex.lock
 scripts/prepare-sources.sh
 test -f vendor/current/upstream.project
+grep -Eq '^  ghc-options: (-optP-D[[:alnum:]-]+)( -optP-D[[:alnum:]-]+)*$' vendor/current/upstream.project || {
+	echo "Generated upstream.project uses unsupported Cabal options" >&2
+	exit 1
+}
 selection=$(stat -c '%d:%i:%y' vendor/current)
 cp vendor/current/sources.lock "$RUNNER_TEMP/sources.lock"
 echo "Checking repeat preparation for $1"
@@ -72,6 +79,9 @@ cp -a scripts patches vendor simplex.lock ianus.cabal cabal.project cabal.projec
 	printf '\n' >>vendor/current/upstream.project
 	reject_snapshot "Prepared source tree changed"
 	cp -a upstream.project.keep vendor/current/upstream.project
+	sed -i 's/^  ghc-options:/  cpp-options:/' vendor/current/upstream.project
+	reject_snapshot "Invalid upstream.project compatibility flags"
+	cp -a upstream.project.keep vendor/current/upstream.project
 	cp -a vendor/current/sources.lock sources.lock.keep
 	printf '\n' >>vendor/current/sources.lock
 	reject_snapshot "Source record differs from snapshot name"
@@ -80,6 +90,11 @@ cp -a scripts patches vendor simplex.lock ianus.cabal cabal.project cabal.projec
 	printf '\n' >>ianus.cabal
 	reject_snapshot "Preparation input changed: ianus.cabal"
 	cp -a ianus.cabal.keep ianus.cabal
+	finished=vendor/current/simplexmq/src/Simplex/Messaging/Transport/Finished.hs
+	cp -a "$finished" finished.hs.keep
+	rm "$finished"
+	reject_snapshot "Missing SimpleXMQ Transport.Finished module"
+	cp -a finished.hs.keep "$finished"
 	sh scripts/prepare-sources.sh --verify
 )
 # Bind the backend output to the actual first two records, even if both

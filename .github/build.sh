@@ -21,9 +21,19 @@ project=$2
 if test "$backend" != postgresql; then
 	unset IANUS_CI_PG_SOCKET
 fi
+reject_project_warnings() {
+	if grep -Eq 'Warnings found while parsing the project file|Unrecognized field' "$1"; then
+		echo "::error::Cabal project parsing emitted warnings for $backend" >&2
+		exit 1
+	fi
+}
 cat vendor/current/sources.lock
 echo "Updating the package index for $backend"
-cabal update --project-file="$project"
+update_log="$RUNNER_TEMP/update-$backend.log"
+cabal update --project-file="$project" >"$update_log" 2>&1 && status=0 || status=$?
+cat "$update_log"
+test "$status" -eq 0 || exit "$status"
+reject_project_warnings "$update_log"
 for script in scripts/*.sh .github/*.sh; do sh -n "$script"; done
 python3 -B scripts/test-source-archive.py
 python3 -B scripts/test-snapshot.py
@@ -33,7 +43,11 @@ sh scripts/check-install.sh
 # The executable banner alone cannot identify both upstream store drivers.
 set -- --project-file="$project" --ghc-options=-Werror --builddir=dist-newstyle
 echo "Resolving the $backend build plan"
-cabal build "$@" --dry-run ianus:exe:ianus ianus:test:ianus-unit ianus:test:ianus-integration
+plan_log="$RUNNER_TEMP/resolve-$backend.log"
+cabal build "$@" --dry-run ianus:exe:ianus ianus:test:ianus-unit ianus:test:ianus-integration >"$plan_log" 2>&1 && status=0 || status=$?
+cat "$plan_log"
+test "$status" -eq 0 || exit "$status"
+reject_project_warnings "$plan_log"
 python3 -B scripts/build-record.py check-backend "$backend"
 # A valid plan for an earlier selection must fail before compilation.
 old_plan="${RUNNER_TEMP:?}/stale-plan.json"

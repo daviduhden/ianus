@@ -13,7 +13,7 @@
 # GNU Affero General Public License along with this program.
 # If not, see <https://www.gnu.org/licenses/>.
 diff --git a/src/Simplex/Chat/Library/Commands.hs b/src/Simplex/Chat/Library/Commands.hs
-index dbad3576face..91517447a2c5 100644
+index 7c2dd5f10d88..e1477b82b966 100644
 --- a/src/Simplex/Chat/Library/Commands.hs
 +++ b/src/Simplex/Chat/Library/Commands.hs
 @@ -474,7 +474,33 @@ parseChatCommand = A.parseOnly chatCommandP . B.dropWhileEnd isSpace
@@ -68,7 +68,7 @@ index dbad3576face..91517447a2c5 100644
          (gInfo, cmrs) <- withFastStore $ \db -> do
            gik@(GIK g _) <- getGroupInfoKeys db cxt user chatId
            (gik,) <$> mapM (composedMessageReqMentions db user g) cms
-@@ -1459,6 +1487,9 @@ processChatCommand cxt nm = \case
+@@ -1460,6 +1488,9 @@ processChatCommand cxt nm = \case
          CDMFull _ -> do
            removeCustomer gInfo businessChat
            withGroupLock "deleteChat group" chatId $ do
@@ -78,7 +78,7 @@ index dbad3576face..91517447a2c5 100644
              deleteCIFiles user filesInfo
              -- the roster blob file has no chat item, so it is missed by getGroupFileInfo above
              cleanupGroupRosterFile user gInfo
-@@ -3463,6 +3494,7 @@ processChatCommand cxt nm = \case
+@@ -3464,6 +3495,7 @@ processChatCommand cxt nm = \case
          runUpdateGroupProfile user gInfo p {publicGroup = Just pg {publicGroupAccess = Just access}} (isJust newClaim && domainChanged)
        Nothing -> throwChatError $ CECommandError "not a public group"
    APICreateGroupLink groupId mRole -> withUser $ \user -> withGroupLock "createGroupLink" groupId $ do
@@ -86,7 +86,7 @@ index dbad3576face..91517447a2c5 100644
      gInfo@GroupInfo {groupProfile} <- withFastStore $ \db -> getGroupInfo db cxt user groupId
      assertUserGroupRole gInfo GRAdmin
      when (mRole > GRMember) $ throwChatError $ CEGroupMemberInitialRole gInfo mRole
-@@ -3477,6 +3509,7 @@ processChatCommand cxt nm = \case
+@@ -3478,6 +3510,7 @@ processChatCommand cxt nm = \case
      gLink <- withFastStore $ \db -> createGroupLink db gVar user gInfo connId ccLink' groupLinkId mRole subMode
      pure $ CRGroupLinkCreated user gInfo gLink
    APIGroupLinkMemberRole groupId mRole' -> withUser $ \user -> withGroupLock "groupLinkMemberRole" groupId $ do
@@ -94,7 +94,7 @@ index dbad3576face..91517447a2c5 100644
      gInfo <- withFastStore $ \db -> getGroupInfo db cxt user groupId
      gLnk@GroupLink {acceptMemberRole} <- withFastStore $ \db -> getGroupLink db user gInfo
      assertUserGroupRole gInfo GRAdmin
-@@ -3487,6 +3520,7 @@ processChatCommand cxt nm = \case
+@@ -3488,6 +3521,7 @@ processChatCommand cxt nm = \case
          else pure gLnk
      pure $ CRGroupLink user gInfo gLnk'
    APIDeleteGroupLink groupId -> withUser $ \user -> withGroupLock "deleteGroupLink" groupId $ do

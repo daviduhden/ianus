@@ -33,7 +33,7 @@ index 28bb4f02a2ea..5c61c48d2f48 100644
  data PresetServers = PresetServers
    { operators :: NonEmpty PresetOperator,
 diff --git a/src/Simplex/Chat/Library/Subscriber.hs b/src/Simplex/Chat/Library/Subscriber.hs
-index 2516f83d8cbf..dbd858afb7f5 100644
+index 25508a8996fa..f9fdc62df8bd 100644
 --- a/src/Simplex/Chat/Library/Subscriber.hs
 +++ b/src/Simplex/Chat/Library/Subscriber.hs
 @@ -1669,8 +1669,8 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag

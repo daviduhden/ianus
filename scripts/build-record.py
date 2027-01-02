@@ -148,6 +148,20 @@ def read_lock(current=CURRENT):
         require(
             digest(ROOT / name) == records[name], f"Preparation input changed: {name}"
         )
+    project = (current / "upstream.project").read_text(encoding="utf-8")
+    require(
+        re.search(
+            r"^  ghc-options: (?:-optP-D[0-9A-Za-z-]+)(?: -optP-D[0-9A-Za-z-]+)*$",
+            project,
+            re.MULTILINE,
+        ),
+        "Invalid upstream.project compatibility flags",
+    )
+    finished = current / "simplexmq/src/Simplex/Messaging/Transport/Finished.hs"
+    require(
+        finished.is_file() and not finished.is_symlink(),
+        "Missing SimpleXMQ Transport.Finished module",
+    )
     require(tree_digest(current) == records["tree"], "Prepared source tree changed")
     return records
 

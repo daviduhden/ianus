@@ -13,7 +13,7 @@
 # GNU Affero General Public License along with this program.
 # If not, see <https://www.gnu.org/licenses/>.
 diff --git a/src/Simplex/Chat/Library/Commands.hs b/src/Simplex/Chat/Library/Commands.hs
-index dbad3576face..8e873f35ff56 100644
+index 7c2dd5f10d88..19109d723ee3 100644
 --- a/src/Simplex/Chat/Library/Commands.hs
 +++ b/src/Simplex/Chat/Library/Commands.hs
 @@ -34,7 +34,7 @@ import Data.ByteString.Char8 (ByteString)
@@ -25,7 +25,7 @@ index dbad3576face..8e873f35ff56 100644
  import Data.Either (fromRight, partitionEithers, rights)
  import Data.Foldable (foldr')
  import Data.Functor (($>))
-@@ -5442,14 +5442,14 @@ data ConnectViaContactResult
+@@ -5443,14 +5443,14 @@ data ConnectViaContactResult
    = CVRConnectedContact Contact
    | CVRSentInvitation Connection (Maybe Profile)
 
@@ -44,7 +44,7 @@ index dbad3576face..8e873f35ff56 100644
    SPXFTP -> u (map (AUS SDBStored) smpServers, updateSrvs xftpServers, map (AUCR SDBStored) chatRelays)
    where
 diff --git a/src/Simplex/Chat/Library/Internal.hs b/src/Simplex/Chat/Library/Internal.hs
-index 97ff7cb25c09..4e201b4a7301 100644
+index 9cf4d70d4fcd..fa9debe3daa7 100644
 --- a/src/Simplex/Chat/Library/Internal.hs
 +++ b/src/Simplex/Chat/Library/Internal.hs
 @@ -34,6 +34,7 @@ import Data.ByteString.Char8 (ByteString)
@@ -55,7 +55,7 @@ index 97ff7cb25c09..4e201b4a7301 100644
  import Data.Containers.ListUtils (nubOrd)
  import Data.Either (partitionEithers, rights)
  import Data.Fixed (div')
-@@ -3173,8 +3174,8 @@ mkChatItem cd showGroupAsSender ciId content file quotedItem sharedMsgId itemFor
+@@ -3187,8 +3188,8 @@ mkChatItem cd showGroupAsSender ciId content file quotedItem sharedMsgId itemFor
        hasLink_ = ciContentHasLink content ft_
     in mkChatItem_ cd showGroupAsSender ciId content ts file quotedItem sharedMsgId itemForwarded itemTimed live userMention MPNormal hasLink_ itemTs forwardedByMember msgVerified currentTs
 
@@ -108,7 +108,7 @@ index 4d03d6f163ff..fc0503ba4625 100644
    SPXFTP -> useXFTP
 
 diff --git a/src/Simplex/Chat/Store/Messages.hs b/src/Simplex/Chat/Store/Messages.hs
-index dd4b02ace73a..2474c98b272f 100644
+index d76f2b2f437a..c0cddf76fc8f 100644
 --- a/src/Simplex/Chat/Store/Messages.hs
 +++ b/src/Simplex/Chat/Store/Messages.hs
 @@ -157,6 +157,7 @@ import Crypto.Random (ChaChaDRG)
