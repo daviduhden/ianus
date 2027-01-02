@@ -68,6 +68,12 @@ jobs:
           {
             echo "### SimpleX source preparation failed (sqlite)"
             echo "Recorded revisions at $GITHUB_SHA:"
+            if test -f "$RUNNER_TEMP/recorded.lock"; then
+              sed 's/^/    /' "$RUNNER_TEMP/recorded.lock" || true
+            else
+              sed 's/^/    /' simplex.lock || true
+            fi
+            echo "Candidate revisions:"
             sed 's/^/    /' simplex.lock || true
             echo "Recent preparation diagnostics:"
             tail -n 20 "$RUNNER_TEMP/prepare-sqlite.log" |
