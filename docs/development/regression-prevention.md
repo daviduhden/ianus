@@ -61,6 +61,19 @@ before interpreting a successful check as a published change.
 The following incidents are tied to the linked runs. They illustrate
 failure mechanisms and do not qualify later code.
 
+- [Both backend builds failed on January 1](https://github.com/daviduhden/ianus/actions/runs/53088390393)
+  and [January 2](https://github.com/daviduhden/ianus/actions/runs/53247981989)
+  after the regenerated `simplexmq-build-warnings.patch` omitted the new-file
+  hunk for `Simplex.Messaging.Transport.Finished`. Preparation application
+  checks passed because the remaining hunks still applied, but Cabal later
+  rejected the missing module. The patch now creates the file, preparation
+  requires its expected module header, and offline snapshot verification
+  rejects a tree missing it. The generated `upstream.project` had also used
+  an unsupported `cpp-options` field, so Cabal ignored the selected API
+  definitions; it now emits `ghc-options: -optP-D...` entries and the hosted
+  build rejects project parsing warnings. When regenerating a patch, stage
+  new files before generating the diff so added modules cannot be dropped
+  silently.
 - [Both source preparations failed](https://github.com/daviduhden/ianus/actions/runs/52901366089)
   and [the preceding daily run](https://github.com/daviduhden/ianus/actions/runs/52679028463)
   after SimpleXMQ changed `strEncode` and `strEncodeServer` to

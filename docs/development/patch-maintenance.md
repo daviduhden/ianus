@@ -44,7 +44,10 @@ run and checks every Chat patch independently before applying the series.
 It applies strict forward and reverse checks without fuzz, checks that a
 second forward application fails, and rejects `.rej` or `.orig` residue.
 It also verifies that the selected SimpleX Chat and SimpleXMQ encodings
-belong to the same API generation and rejects unreviewed patch files.
+belong to the same API generation, rejects unreviewed patch files, and
+requires the patched `Simplex.Messaging.Transport.Finished` module to exist
+with its expected module header. Offline snapshot verification also rejects
+a prepared tree missing that module.
 
 ## Why these changes remain
 
@@ -125,9 +128,11 @@ when it fetches the pair and selects exactly one variant from each pair:
   and `Protocol`, keeps warnings as errors, moves the server-only
   `template-haskell` dependency out of the client library, and isolates the
   deprecated TLS Finished accessors in `Simplex.Messaging.Transport.Finished`.
-  Its import hunk is anchored only to common context so one patch applies to
-  both the pinned and builder trees. Review both client import blocks at each
-  update.
+  The patch must create that new module as well as reference it from the
+  package description and transport imports. Its import hunk is anchored
+  only to common context so one patch applies to both the pinned and builder
+  trees. Review both client import blocks and verify that every patch-added
+  module exists after applying the series at each update.
 - [PostgreSQL fields](../../patches/simplexmq-postgres-fields.patch) removes
   orphan `Word16`, `Word32` and `ShortByteString` instances from MQ so the
   matching driver modules own them. Keep it paired with the
@@ -142,33 +147,43 @@ when it fetches the pair and selects exactly one variant from each pair:
   no stored representation change. Apply the driver patch before the MQ
   variant, after the other driver and MQ PostgreSQL patches.
 
-The script rejects an upstream pair whose Chat and MQ encoding generations
-disagree. It writes the selected compile-time compatibility flags into
+The script rejects an upstream pair whose Chat and MQ encoding or
+statement-cache generations disagree. It writes the selected compile-time
+compatibility flags as
+Cabal-supported `ghc-options: -optP-D...` entries into
 `vendor/current/upstream.project`, which `cabal.project` imports. Never
-derive a patch selection from a branch name or a moving `master` ref.
+use an unsupported project field or derive a patch selection from a branch
+name or a moving `master` ref.
 
 ## Structural review of the regenerated series
 
 The three Chat patches were regenerated from a clean copy of the reviewed
 `master` tree, without editing old line numbers. Each applies independently
-and in the listed order on the pinned, failed-candidate and current trees.
-Each reverse check succeeded on the final tree and each second forward
-application failed. The MQ variants were verified on both generations;
-the preparation script also verifies that the unselected variant fails.
+and in the listed order on the pinned and current trees. Each reverse check
+succeeded on the final tree and each second forward application failed. The
+MQ variants were verified on both generations; the preparation script also
+verifies that the unselected variant fails and that the build warnings patch
+created `Simplex.Messaging.Transport.Finished`.
 
 | Source | SimpleX Chat | SimpleXMQ |
 |---|---|---|
 | [Last successful automatic update](https://github.com/daviduhden/ianus/actions/runs/52449859285) | `3fd286b2a678121af3bea70f883f9d1da6317560` | `ad705f55510defbded8849c1293cf018285458fb` |
 | [Failed update, December 30](https://github.com/daviduhden/ianus/actions/runs/52679028463) | `55fd5cdf9dd304d248080679865f2ea90007096d` | `6b6d6562c3d3f8ce0f01ae5d464463eb6d8b541a` |
 | [Failed update, December 31](https://github.com/daviduhden/ianus/actions/runs/52901366089) | `5b076524063eb7409eaf23998822c051a8f361da` | `a7e0b49e0af8f6daf0b26d555c94b9d48e92d0df` |
-| Current `master` reviewed statically | `e016808e7f5cab2f2856979b4e67a62f17122d26` | `cb8b654e00f924d4b3a9198a0cad84dc0c8ee2f5` |
+| [Failed update, January 1](https://github.com/daviduhden/ianus/actions/runs/53088390393) | `b16c4f73d045248f9eb26678a286d090a0a10e3c` | `cb8b654e00f924d4b3a9198a0cad84dc0c8ee2f5` |
+| [Failed update, January 2](https://github.com/daviduhden/ianus/actions/runs/53247981989) | `cbd99fbd85e38283ffa1fef8913c0f60dd358c76` | `42266f5a1ee51f32ae1acf8fad11d0e7b93ef57c` |
+| Current `master` reviewed statically | `cbd99fbd85e38283ffa1fef8913c0f60dd358c76` | `42266f5a1ee51f32ae1acf8fad11d0e7b93ef57c` |
 
-The failed runs applied the three Chat patches and the retry patch, then
-failed on the old MQ IPv6 patch after `7c9068d8ae25` changed
-`strEncodeServer` to `SizedBuilder`. The reviewed master pair requires the
-builder path, the `base64-bytestring` fork pin and the builder-compatible
-IANUS compatibility module. Both backends must still pass their hosted
-checks before the updater advances `simplex.lock`.
+The December 30 and 31 runs failed during preparation because the fixed MQ
+IPv6 patch could not apply after `7c9068d8ae25` changed `strEncodeServer`
+to `SizedBuilder`. The reviewed pair requires the builder path, the
+`base64-bytestring` fork pin and the builder-compatible IANUS compatibility
+module. The January 1 and 2 runs prepared both manifests but failed while
+configuring SimpleXMQ because the regenerated warnings patch referenced
+`Simplex.Messaging.Transport.Finished` without creating the source file.
+Preparation now verifies that added module and offline verification rejects
+a snapshot missing it. Both backends must still pass their hosted checks
+before the updater advances `simplex.lock`.
 
 ## Regenerating a change
 
@@ -220,8 +235,10 @@ out of the diff. Set `PATCH` to the reviewed patch basename. Preserve the
 license header and normalize only empty context lines.
 
 ```sh
-git -C "$modified" diff --check
-git -C "$modified" diff --no-color --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/ --abbrev=12 -U3 > "$generated/change.diff"
+# Stage new and modified files so git diff includes added modules.
+git -C "$modified" add -A src
+git -C "$modified" diff --cached --check
+git -C "$modified" diff --cached --no-color --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/ --abbrev=12 -U3 > "$generated/change.diff"
 test -s "$generated/change.diff"
 head -n 14 "$reference/$PATCH" > "$generated/$PATCH"
 sed 's/^ $//' "$generated/change.diff" >> "$generated/$PATCH"

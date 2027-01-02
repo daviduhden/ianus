@@ -31,8 +31,11 @@ markers. SimpleX Chat and SimpleXMQ must use the same encoding generation;
 an incompatible pair stops before any patch is applied. It selects the
 matching MQ patch variants, verifies that the unselected variants do not
 apply, and writes `vendor/current/upstream.project` with the matching
-compile-time compatibility flags. `cabal.project` imports that generated
-file. The file is covered by the snapshot tree digest and input checks.
+compile-time compatibility flags as package `ghc-options` entries using
+`-optP-D...` CPP definitions. `cabal.project` imports that generated file.
+The hosted build rejects Cabal project parsing warnings so a compatibility
+flag cannot be silently ignored. The file is covered by the snapshot tree
+digest and input checks.
 
 ## Daily updates
 
@@ -116,6 +119,9 @@ forward check to fail. The Chat series repeats both checks on the final tree.
 Later driver patches can change context used by earlier ones. Every patch file must appear exactly
 once in the explicit series. Missing files, rejected hunks, leftover
 `.orig` or `.rej` files, and unreviewed MQ native gitlinks stop selection.
+The preparation script also requires the patched
+`Simplex.Messaging.Transport.Finished` module to exist with its expected
+module header; offline verification rejects a snapshot missing that file.
 When a patch fails, compare the selected revisions and the named file in
 the failing job with the last passing pair. Inspect the upstream change
 before deciding whether to remove or regenerate a patch. See the

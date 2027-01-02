@@ -36,9 +36,10 @@ response. Check that unchanged revisions still run both builds and skip the
 commit. Compare upstream manifests, constructors, migrations and gitlinks
 when reviewing an automated update. Inspect the preparation diagnostic
 artifact and step summary for the failing backend, revisions, patch and
-upstream file; preparation prints the selected API generation and rejects
-incompatible Chat/MQ pairs. Keep standalone dispatch for both builds and
-the manual knowledge check.
+upstream file; preparation prints the selected API generation, rejects
+incompatible Chat/MQ pairs and checks that patch-added modules exist. The
+failure summary distinguishes the recorded lock from the candidate pair.
+Keep standalone dispatch for both builds and the manual knowledge check.
 Review workflow
 dependency changes with read-only graph access and no PR checkout. Verify each
 action SHA against its publisher's release and check advisories manually.
@@ -58,7 +59,9 @@ Verify that every Cabal step uses the selected project and that the binary repor
 expected backend before running unit tests. Check that the solved plan is
 captured before `cabal list-bin` and that inventory uses the captured plan,
 and that SQLite jobs unset PostgreSQL test socket variables. A prepared
-snapshot must include `upstream.project` matching the selected APIs.
+snapshot must include `upstream.project` matching the selected APIs, and
+Cabal project parsing warnings must fail the build so compatibility flags
+are not silently ignored.
 
 ## Compare both builds
 

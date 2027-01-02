@@ -23,7 +23,7 @@ If not, see <https://www.gnu.org/licenses/>.
 # Patch maintenance
 
 Start with `simplex.lock`, `scripts/prepare-sources.sh`, `scripts/build-record.py`, `patches`, `cabal.project`.
-Read patch history and check official interfaces first. Compare clean source copies at full commit IDs. Follow the patch guide for removal or regeneration. Detect the selected upstream API generation from source markers, never from branch names; reject incompatible Chat/MQ pairs. Keep legacy and builder variants for IPv6 and ShortByteString fields explicit and verify that the unselected variant fails. Keep the generated `vendor/current/upstream.project` inside the verified tree and update its documentation when adding a compatibility flag.
+Read patch history and check official interfaces first. Compare clean source copies at full commit IDs. Follow the patch guide for removal or regeneration. Detect the selected upstream API generation from source markers, never from branch names; reject incompatible Chat/MQ pairs. Keep legacy and builder variants for IPv6 and ShortByteString fields explicit and verify that the unselected variant fails. Keep the generated `vendor/current/upstream.project` inside the verified tree, use Cabal-supported `ghc-options: -optP-D...` entries, and update its documentation when adding a compatibility flag.
 
 ## Review procedure and regression risks
 
@@ -54,7 +54,9 @@ sources, then check the series in preparation order and test that a second appli
 Require a reverse dry run to fail on the clean Chat tree and succeed after
 the series. Regenerate Chat patches from clean current sources rather than
 editing old hunk line numbers, and test them on the pinned and candidate
-pairs. Run scripts/prepare-sources.sh --verify outside the exclusive
+pairs. Stage all new and modified files before generating a patch diff so
+added modules are not omitted; verify patch-added files exist after applying
+the series. Run scripts/prepare-sources.sh --verify outside the exclusive
 build lock when authorized. Compare its digest with an independent manifest
 and verify stale preparation directories, changed inputs and incompatible
 API pairs are rejected.
